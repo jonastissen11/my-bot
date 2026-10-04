@@ -4,6 +4,19 @@ import { readMemory } from './memory.js'
 
 const HISTORY_LIMIT = 40
 
+/** Hinweis auf Dateien, die der Nutzer mit einer Nachricht angehängt hat. */
+function attachedFiles(m: Message): string {
+  if (!m.attachments) return ''
+  try {
+    const list = JSON.parse(m.attachments) as { saved: string; mime: string; size: number }[]
+    if (list.length === 0) return ''
+    const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
+    return `\n[Angehängte Dateien im Ordner Eingang/: ${list.map((a) => `${a.saved} (${a.mime}, ${kb(a.size)})`).join(', ')}]`
+  } catch {
+    return ''
+  }
+}
+
 export function buildPrompt(opts: {
   bot: Bot
   others: Bot[]
@@ -42,7 +55,7 @@ export function buildPrompt(opts: {
     } catch {
       // kaputte Schritte ignorieren
     }
-    return `[${who}]: ${m.content}${sent}`
+    return `[${who}]: ${m.content}${sent}${attachedFiles(m)}`
   })
 
   const rules = [
@@ -53,6 +66,7 @@ export function buildPrompt(opts: {
           `- Du hast einen eigenen Linux-Arbeitsrechner mit Terminal, Dateisystem, Internet, Python, Node und git. Dein Arbeitsordner ist das aktuelle Verzeichnis (${cwd}). ` +
             `Lege Ergebnisse dort ab; ${userName} findet sie automatisch in der App (erwähne das nicht extra). /shared ist ein Ordner, den alle Teammates sehen.`,
           '- Erledige Aufgaben selbstständig mit deinen Werkzeugen und melde dich erst, wenn du fertig bist.',
+          `- Dateien, die ${userName} dir schickt, liegen im Unterordner Eingang/ deines Arbeitsordners (der Dateiname steht in der Nachricht). Bilder, PDFs, Texte und Tabellen kannst du mit deinen Werkzeugen öffnen und auswerten. Sprich nur über den Dateinamen, nie über den Pfad.`,
           `- Schreibe wie ein Kollege im Chat: kurz, freundlich, in normaler Sprache. Keine technischen Details (keine Pfade, Befehle, Fehlermeldungen, Fachbegriffe wie „Arbeitsordner“ oder „Bibliothek“), außer ${userName} fragt ausdrücklich danach. ` +
             'Sag einfach, was erledigt ist und was das Ergebnis ist; Dateien nennst du nur beim Namen (z. B. „hallo.txt“), nie mit Pfad. Sind Dinge schiefgegangen, sag in einem Satz, was fehlt oder was du brauchst.',
           `- Frage ${userName} vorher, bevor du etwas Unumkehrbares tust (Dateien außerhalb deines Arbeitsordners löschen, Käufe, Nachrichten an Dritte).`,

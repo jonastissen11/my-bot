@@ -46,8 +46,9 @@ export const codexProvider: Provider = {
     { id: 'o3', label: 'o3' },
   ],
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep }) {
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', exec.cwd]
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images }) {
+    // -i nimmt mehrere Dateien; die folgende Option (--json) beendet die Liste.
+    const args = ['exec', ...(images?.length ? ['-i', ...images] : []), '--json', '--skip-git-repo-check', '-C', exec.cwd]
     // Im Container ist Codex frei (der Container ist die Sandbox); auf dem PC bleibt es beim Lesemodus.
     args.push(...(exec.sandboxed ? ['--dangerously-bypass-approvals-and-sandbox', ...codexMcpArgs(exec)] : ['-s', 'read-only']))
     if (model) {

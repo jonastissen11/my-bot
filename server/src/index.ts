@@ -2,8 +2,8 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import fastifyStatic from '@fastify/static'
 import net from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { basename, join, relative, resolve, sep } from 'node:path'
 import { db, type Bot, type Chat, type Message, type Routine, type Section } from './db.js'
 import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, workspaceDir, writeMemory } from './memory.js'
@@ -13,6 +13,10 @@ import { runRoutine, startScheduler } from './scheduler.js'
 import { bus, changed, trackUi } from './events.js'
 import { setSetting, userName } from './settings.js'
 import { botsOfChat, dmChatOf } from './chats.js'
+import {
+  MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
+  removeUpload, saveUpload, uploadFile, uploadInfo,
+} from './uploads.js'
 import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
 import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
@@ -107,6 +111,55 @@ app.post('/api/computer/restart', async () => {
   return { ok: true }
 })
 
+// ---------- Dateien (Uploads und Download aus der Bibliothek) ----------
+
+// Dateien kommen als rohe Bytes (kein Multipart), der Name steht in der Adresse.
+app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES + 1024 }, (_req, body, done) => done(null, body))
+
+/**
+ * Liefert eine Datei sicher aus: Nur Bilder, PDF und reiner Text dürfen direkt im Browser erscheinen, alles andere ist ein Download.
+ * Dazu kein Mime-Sniffing und eine Sandbox-Richtlinie, damit hochgeladene Inhalte (z. B. HTML) nie Skripte in der App ausführen.
+ */
+function sendFile(reply: FastifyReply, file: string, name: string, mime: string) {
+  const inline = isInline(mime)
+  return reply
+    .header('Content-Type', inline ? mime : 'application/octet-stream')
+    .header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g, '%27')}`)
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'")
+    .header('Cache-Control', 'private, max-age=3600')
+    .send(createReadStream(file))
+}
+
+app.post<{ Querystring: { name?: string; type?: string } }>('/api/uploads', async (req, reply) => {
+  const data = req.body as unknown
+  if (!Buffer.isBuffer(data) || data.length === 0) return reply.code(400).send({ error: 'Die Datei ist leer' })
+  if (data.length > MAX_UPLOAD_BYTES) return reply.code(413).send({ error: `Die Datei ist zu groß (höchstens ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB)` })
+  return saveUpload(req.query.name ?? 'datei', data, req.query.type)
+})
+
+app.get<{ Params: { id: string } }>('/api/uploads/:id', async (req, reply) => {
+  const info = uploadInfo(req.params.id)
+  if (!info) return reply.code(404).send({ error: 'Datei nicht gefunden' })
+  return sendFile(reply, uploadFile(info.id), info.name, info.mime)
+})
+
+app.delete<{ Params: { id: string } }>('/api/uploads/:id', async (req, reply) => {
+  if (isAttached(req.params.id)) return reply.code(409).send({ error: 'Die Datei gehört schon zu einer Nachricht' })
+  removeUpload(req.params.id)
+  return { ok: true }
+})
+
+/** Eine Datei aus dem Arbeitsordner eines Bots herunterladen (Reiter „Bibliothek“). */
+app.get<{ Params: { id: string }; Querystring: { path?: string } }>('/api/bots/:id/file', async (req, reply) => {
+  if (!one('SELECT id FROM bots WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  const root = workspaceDir(req.params.id)
+  const full = resolve(root, req.query.path ?? '')
+  // Nie aus dem Arbeitsordner hinauslesen (auch nicht über ../ oder Laufwerksnamen)
+  if (!full.startsWith(root + sep) || !existsSync(full) || !statSync(full).isFile()) return reply.code(404).send({ error: 'Datei nicht gefunden' })
+  return sendFile(reply, full, basename(full), mimeOf(basename(full)))
+})
+
 // ---------- Bots ----------
 
 interface BotInput {
@@ -168,6 +221,8 @@ app.patch<{ Params: { id: string }; Body: BotInput }>('/api/bots/:id', async (re
 
 app.delete<{ Params: { id: string } }>('/api/bots/:id', async (req) => {
   await releaseScreen(req.params.id).catch(() => {}) // vor dem Löschen, solange der Slot noch bekannt ist
+  const dm = dmChatOf(req.params.id)
+  if (dm) removeChatUploads(dm.id)
   run("DELETE FROM chats WHERE kind = 'dm' AND id IN (SELECT chat_id FROM chat_bots WHERE bot_id = ?)", req.params.id)
   run('DELETE FROM bots WHERE id = ?', req.params.id)
   deleteBotFiles(req.params.id)
@@ -248,8 +303,20 @@ app.post<{ Body: { name?: string } }>('/api/sections', async (req, reply) => {
   return one<Section>('SELECT * FROM sections WHERE id = ?', id)
 })
 
-app.patch<{ Params: { id: string }; Body: { name?: string } }>('/api/sections/:id', async (req) => {
-  if (req.body?.name?.trim()) run('UPDATE sections SET name = ? WHERE id = ?', req.body.name.trim(), req.params.id)
+/** Bereich umbenennen oder in der Reihenfolge nach oben/unten schieben. */
+app.patch<{ Params: { id: string }; Body: { name?: string; move?: 'up' | 'down' } }>('/api/sections/:id', async (req, reply) => {
+  if (!one('SELECT id FROM sections WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bereich nicht gefunden' })
+  if (req.body?.name?.trim()) run('UPDATE sections SET name = ? WHERE id = ?', req.body.name.trim().slice(0, 40), req.params.id)
+  const move = req.body?.move
+  if (move === 'up' || move === 'down') {
+    const list = all<Section>('SELECT * FROM sections ORDER BY position')
+    const i = list.findIndex((s) => s.id === req.params.id)
+    const other = list[move === 'up' ? i - 1 : i + 1]
+    if (other) {
+      run('UPDATE sections SET position = ? WHERE id = ?', other.position, list[i].id)
+      run('UPDATE sections SET position = ? WHERE id = ?', list[i].position, other.id)
+    }
+  }
   return { ok: true }
 })
 
@@ -319,6 +386,7 @@ app.patch<{
 app.delete<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
   const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (chat?.kind === 'dm') return reply.code(400).send({ error: 'Der Chat eines Bots lässt sich nur mit dem Bot löschen' })
+  removeChatUploads(req.params.id)
   run('DELETE FROM chats WHERE id = ?', req.params.id)
   return { ok: true }
 })
@@ -336,17 +404,23 @@ app.get<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
 // ---------- Nachrichten, Live-Stream, Freigaben ----------
 
 /** Startet die Antwort im Hintergrund. Der Fortschritt kommt über GET /api/chats/:id/stream. */
-app.post<{ Params: { id: string }; Body: { content: string } }>('/api/chats/:id/messages', async (req, reply) => {
+app.post<{ Params: { id: string }; Body: { content?: string; attachments?: string[] } }>('/api/chats/:id/messages', async (req, reply) => {
   const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
-  const content = req.body?.content?.trim()
-  if (!content) return reply.code(400).send({ error: 'Nachricht ist leer' })
+  const content = req.body?.content?.trim() ?? ''
+  const ids = [...new Set(req.body?.attachments ?? [])]
+  if (ids.length > MAX_FILES_PER_MESSAGE) return reply.code(400).send({ error: `Höchstens ${MAX_FILES_PER_MESSAGE} Dateien pro Nachricht` })
+  const uploads = ids.map((id) => uploadInfo(id))
+  if (uploads.some((u) => !u)) return reply.code(400).send({ error: 'Eine angehängte Datei wurde nicht gefunden. Bitte nochmal hochladen.' })
+  if (!content && uploads.length === 0) return reply.code(400).send({ error: 'Nachricht ist leer' })
 
   const bots = botsOfChat(chat.id)
   if (bots.length === 0) return reply.code(400).send({ error: 'Dieser Chat hat keine Bots mehr' })
   if (isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch' })
 
-  startRound({ chat, bots, content, userName: userName() })
+  // Die Dateien kommen in den Ordner „Eingang“ aller Bots dieses Chats, damit jeder sie öffnen kann.
+  const attachments = deliver(bots.map((b) => b.id), uploads as NonNullable<(typeof uploads)[number]>[])
+  startRound({ chat, bots, content, attachments, userName: userName() })
   return { ok: true }
 })
 
@@ -390,6 +464,8 @@ app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approv
     if (isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch' })
 
     run('UPDATE messages SET approval = ? WHERE id = ?', JSON.stringify({ ...approval, status: decision === 'approve' ? 'approved' : 'rejected' }), message.id)
+    // Hinweise zu dieser Freigabe (in der App und in Windows) sind damit erledigt und sollen sofort verschwinden.
+    bus.emit('dismiss', { approvalMessageId: message.id })
     const content =
       decision === 'approve'
         ? `Freigabe erteilt: ${approval.text}\nBitte mach jetzt weiter.`
@@ -406,12 +482,15 @@ app.get('/api/events', (req, reply) =>
     trackUi(1)
     const onChanged = () => send('changed', {})
     const onNotify = (n: unknown) => send('notify', n)
+    const onDismiss = (d: unknown) => send('dismiss', d)
     bus.on('changed', onChanged)
     bus.on('notify', onNotify)
+    bus.on('dismiss', onDismiss)
     return () => {
       trackUi(-1)
       bus.off('changed', onChanged)
       bus.off('notify', onNotify)
+      bus.off('dismiss', onDismiss)
     }
   }),
 )
@@ -505,6 +584,7 @@ startScheduler(userName)
 // Aufräumen nach einem Absturz. Für Tests mit fremdem Datenordner abschaltbar (MYBOT_NO_CLEANUP=1), damit nichts gelöscht wird,
 // was zu den echten Daten gehört.
 if (process.env.MYBOT_NO_CLEANUP !== '1') {
+  cleanupOldUploads()
   cleanupStaleRuns()
     .then(cleanupOrphanProfiles)
     .catch(() => {})

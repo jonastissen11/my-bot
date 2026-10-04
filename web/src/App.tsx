@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
+import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
 import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
 import { ChatView } from './ChatView'
@@ -17,6 +17,7 @@ type Dialog =
   | { type: 'palette' }
   | { type: 'section'; moveChatId?: string }
   | { type: 'rename'; conversation: Conversation }
+  | { type: 'renameSection'; section: Section }
 
 export function App() {
   const { state: auth, login } = useAuth()
@@ -65,6 +66,7 @@ export function App() {
           setRevision((r) => r + 1)
         }, 250)
       },
+      onDismiss: (approvalMessageId) => setToasts((t) => t.filter((x) => x.approvalMessageId !== approvalMessageId)),
       onNotify: (n: Notice) => {
         if (activeRef.current === n.chatId && !document.hidden) return
         setToasts((t) => [...t, { ...n, id: Date.now() + Math.random() }])
@@ -124,6 +126,7 @@ export function App() {
         onLogout={() => api.logout().finally(() => location.reload())}
         onNewSection={(moveChatId) => setDialog({ type: 'section', moveChatId })}
         onRename={(conversation) => setDialog({ type: 'rename', conversation })}
+        onRenameSection={(section) => setDialog({ type: 'renameSection', section })}
         onOpenConnections={() => setDialog({ type: 'connections' })}
       />
 
@@ -236,7 +239,11 @@ export function App() {
           api
             .decide(t.chatId, t.approvalMessageId ?? '', decision)
             .then(() => setToasts((all) => all.filter((x) => x.id !== t.id)))
-            .catch((e) => setError((e as Error).message))
+            .catch((e) => {
+              // Schon anderswo entschieden: Der Hinweis ist überholt und verschwindet einfach.
+              if (isAlreadyDecided(e)) setToasts((all) => all.filter((x) => x.id !== t.id))
+              else setError((e as Error).message)
+            })
         }
         onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
         onOpen={(t) => {
@@ -244,6 +251,25 @@ export function App() {
           setToasts((all) => all.filter((x) => x.id !== t.id))
         }}
       />
+      {dialog?.type === 'renameSection' && (
+        <PromptDialog
+          title="Bereich umbenennen"
+          label="Neuer Name"
+          initial={dialog.section.name}
+          confirm="Speichern"
+          onClose={close}
+          onSubmit={async (name) => {
+            const id = dialog.section.id
+            close()
+            try {
+              await api.renameSection(id, name)
+              reload()
+            } catch (e) {
+              setError((e as Error).message)
+            }
+          }}
+        />
+      )}
       {dialog?.type === 'settings' && <SettingsDialog onClose={close} />}
       {dialog?.type === 'connections' && <ConnectionsDialog providers={providers} status={status} onClose={close} />}
     </div>

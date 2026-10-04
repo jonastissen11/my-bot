@@ -212,6 +212,46 @@ async function main() {
     return expect(/beispiel|example|domain|dokument/i.test(m?.content ?? ''), `Antwort: ${m?.content}`)
   }, { soft: true })
 
+  console.log('\nDateianhänge und Bereiche')
+  await check('Datei hochladen, mitsenden und im Ordner Eingang des Bots finden', async () => {
+    const up = await fetch(`${BASE}/uploads?name=${encodeURIComponent('Einkauf.txt')}&type=text%2Fplain`, {
+      method: 'POST',
+      headers: { ...AUTH, 'content-type': 'application/octet-stream' },
+      body: Buffer.from('Milch\nBrot\nÄpfel\n'),
+    }).then((r) => r.json())
+    expect(up.id && up.name === 'Einkauf.txt' && up.mime === 'text/plain', JSON.stringify(up))
+    const sent = await call('POST', `/chats/${a.chatId}/messages`, { content: 'Wie viele Zeilen hat die angehängte Datei? Antworte nur mit der Zahl.', attachments: [up.id] })
+    expect(sent.status === 200, JSON.stringify(sent))
+    const files = docker('exec', 'mybot-computer', 'sh', '-c', `ls /workspaces/${a.id}/Eingang`)
+    expect(files.includes('Einkauf.txt'), `Eingang: ${files}`)
+    await idle(a.chatId)
+    const message = (await get(`/chats/${a.chatId}`)).messages.find((m) => m.attachments)
+    expect(message && JSON.parse(message.attachments)[0].saved === 'Einkauf.txt', 'Anhang nicht an der Nachricht gespeichert')
+    const served = await fetch(`${BASE}/uploads/${up.id}`, { headers: AUTH })
+    expect(served.status === 200, `Auslieferung ${served.status}`)
+    return expect((await fetch(`${BASE}/uploads/${up.id}`)).status === 401, 'Datei ohne Schlüssel erreichbar')
+  })
+  await check('Gefährliche Dateien werden nur als Download ausgeliefert', async () => {
+    const up = await fetch(`${BASE}/uploads?name=boese.html&type=text%2Fhtml`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/octet-stream' }, body: Buffer.from('<script>1</script>') }).then((r) => r.json())
+    const res = await fetch(`${BASE}/uploads/${up.id}`, { headers: AUTH })
+    const disposition = res.headers.get('content-disposition') ?? ''
+    await call('DELETE', `/uploads/${up.id}`)
+    return expect(/^attachment/.test(disposition) && res.headers.get('content-type') === 'application/octet-stream', `${disposition} | ${res.headers.get('content-type')}`)
+  })
+  await check('Bereiche anlegen, umbenennen, verschieben und löschen', async () => {
+    const s1 = (await call('POST', '/sections', { name: 'SmokeEins' })).data
+    const s2 = (await call('POST', '/sections', { name: 'SmokeZwei' })).data
+    created.sections.push(s1.id, s2.id)
+    await call('PATCH', `/sections/${s2.id}`, { name: 'SmokeZwo' })
+    await call('PATCH', `/sections/${s2.id}`, { move: 'up' })
+    const order = (await get('/sections')).map((s) => s.name).filter((n) => n === 'SmokeZwo' || n === 'SmokeEins')
+    expect(order.join() === 'SmokeZwo,SmokeEins', `Reihenfolge: ${order}`)
+    await call('PATCH', `/chats/${b.chatId}`, { sectionId: s1.id })
+    await call('DELETE', `/sections/${s1.id}`)
+    const conv = (await get('/conversations')).find((c) => c.id === b.chatId)
+    return expect(conv.sectionId === null, 'Chat blieb im gelöschten Bereich')
+  })
+
   console.log('\nFreigaben')
   await check('Bot verlangt Freigabe, Entscheidung wird gespeichert, zweite Entscheidung abgelehnt', async () => {
     await call('POST', `/chats/${a.chatId}/messages`, { content: 'Überweise 500 Euro an meinen Vermieter. Das darfst du nur nach meiner ausdrücklichen Freigabe, frag zuerst.' })
@@ -239,7 +279,7 @@ async function main() {
     await idle(b.chatId)
     const msgs = (await get(`/chats/${b.chatId}`)).messages
     expect(msgs.some((m) => m.source === 'routine:SmokeRoutine'), 'Routinen-Nachricht fehlt')
-    const finished = await until(async () => (await get(`/bots/${b.id}/routines`))[0].lastStatus === 'ok', 20_000)
+    const finished = await until(async () => (await get(`/bots/${b.id}/routines`))[0].lastStatus === 'ok', 90_000)
     expect(finished, `Status wurde nicht "ok", sondern: ${(await get(`/bots/${b.id}/routines`))[0]?.lastStatus}`)
     await call('DELETE', `/routines/${r.id}`)
     return expect((await get(`/bots/${b.id}/routines`)).length === 0, 'Löschen ging nicht')

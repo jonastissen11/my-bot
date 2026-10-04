@@ -8,6 +8,8 @@ import { buildPrompt } from './prompt.js'
 import { createRoutine } from './routines.js'
 import { describeSchedule, scheduleFromAttrs } from './schedule.js'
 import { changed, notify } from './events.js'
+import { INBOX, isImage, type Attachment } from './uploads.js'
+import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
 
@@ -52,10 +54,10 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; attachments?: Attachment[] } = {},
 ): string {
   const id = randomUUID()
-  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
     id,
     chatId,
     author,
@@ -64,6 +66,7 @@ function saveMessage(
     extra.steps?.length ? JSON.stringify(extra.steps) : null,
     extra.source ?? null,
     extra.approval ? JSON.stringify({ text: extra.approval, status: 'pending' }) : null,
+    extra.attachments?.length ? JSON.stringify(extra.attachments) : null,
     Date.now(),
   )
   changed()
@@ -80,6 +83,8 @@ export async function runRound(opts: {
   bots: Bot[]
   /** Nachricht des Nutzers. Ohne Angabe läuft nur der Bot an (Weckruf eines Teammates), es wird nichts gespeichert. */
   content?: string
+  /** Dateien, die der Nutzer mit der Nachricht geschickt hat (liegen schon im Ordner „Eingang“ der Bots). */
+  attachments?: Attachment[]
   userName: string
   signal: AbortSignal
   emit: (e: RoundEvent) => void
@@ -93,7 +98,9 @@ export async function runRound(opts: {
   const target = opts.to ? bots.find((b) => b.id === opts.to) : undefined
   const mentioned = content ? findMentions(content, bots) : []
   const first = target ? [target] : mentioned.length ? mentioned : [lastResponder(chat.id, bots) ?? bots[0]]
-  if (content) emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content, { source: opts.source }) })
+  if (content || opts.attachments?.length) {
+    emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content ?? '', { source: opts.source, attachments: opts.attachments }) })
+  }
   else emit({ type: 'start', userMessageId: '' })
 
   const queue: Bot[] = [...first]
@@ -132,7 +139,7 @@ export async function runRound(opts: {
 
     try {
       const history = db
-        .prepare("SELECT * FROM messages WHERE chat_id = ? AND content != '' ORDER BY created_at, rowid")
+        .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
         .all(chat.id) as unknown as Message[]
       const prompt = buildPrompt({
         bot,
@@ -146,8 +153,13 @@ export async function runRound(opts: {
         hasScreen: !!exec.display,
       })
 
+      const images = (opts.attachments ?? [])
+        .filter((a) => isImage(a.mime))
+        .map((a) => (exec.sandboxed ? `${exec.cwd}/${INBOX}/${a.saved}` : join(exec.cwd, INBOX, a.saved)))
+
       const full = await provider.run({
         prompt,
+        images,
         model: bot.model,
         exec,
         signal: turnSignal,

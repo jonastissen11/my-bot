@@ -80,6 +80,18 @@ My Bot gibt es als eigene App mit Fenster, Symbol im Infobereich und Installer.
 - **Freigaben:** Braucht ein Bot deine Zustimmung (Unumkehrbares, Geld, Nachrichten an Dritte), beendet er seine Antwort mit einer Freigabe-Karte (*Genehmigen / Ablehnen*) und macht erst danach weiter. Das ist eine Absprache im Prompt, keine technische Sperre: Der Container selbst fragt nicht nach.
 - **Benachrichtigungen:** Wenn ein Bot fertig ist, eine Freigabe braucht oder eine Routine lief und du den Chat nicht offen hast: Toast in der App, Browser-Benachrichtigung bei Hintergrund-Tab (in *Apps verbinden* aktivierbar) und ein Windows-Hinweis, wenn keine Oberfläche offen ist.
 
+## Dateianhänge
+
+Im Eingabefeld: **＋ → Datei anhängen**, Dateien **hineinziehen** oder **einfügen** (Strg+V, z. B. Screenshots). Die Dateien werden sofort hochgeladen (bis 50 MB, `MAX_UPLOAD_MB`, höchstens 10 pro Nachricht) und erscheinen als Chips über dem Eingabefeld; ein Senden ohne Text ist möglich.
+
+- Beim Senden landen sie im Ordner **`Eingang/`** im Arbeitsordner aller Bots des Chats (bei Namensgleichheit „Datei (1).txt“). In der Nachricht steht der Dateiname; Claude öffnet Bilder, PDFs, Texte und Tabellen mit seinen Werkzeugen, ChatGPT bekommt Bilder zusätzlich direkt mitgegeben.
+- Im Chat erscheinen Bilder als Vorschau (Klick = groß), andere Dateien als Download-Chip. Aus der **Bibliothek** eines Bots lassen sich dessen Dateien herunterladen.
+- Sicherheit: Dateinamen werden bereinigt, die Auslieferung braucht den Schlüssel, und nur Bilder, PDF und reiner Text dürfen direkt im Browser erscheinen (HTML, SVG & Co. nur als Download, mit Sandbox-Richtlinie). Nie angehängte Uploads werden nach 24 Stunden gelöscht.
+
+## Bereiche in der Seitenleiste
+
+Die Abschnitte **Gruppen**, **Privat** und deine eigenen Bereiche lassen sich per Klick auf die Überschrift **ein- und ausklappen** (der Zustand bleibt gespeichert; ungelesene Chats in einem eingeklappten Bereich zeigen einen Punkt). Chats per **Ziehen** in einen Bereich schieben oder über Rechtsklick → *Verschieben nach*. Rechtsklick auf die Überschrift eines eigenen Bereichs: umbenennen, nach oben/unten, löschen (die Chats bleiben erhalten). Rechtsklick auf freie Fläche: *Neuer Bereich*.
+
 ## Private Nachrichten zwischen Bots
 
 Ein Bot schreibt einem anderen privat (`<send to="Name">…</send>`, mit `priority="true"` weckt er den Empfänger sofort, ohne priority liest der ihn erst bei seiner nächsten Arbeit). Im Chat des Absenders steht zentriert „Nachricht gesendet ◉ Name“, beim Empfänger „Nachricht von ◉ Name“. Ein Klick darauf öffnet das schreibgeschützte Gespräch der beiden („Peter ⇄ Sören“, unten *Chat schließen*). Pro Bot-Paar sind höchstens 6 Weckrufe in 10 Minuten erlaubt, damit sich Bots nicht endlos gegenseitig wecken; darüber hinaus wird leise zugestellt und du bekommst einen Hinweis.
@@ -96,4 +108,6 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 3. ✅ Docker-Arbeitsrechner (Terminal + Dateien pro Bot, Schritte-Anzeige)
 4. ✅ Hintergrundläufe, Routinen, Freigaben, Benachrichtigungen
 5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
-6. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP, z. B. Browser-Steuerung), Antworten/Reaktionen, Dateianhänge
+6. ✅ Dateianhänge, einklappbare Bereiche
+7. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP), Antworten/Reaktionen auf Nachrichten
+8. Zukunft (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld): **Diktierfunktion** (Mikrofon) und **Sprachanruf** (Wellen-Symbol). Ideen: Diktat über lokale Spracherkennung im Arbeitsrechner oder einen Transkriptionsdienst; Sprachanruf als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.

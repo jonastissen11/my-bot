@@ -4,6 +4,7 @@ import { runRound, type RoundEvent } from './orchestrator.js'
 import { changed, notify } from './events.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import { userName } from './settings.js'
+import type { Attachment } from './uploads.js'
 
 /** Was der gerade antwortende Bot bisher geschrieben hat, damit sich ein neu geöffneter Chat live einklinken kann. */
 export interface Speaker {
@@ -95,6 +96,7 @@ export function startRound(opts: {
   bots: Bot[]
   /** Nachricht des Nutzers; ohne Angabe wird keine neue Nachricht gespeichert (Weckruf eines Teammates). */
   content?: string
+  attachments?: Attachment[]
   userName: string
   source?: string
   to?: string
@@ -187,7 +189,7 @@ export function startRound(opts: {
     }
   }
 
-  runRound({ chat, bots: opts.bots, content: opts.content, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to })
+  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to })
     .catch((e) => emit({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
     .finally(finish)
 }

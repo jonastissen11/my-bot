@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type Bot, type Conversation, type ProviderInfo, type WorkspaceFile } from './api'
+import { api, botFileUrl, type Bot, type Conversation, type ProviderInfo, type WorkspaceFile } from './api'
 import { Avatar, GroupAvatar } from './Avatar'
 import { BotForm } from './BotForm'
 import { ComputerTab } from './ComputerTab'
@@ -136,7 +136,11 @@ function Library({ botId, revision }: { botId?: string; revision: number }) {
     <ul className="files">
       {files.map((f) => (
         <li key={f.path}>
-          <span className="file-name">{f.path}</span>
+          {botId ? (
+            <a className="file-name" href={botFileUrl(botId, f.path)} download={f.path.split('/').pop()} title="Herunterladen">{f.path}</a>
+          ) : (
+            <span className="file-name">{f.path}</span>
+          )}
           <span className="muted">{formatSize(f.size)}</span>
         </li>
       ))}

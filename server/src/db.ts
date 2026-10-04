@@ -70,6 +70,7 @@ addColumn('chats', 'unread', 'INTEGER NOT NULL DEFAULT 0')
 addColumn('chats', 'section_id', 'TEXT')
 addColumn('messages', 'source', 'TEXT') // z. B. 'routine:Morgenbriefing' für automatisch gesendete Nachrichten
 addColumn('messages', 'approval', 'TEXT') // JSON {text, status} einer Freigabe-Anfrage
+addColumn('messages', 'attachments', 'TEXT') // JSON-Liste angehängter Dateien (siehe uploads.ts)
 addColumn('messages', 'steps', 'TEXT') // JSON-Liste der Arbeitsschritte (Befehle, Dateiänderungen …)
 
 export interface Bot {
@@ -117,6 +118,7 @@ export interface Message {
   bot_id: string | null
   content: string
   steps: string | null
+  attachments: string | null
   source: string | null
   approval: string | null
   created_at: number

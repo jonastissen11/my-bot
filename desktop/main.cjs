@@ -321,6 +321,9 @@ async function quitApp(force) {
 
 // ---------- Benachrichtigungen ----------
 
+// Offene Windows-Hinweise zu Freigaben, damit sie verschwinden, sobald entschieden wurde.
+const approvalNotes = new Map()
+
 function onNotice(notice) {
   const focused = win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
   if (focused || !Notification.isSupported()) return // die Oberfläche zeigt es selbst
@@ -330,7 +333,11 @@ function onNotice(notice) {
     win.webContents.send('open-chat', notice.chatId)
   })
   note.show()
-  if (notice.approvalMessageId && win && !win.isDestroyed()) win.flashFrame(true)
+  if (notice.approvalMessageId) {
+    approvalNotes.set(notice.approvalMessageId, note)
+    note.on('close', () => approvalNotes.delete(notice.approvalMessageId))
+    if (win && !win.isDestroyed()) win.flashFrame(true)
+  }
 }
 
 function watchEvents() {
@@ -352,6 +359,15 @@ function watchEvents() {
         buffer = buffer.slice(end + 2)
         const event = /^event: (.*)$/m.exec(block)?.[1]
         const data = /^data: (.*)$/m.exec(block)?.[1]
+        if (event === 'dismiss' && data) {
+          try {
+            const id = JSON.parse(data).approvalMessageId
+            approvalNotes.get(id)?.close()
+            approvalNotes.delete(id)
+          } catch {
+            // ignorieren
+          }
+        }
         if (event === 'notify' && data) {
           try {
             onNotice(JSON.parse(data))

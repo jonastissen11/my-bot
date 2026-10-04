@@ -46,6 +46,8 @@ export interface Message {
   source?: string | null
   /** JSON {text, status} einer Freigabe-Anfrage. */
   approval?: string | null
+  /** JSON-Liste angehängter Dateien (siehe Attachment). */
+  attachments?: string | null
   created_at: number
 }
 export interface Approval {
@@ -59,6 +61,26 @@ export const parseApproval = (m: Message): Approval | null => {
     return null
   }
 }
+/** Eine Datei, die zu einer Nachricht gehört. */
+export interface Attachment {
+  id: string
+  name: string
+  saved: string
+  size: number
+  mime: string
+}
+export const parseAttachments = (m: Message): Attachment[] => {
+  try {
+    return m.attachments ? (JSON.parse(m.attachments) as Attachment[]) : []
+  } catch {
+    return []
+  }
+}
+export const isImageMime = (mime: string) => mime.startsWith('image/') && mime !== 'image/svg+xml'
+export const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
+export const fileUrl = (id: string) => `/api/uploads/${id}`
+export const botFileUrl = (botId: string, path: string) => `/api/bots/${botId}/file?path=${encodeURIComponent(path)}`
+
 export const parseSteps = (m: Message): Step[] => {
   try {
     return m.steps ? (JSON.parse(m.steps) as Step[]) : []
@@ -158,13 +180,28 @@ export const api = {
   files: (id: string) => request<WorkspaceFile[]>(`/bots/${id}/files`),
   sections: () => request<Section[]>('/sections'),
   createSection: (name: string) => request<Section>('/sections', json('POST', { name })),
+  renameSection: (id: string, name: string) => request<unknown>(`/sections/${id}`, json('PATCH', { name })),
+  moveSection: (id: string, move: 'up' | 'down') => request<unknown>(`/sections/${id}`, json('PATCH', { move })),
   deleteSection: (id: string) => request<unknown>(`/sections/${id}`, { method: 'DELETE' }),
   conversations: () => request<Conversation[]>('/conversations'),
   createGroup: (botIds: string[], title?: string) => request<{ id: string }>('/chats', json('POST', { botIds, title })),
   patchChat: (id: string, patch: ChatPatch) => request<unknown>(`/chats/${id}`, json('PATCH', patch)),
   deleteChat: (id: string) => request<unknown>(`/chats/${id}`, { method: 'DELETE' }),
   chat: (id: string) => request<ChatDetail>(`/chats/${id}`),
-  send: (chatId: string, content: string) => request<unknown>(`/chats/${chatId}/messages`, json('POST', { content })),
+  send: (chatId: string, content: string, attachments: string[] = []) =>
+    request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments })),
+  /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */
+  upload: async (file: File): Promise<Attachment> => {
+    const res = await fetch(`/api/uploads?name=${encodeURIComponent(file.name || 'datei')}&type=${encodeURIComponent(file.type || '')}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`)
+    return data as Attachment
+  },
+  deleteUpload: (id: string) => request<unknown>(`/uploads/${id}`, { method: 'DELETE' }),
   stop: (chatId: string) => request<unknown>(`/chats/${chatId}/stop`, { method: 'POST' }),
   decide: (chatId: string, messageId: string, decision: 'approve' | 'reject') =>
     request<unknown>(`/chats/${chatId}/approvals/${messageId}`, json('POST', { decision })),
@@ -205,10 +242,14 @@ export interface Notice {
   approvalMessageId?: string
 }
 
+/** Wurde über eine Freigabe schon entschieden (z. B. woanders)? Das ist kein Fehler, nur ein veralteter Knopf. */
+export const isAlreadyDecided = (e: unknown) => /schon entschieden/.test((e as Error)?.message ?? '')
+
 /** Globale Ereignisse: Seitenleiste neu laden, Benachrichtigungen anzeigen. */
-export function watchEvents(handlers: { onChanged: () => void; onNotify: (n: Notice) => void }): () => void {
+export function watchEvents(handlers: { onChanged: () => void; onNotify: (n: Notice) => void; onDismiss?: (approvalMessageId: string) => void }): () => void {
   const source = new EventSource('/api/events')
   source.addEventListener('changed', handlers.onChanged)
   source.addEventListener('notify', (ev) => handlers.onNotify(JSON.parse((ev as MessageEvent).data)))
+  source.addEventListener('dismiss', (ev) => handlers.onDismiss?.(JSON.parse((ev as MessageEvent).data).approvalMessageId))
   return () => source.close()
 }

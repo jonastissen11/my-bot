@@ -188,3 +188,51 @@ describe('Anmeldung und Bildschirme', () => {
     assert.equal(wsPortOf(3), 6103)
   })
 })
+
+describe('Dateianhänge', () => {
+  it('macht Dateinamen sicher', async () => {
+    const { safeName } = await import('../src/uploads.js')
+    assert.equal(safeName('foto.png'), 'foto.png')
+    assert.equal(safeName('..\\..\\Windows\\system32\\evil.dll'), 'evil.dll')
+    assert.equal(safeName('../../etc/passwd'), 'passwd')
+    assert.equal(safeName('a<b>:c"d|e?f*.txt'), 'abcdef.txt')
+    assert.equal(safeName('...versteckt'), 'versteckt')
+    assert.equal(safeName(''), 'datei')
+    assert.equal(safeName('x'.repeat(300)).length, 120)
+  })
+
+  it('erkennt Typen und liefert nur harmlose Typen direkt aus', async () => {
+    const { isImage, isInline, mimeOf } = await import('../src/uploads.js')
+    assert.equal(mimeOf('Foto.PNG'), 'image/png')
+    assert.equal(mimeOf('daten.xyz', 'application/x-foo'), 'application/x-foo')
+    // Ein vom Browser behauptetes "image/png" für eine .html-Datei zählt nicht
+    assert.equal(mimeOf('seite.html', 'image/png'), 'text/html')
+    assert.ok(isInline('image/png') && isInline('application/pdf') && isInline('text/plain'))
+    assert.ok(!isInline('text/html') && !isInline('image/svg+xml') && !isInline('application/javascript'))
+    assert.ok(isImage('image/jpeg') && !isImage('image/svg+xml') && !isImage('application/pdf'))
+  })
+
+  it('speichert Uploads und stellt sie in den Ordner Eingang zu, ohne Namen zu überschreiben', async () => {
+    const { existsSync, readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { INBOX, deliver, saveUpload, uploadInfo } = await import('../src/uploads.js')
+    const { workspaceDir } = await import('../src/memory.js')
+    const a = saveUpload('Notiz.txt', Buffer.from('eins'))
+    const b = saveUpload('Notiz.txt', Buffer.from('zwei'))
+    assert.deepEqual(uploadInfo(a.id)?.name, 'Notiz.txt')
+    assert.equal(uploadInfo('../../etc'), null)
+
+    const [first] = deliver(['botA', 'botB'], [a])
+    assert.equal(first.saved, 'Notiz.txt')
+    const [second] = deliver(['botA', 'botB'], [b])
+    assert.equal(second.saved, 'Notiz (1).txt')
+    for (const bot of ['botA', 'botB']) {
+      assert.equal(readFileSync(join(workspaceDir(bot), INBOX, 'Notiz.txt'), 'utf8'), 'eins')
+      assert.equal(readFileSync(join(workspaceDir(bot), INBOX, 'Notiz (1).txt'), 'utf8'), 'zwei')
+    }
+    // Ist der Name nur in einem der Ordner belegt, wählen alle Bots denselben freien Namen
+    const [third] = deliver(['botA', 'botC'], [saveUpload('Notiz.txt', Buffer.from('drei'))])
+    assert.equal(third.saved, 'Notiz (2).txt')
+    assert.ok(existsSync(join(workspaceDir('botC'), INBOX, 'Notiz (2).txt')))
+  })
+})

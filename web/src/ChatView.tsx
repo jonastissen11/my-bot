@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { api, parseApproval, parseSteps, watchChat, type Bot, type ChatDetail, type Message } from './api'
+import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message } from './api'
 import { Avatar, GroupAvatar, botColor } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 
@@ -45,6 +45,43 @@ function BotLinkLine({ label, bot, failed, title, onClick }: { label: string; bo
         {bot && <Avatar bot={bot} size={20} />}
         <span className="bot-link-name">{bot?.name ?? title}</span>
       </button>
+    </div>
+  )
+}
+
+/** Eine Datei in der Eingabe: wird sofort hochgeladen und beim Senden an die Nachricht gehängt. */
+interface Pending {
+  key: string
+  name: string
+  size: number
+  previewUrl?: string
+  status: 'uploading' | 'ready' | 'error'
+  id?: string
+  error?: string
+}
+
+/** Angehängte Dateien einer Nachricht: Bilder als Vorschau (Klick = groß), alles andere als Download-Chip. */
+function AttachmentList({ items, onImage }: { items: Attachment[]; onImage: (a: Attachment) => void }) {
+  const images = items.filter((a) => isImageMime(a.mime))
+  const others = items.filter((a) => !isImageMime(a.mime))
+  return (
+    <div className="attachments">
+      {images.length > 0 && (
+        <div className="att-images">
+          {images.map((a) => (
+            <button key={a.id} className="att-image" onClick={() => onImage(a)} title={a.name}>
+              <img src={fileUrl(a.id)} alt={a.name} loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+      {others.map((a) => (
+        <a key={a.id} className="att-file" href={fileUrl(a.id)} download={a.name} title="Herunterladen">
+          <span className="att-icon">📄</span>
+          <span className="att-name">{a.name}</span>
+          <span className="muted">{formatBytes(a.size)}</span>
+        </a>
+      ))}
     </div>
   )
 }
@@ -102,6 +139,10 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
   const [notes, setNotes] = useState<string[]>([])
   const [copied, setCopied] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [files, setFiles] = useState<Pending[]>([])
+  const [dragging, setDragging] = useState(false)
+  const [lightbox, setLightbox] = useState<Attachment | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
@@ -164,14 +205,37 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
   const botById = (id: string | null) => bots.find((b) => b.id === id)
   const busy = running || speaker !== null
 
+  const readyIds = files.filter((f) => f.status === 'ready').map((f) => f.id as string)
+  const uploading = files.some((f) => f.status === 'uploading')
+
+  const addFiles = (list: File[]) => {
+    for (const file of list) {
+      const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const previewUrl = file.type.startsWith('image/') && file.type !== 'image/svg+xml' ? URL.createObjectURL(file) : undefined
+      setFiles((fs) => [...fs, { key, name: file.name || 'Bild', size: file.size, previewUrl, status: 'uploading' }])
+      api
+        .upload(file)
+        .then((a) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, status: 'ready', id: a.id, name: a.name } : f))))
+        .catch((e: Error) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, status: 'error', error: e.message } : f))))
+    }
+  }
+
+  const removeFile = (p: Pending) => {
+    if (p.previewUrl) URL.revokeObjectURL(p.previewUrl)
+    if (p.id) api.deleteUpload(p.id).catch(() => {})
+    setFiles((fs) => fs.filter((f) => f.key !== p.key))
+  }
+
   const send = async () => {
     const content = input.trim()
-    if (!content || busy) return
+    if ((!content && readyIds.length === 0) || busy || uploading) return
     setInput('')
     setError('')
     setNotes([])
     try {
-      await api.send(chatId, content)
+      await api.send(chatId, content, readyIds)
+      files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl))
+      setFiles([])
       load()
     } catch (e) {
       setError((e as Error).message)
@@ -182,7 +246,8 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
   const decide = (m: Message, decision: 'approve' | 'reject') => {
     setError('')
     setNotes([])
-    api.decide(chatId, m.id, decision).then(load).catch((e) => setError(e.message))
+    // War die Freigabe schon entschieden (z. B. über den Hinweis), nur neu laden statt einen Fehler zu zeigen.
+    api.decide(chatId, m.id, decision).then(load).catch((e) => (isAlreadyDecided(e) ? load() : setError(e.message)))
   }
 
   const copy = (id: string, text: string) => {
@@ -230,6 +295,7 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
       )
       return
     }
+    const userFiles = parseAttachments(m)
     const sends = parseSteps(m).filter((s) => s.kind === 'send')
     const approval = parseApproval(m)
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
@@ -265,9 +331,12 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
       rows.push(
         <div key={m.id} className="msg user">
           {routineName && <div className="source-tag">⏰ Routine · {routineName}</div>}
-          <div className="bubble-row">
-            <div className="bubble"><Rich text={m.content} bots={bots} /></div>
-          </div>
+          {m.content && (
+            <div className="bubble-row">
+              <div className="bubble"><Rich text={m.content} bots={bots} /></div>
+            </div>
+          )}
+          {userFiles.length > 0 && <AttachmentList items={userFiles} onImage={setLightbox} />}
         </div>,
       )
     } else {
@@ -291,7 +360,24 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
   const speakerBot = speaker && botById(speaker.botId)
 
   return (
-    <div className="chat">
+    <div
+      className="chat"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          setDragging(true)
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        addFiles([...e.dataTransfer.files])
+      }}
+    >
+      {dragging && <div className="drop-overlay"><span>Dateien hier ablegen</span></div>}
       <div className="topbar">
         <button className="title-pill" onClick={onToggleRight} title="Details ein-/ausblenden">
           {group ? <GroupAvatar bots={bots} size={26} /> : bots[0] && <Avatar bot={bots[0]} size={24} />}
@@ -333,6 +419,19 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
       </div>
 
       <div className="composer-wrap">
+        {files.length > 0 && (
+          <div className="pending-files">
+            {files.map((f) => (
+              <div key={f.key} className={`pending ${f.status}`} title={f.error ?? f.name}>
+                {f.previewUrl ? <img src={f.previewUrl} alt="" /> : <span className="att-icon">📄</span>}
+                <span className="att-name">{f.name}</span>
+                <span className="muted">{f.status === 'uploading' ? 'lädt …' : f.status === 'error' ? f.error : formatBytes(f.size)}</span>
+                <button className="icon" onClick={() => removeFile(f)} title="Entfernen">✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+        <input ref={fileInput} type="file" multiple hidden onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
         <form
           className="composer"
           onSubmit={(e) => {
@@ -343,11 +442,10 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
           <button
             type="button"
             className="circle small"
-            disabled={!group}
-            title={group ? 'Teammate ansprechen' : 'Dateianhänge folgen später'}
+            title="Anhängen"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
-              setMenu({ x: r.left, y: r.top - bots.length * 40 - 16 })
+              setMenu({ x: r.left, y: r.top - (group ? bots.length + 1 : 1) * 40 - 20 })
             }}
           >
             ＋
@@ -356,6 +454,14 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
             value={input}
             rows={1}
             onChange={(e) => setInput(e.target.value)}
+            onPaste={(e) => {
+              // Eingefügte Bilder und Dateien (z. B. Screenshots) werden angehängt
+              const pasted = [...e.clipboardData.files]
+              if (pasted.length > 0) {
+                e.preventDefault()
+                addFiles(pasted)
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
@@ -367,7 +473,7 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
           {busy ? (
             <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}>■</button>
           ) : (
-            <button type="submit" className="send" title="Senden" disabled={!input.trim()}>↑</button>
+            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}>↑</button>
           )}
         </form>
       </div>
@@ -377,8 +483,22 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          items={bots.map((b) => ({ label: `@${b.name}`, icon: '', onClick: () => mention(b) }))}
+          items={[
+            { label: 'Datei anhängen', icon: '📎', onClick: () => fileInput.current?.click() },
+            ...(group ? bots.map((b, i) => ({ label: `@${b.name} ansprechen`, icon: '', divider: i === 0, onClick: () => mention(b) })) : []),
+          ]}
         />
+      )}
+
+      {lightbox && (
+        <div className="lightbox" onClick={() => setLightbox(null)}>
+          <img src={fileUrl(lightbox.id)} alt={lightbox.name} onClick={(e) => e.stopPropagation()} />
+          <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
+            <span>{lightbox.name}</span>
+            <a className="pill-btn" href={fileUrl(lightbox.id)} download={lightbox.name}>Herunterladen</a>
+            <button className="pill-btn" onClick={() => setLightbox(null)}>Schließen</button>
+          </div>
+        </div>
       )}
     </div>
   )

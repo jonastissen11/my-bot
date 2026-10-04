@@ -55,6 +55,8 @@ export interface RunOptions {
   onSegmentEnd: () => void
   /** Ein Schritt beginnt oder wurde aktualisiert (gleiche id = Update). */
   onStep: (step: Step) => void
+  /** Bilder, die der Nutzer mitgeschickt hat (Pfade aus Sicht der CLI). */
+  images?: string[]
 }
 
 export interface Provider {
