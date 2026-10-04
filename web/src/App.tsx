@@ -68,7 +68,8 @@ export function App() {
       onNotify: (n: Notice) => {
         if (activeRef.current === n.chatId && !document.hidden) return
         setToasts((t) => [...t, { ...n, id: Date.now() + Math.random() }])
-        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        // In der Desktop-App kümmert sich das Programm selbst um Windows-Hinweise.
+        if (!window.mybotDesktop && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
           new Notification(n.title, { body: n.body })
         }
       },
@@ -78,6 +79,9 @@ export function App() {
       stop()
     }
   }, [auth, reload])
+
+  // Klick auf einen Windows-Hinweis der Desktop-App öffnet den passenden Chat.
+  useEffect(() => window.mybotDesktop?.onOpenChat((chatId) => select(chatId)), [])
 
   const select = (id: string | null) => {
     setPair(null)

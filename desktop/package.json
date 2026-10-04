@@ -1,0 +1,73 @@
+{
+  "name": "my-bot-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "My Bot als Windows-App",
+  "author": "Jonas",
+  "main": "main.cjs",
+  "scripts": {
+    "build:server": "node build-server.mjs",
+    "start": "npm run build:server && electron .",
+    "pack": "npm run build:server && electron-builder --dir",
+    "dist": "npm run build:server && electron-builder"
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.2"
+  },
+  "build": {
+    "appId": "de.mybot.desktop",
+    "productName": "My Bot",
+    "copyright": "Jonas",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "assets/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/server.mjs",
+        "to": "server/server.mjs"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
+      },
+      {
+        "from": "../computer",
+        "to": "computer",
+        "filter": [
+          "Dockerfile",
+          "mybot-screen.sh"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "My Bot",
+      "language": "1031"
+    },
+    "electronVersion": "44.5.1"
+  },
+  "productName": "My Bot"
+}

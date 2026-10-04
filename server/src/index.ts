@@ -3,7 +3,7 @@ import fastifyStatic from '@fastify/static'
 import net from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { db, type Bot, type Chat, type Message, type Routine, type Section } from './db.js'
 import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, workspaceDir, writeMemory } from './memory.js'
@@ -454,7 +454,8 @@ app.post<{ Params: { id: string } }>('/api/routines/:id/run', async (req, reply)
 
 // ---------- Frontend (nach "npm run build") ----------
 
-const webDist = join(import.meta.dirname, '..', '..', 'web', 'dist')
+// Pfade lassen sich für die Desktop-App umleiten (MYBOT_WEB_DIR), sonst gilt die Ordnerstruktur des Projekts.
+const webDist = resolve(process.env.MYBOT_WEB_DIR || join(import.meta.dirname, '..', '..', 'web', 'dist'))
 if (existsSync(webDist)) {
   await app.register(fastifyStatic, { root: webDist })
   app.setNotFoundHandler((req, reply) => {
@@ -501,6 +502,10 @@ app.server.on('upgrade', (req, socket, head) => {
 
 await app.listen({ port: PORT, host: '127.0.0.1' })
 startScheduler(userName)
-cleanupStaleRuns()
-  .then(cleanupOrphanProfiles)
-  .catch(() => {})
+// Aufräumen nach einem Absturz. Für Tests mit fremdem Datenordner abschaltbar (MYBOT_NO_CLEANUP=1), damit nichts gelöscht wird,
+// was zu den echten Daten gehört.
+if (process.env.MYBOT_NO_CLEANUP !== '1') {
+  cleanupStaleRuns()
+    .then(cleanupOrphanProfiles)
+    .catch(() => {})
+}

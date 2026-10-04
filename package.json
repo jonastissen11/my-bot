@@ -4,13 +4,16 @@
   "version": "0.1.0",
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "desktop"
   ],
   "scripts": {
     "dev": "concurrently -n server,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w web && npm run typecheck -w server",
     "test": "node --import tsx --test server/test/*.test.ts",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "desktop": "npm run build -w web && npm run start -w desktop",
+    "desktop:dist": "npm run build -w web && npm run dist -w desktop"
   },
   "devDependencies": {
     "concurrently": "^10.0.5"

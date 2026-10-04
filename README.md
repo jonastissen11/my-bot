@@ -56,6 +56,16 @@ Die API von My Bot verlangt einen geheimen Schlüssel (`data/token`, als Cookie)
 - `web/` – React-Oberfläche (Vite)
 - `data/` – Datenbank und pro Bot `memory.md` und `workspace/` (nicht im Git)
 
+## Desktop-App (Windows)
+
+My Bot gibt es als eigene App mit Fenster, Symbol im Infobereich und Installer.
+
+- **Entwickeln/Ausprobieren:** `npm run desktop` baut die Oberfläche, bündelt den Server und startet die App. Sie dockt an einen schon laufenden Server mit denselben Daten an (z. B. `start.bat`), sonst startet sie ihren eigenen.
+- **Installer bauen:** `npm run desktop:dist` erzeugt `desktop/release/My Bot Setup <Version>.exe` (ca. 107 MB, ohne Code-Signatur, Windows zeigt beim ersten Start deshalb die SmartScreen-Warnung „Unbekannter Herausgeber“).
+- **Was die App tut:** startet den Server unsichtbar im Hintergrund (Log: `%APPDATA%\My Bot\logs\server.log`), zeigt die Oberfläche mit eigener Titelleiste, bleibt beim Schließen im Infobereich aktiv (Bots arbeiten weiter; Rechtsklick auf das Symbol: Öffnen, *Mit Windows starten*, Beenden), zeigt Windows-Hinweise (Klick öffnet den Chat) und fragt, ob Docker Desktop gestartet werden soll, wenn es nicht läuft. Beim Beenden wird nachgefragt, falls gerade ein Bot arbeitet.
+- **Daten:** Die installierte App speichert unter `%APPDATA%\My Bot\data`. Beim ersten Start bietet sie an, die Daten der Web-Version (`Documents\My Bot\data`) zu **kopieren**. Danach vorher die Web-Version beenden, damit nicht zwei Server dieselben Teammates bedienen. Zeigt der Arbeitsrechner auf einen anderen Datenordner, wird er automatisch neu erstellt.
+- **Technik:** `desktop/main.cjs` (Electron-Hauptprozess), `desktop/preload.cjs`, `desktop/build-server.mjs` (esbuild bündelt `server/src` zu einer Datei), `desktop/make-icon.mjs` (erzeugt das Symbol). Der Server bekommt Pfade per `MYBOT_DATA_DIR`, `MYBOT_WEB_DIR`, `MYBOT_COMPUTER_DIR`; `MYBOT_NO_CLEANUP=1` schaltet das Aufräumen beim Start ab (für Tests mit fremdem Datenordner).
+
 ## Bedienung (nach dem Vorbild von Grok Bot)
 
 - Jeder Teammate hat **einen** dauerhaften Chat. Gruppen sind eigene Unterhaltungen.

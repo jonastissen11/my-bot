@@ -9,7 +9,7 @@ import { SHARED_DIR, WORKSPACES_DIR } from './memory.js'
 /** Der Docker-Arbeitsrechner: ein Linux-Container, den sich alle Bots teilen. */
 export const CONTAINER = 'mybot-computer'
 export const IMAGE = 'mybot-computer:latest'
-const BUILD_CONTEXT = join(import.meta.dirname, '..', '..', 'computer')
+const BUILD_CONTEXT = process.env.MYBOT_COMPUTER_DIR || join(import.meta.dirname, '..', '..', 'computer')
 
 export type ContainerState = 'running' | 'stopped' | 'missing'
 
@@ -92,10 +92,21 @@ function dockerLogged(args: string[]): Promise<number | null> {
   })
 }
 
-/** Ein Container aus einer älteren Version hat die Bildschirm-Ports nicht und muss neu erstellt werden. */
+const samePath = (a: string, b: string) => a.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase() === b.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
+
+/**
+ * Ein Container aus einer älteren Version (ohne Bildschirm-Ports oder Init-Prozess) oder einer, der auf einen anderen
+ * Datenordner zeigt (z. B. nach dem Wechsel zur Desktop-App), muss neu erstellt werden.
+ */
 async function containerOutdated(): Promise<boolean> {
-  const r = await docker(['inspect', '-f', '{{json .HostConfig.PortBindings}} {{.HostConfig.Init}}', CONTAINER])
-  return r.code === 0 && (!r.stdout.includes('6101/tcp') || !r.stdout.includes('true'))
+  const r = await docker(['inspect', '-f', '{{json .HostConfig.PortBindings}} {{.HostConfig.Init}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}', CONTAINER])
+  if (r.code !== 0) return false
+  const [flags, mounts = ''] = r.stdout.trim().split('|')
+  if (!flags.includes('6101/tcp') || !flags.includes('true')) return true
+  const source = (dest: string) => mounts.split(';').find((m) => m.startsWith(`${dest}=`))?.slice(dest.length + 1)
+  const workspaces = source('/workspaces')
+  const shared = source('/shared')
+  return !workspaces || !shared || !samePath(workspaces, WORKSPACES_DIR) || !samePath(shared, SHARED_DIR)
 }
 
 async function startContainer(): Promise<void> {

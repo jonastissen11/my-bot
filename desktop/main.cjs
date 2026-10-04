@@ -1,0 +1,435 @@
+// My Bot als Windows-App: startet den Server im Hintergrund, zeigt die Oberfläche in einem eigenen Fenster,
+// bleibt im Infobereich aktiv (Bots arbeiten weiter) und meldet sich per Windows-Hinweis, wenn du gebraucht wirst.
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, session, shell } = require('electron')
+const { fork, spawn } = require('node:child_process')
+const fs = require('node:fs')
+const http = require('node:http')
+const path = require('node:path')
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+  process.exit(0)
+}
+
+app.setAppUserModelId('de.mybot.desktop') // nötig, damit Windows-Hinweise unter dem App-Namen erscheinen
+
+const packaged = app.isPackaged
+const startHidden = process.argv.includes('--hidden')
+const projectRoot = path.join(__dirname, '..')
+const iconPath = path.join(__dirname, 'assets', 'icon.png')
+const PREFERRED_PORT = Number(process.env.MYBOT_PORT || 3001)
+
+const userData = app.getPath('userData')
+const paths = {
+  dataDir: process.env.MYBOT_DATA_DIR || (packaged ? path.join(userData, 'data') : path.join(projectRoot, 'data')),
+  webDir: process.env.MYBOT_WEB_DIR || (packaged ? path.join(process.resourcesPath, 'web') : path.join(projectRoot, 'web', 'dist')),
+  computerDir: process.env.MYBOT_COMPUTER_DIR || (packaged ? path.join(process.resourcesPath, 'computer') : path.join(projectRoot, 'computer')),
+  serverFile: packaged ? path.join(process.resourcesPath, 'server', 'server.mjs') : path.join(__dirname, 'dist', 'server.mjs'),
+  logDir: path.join(userData, 'logs'),
+}
+
+let win = null
+let tray = null
+let serverChild = null
+let ownServer = false
+let port = PREFERRED_PORT
+let token = ''
+let quitting = false
+let crashCount = 0
+let eventsRequest = null
+
+// ---------- kleine Helfer ----------
+
+const readToken = () => {
+  try {
+    return fs.readFileSync(path.join(paths.dataDir, 'token'), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
+function request(p, urlPath, { cookie, timeout = 2500 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port: p, path: urlPath, headers: cookie ? { cookie } : {}, timeout }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c) => (body += c))
+      res.on('end', () => resolve({ status: res.statusCode, body }))
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+  })
+}
+
+/** Was läuft auf diesem Port? free | same (unser Server mit unseren Daten) | other (anderer My-Bot-Server) | busy (etwas anderes) */
+async function probe(p) {
+  try {
+    const r = await request(p, '/api/session')
+    if (r.status === 401 && /Nicht angemeldet/.test(r.body)) {
+      const t = readToken()
+      if (t) {
+        const again = await request(p, '/api/session', { cookie: `mybot=${t}` })
+        if (again.status === 200) return 'same'
+      }
+      return 'other'
+    }
+    return 'busy'
+  } catch (e) {
+    return e && e.code === 'ECONNREFUSED' ? 'free' : 'busy'
+  }
+}
+
+// ---------- Server ----------
+
+async function waitForServer(p, ms = 40000) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    try {
+      await request(p, '/api/session')
+      return
+    } catch {
+      await new Promise((r) => setTimeout(r, 300))
+    }
+  }
+  throw new Error('Der Server ist nicht rechtzeitig gestartet.')
+}
+
+function spawnServer(p) {
+  fs.mkdirSync(paths.logDir, { recursive: true })
+  const log = fs.createWriteStream(path.join(paths.logDir, 'server.log'), { flags: 'a' })
+  log.write(`\n--- Start ${new Date().toISOString()} (Port ${p}) ---\n`)
+  const child = fork(paths.serverFile, [], {
+    execPath: process.execPath,
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      PORT: String(p),
+      MYBOT_DATA_DIR: paths.dataDir,
+      MYBOT_WEB_DIR: paths.webDir,
+      MYBOT_COMPUTER_DIR: paths.computerDir,
+      MYBOT_NO_CLEANUP: process.env.MYBOT_NO_CLEANUP ?? '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    windowsHide: true,
+  })
+  child.stdout.pipe(log)
+  child.stderr.pipe(log)
+  const startedAt = Date.now()
+  child.on('exit', (code) => {
+    log.end()
+    if (quitting || child !== serverChild) return
+    if (Date.now() - startedAt > 60000) crashCount = 0
+    crashCount++
+    if (crashCount <= 3) {
+      setTimeout(() => startServer(p).catch(() => {}), 1500 * crashCount)
+    } else {
+      dialog.showErrorBox('My Bot', `Der Server wurde unerwartet beendet (Code ${code}). Details stehen in:\n${path.join(paths.logDir, 'server.log')}`)
+    }
+  })
+  return child
+}
+
+async function startServer(p) {
+  serverChild = spawnServer(p)
+  ownServer = true
+  await waitForServer(p)
+  token = readToken()
+}
+
+/** Wählt den Port: eigenen Server starten oder an einen schon laufenden Server mit denselben Daten andocken. */
+async function ensureServer() {
+  for (let p = PREFERRED_PORT; p < PREFERRED_PORT + 10; p++) {
+    const state = await probe(p)
+    if (state === 'same') {
+      port = p
+      token = readToken()
+      ownServer = false
+      return
+    }
+    if (state === 'free') {
+      port = p
+      await startServer(p)
+      return
+    }
+  }
+  throw new Error(`Kein freier Port zwischen ${PREFERRED_PORT} und ${PREFERRED_PORT + 9} gefunden.`)
+}
+
+// ---------- Daten der Web-Version übernehmen (nur installierte App) ----------
+
+async function maybeImportLegacyData() {
+  if (!packaged || process.env.MYBOT_DATA_DIR || fs.existsSync(path.join(paths.dataDir, 'mybot.db'))) return
+  const legacy = path.join(app.getPath('documents'), 'My Bot', 'data')
+  if (!fs.existsSync(path.join(legacy, 'mybot.db'))) return
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'My Bot',
+    message: 'Daten der bisherigen Web-Version gefunden',
+    detail: `Soll ich deine Teammates, Chats, Gedächtnisse und Dateien aus\n${legacy}\nübernehmen? Es wird nur kopiert, nichts gelöscht.\n\nBitte beende vorher die Web-Version (start.bat), falls sie noch läuft.`,
+    buttons: ['Übernehmen', 'Neu anfangen'],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  if (response === 0) fs.cpSync(legacy, paths.dataDir, { recursive: true, force: false })
+}
+
+// ---------- Fenster ----------
+
+const stateFile = path.join(userData, 'window-state.json')
+function loadWindowState() {
+  try {
+    return JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+function saveWindowState() {
+  if (!win || win.isDestroyed()) return
+  const b = win.getNormalBounds()
+  fs.writeFileSync(stateFile, JSON.stringify({ ...b, maximized: win.isMaximized() }))
+}
+
+function showWindow() {
+  if (!win || win.isDestroyed()) return createWindow()
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function createWindow() {
+  const state = loadWindowState()
+  win = new BrowserWindow({
+    width: state.width || 1280,
+    height: state.height || 860,
+    x: state.x,
+    y: state.y,
+    minWidth: 900,
+    minHeight: 600,
+    show: false,
+    title: 'My Bot',
+    backgroundColor: '#101011',
+    icon: iconPath,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#101011', symbolColor: '#e6e6e8', height: 44 },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
+  })
+  if (state.maximized) win.maximize()
+
+  // Der Schlüssel in der Adresse meldet die Oberfläche an und wird dort sofort wieder entfernt.
+  win.loadURL(`http://127.0.0.1:${port}/${token ? `?key=${token}` : ''}`)
+  win.once('ready-to-show', () => {
+    if (!startHidden) win.show()
+  })
+
+  // Links nach außen öffnen im normalen Browser, nie im App-Fenster.
+  const local = `http://127.0.0.1:${port}`
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith(local)) {
+      event.preventDefault()
+      if (/^https?:/i.test(url)) shell.openExternal(url)
+    }
+  })
+  win.webContents.on('before-input-event', (_event, input) => {
+    const devtools = input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')
+    if (devtools && input.type === 'keyDown') win.webContents.toggleDevTools()
+  })
+
+  // Schließen schickt die App in den Infobereich; die Bots arbeiten weiter.
+  let hintShown = false
+  win.on('close', (event) => {
+    saveWindowState()
+    if (quitting) return
+    event.preventDefault()
+    win.hide()
+    if (!hintShown && Notification.isSupported()) {
+      hintShown = true
+      new Notification({ title: 'My Bot läuft weiter', body: 'Deine Teammates arbeiten im Hintergrund. Über das Symbol im Infobereich kannst du die App wieder öffnen oder beenden.', icon: iconPath }).show()
+    }
+  })
+
+  // Zum automatischen Prüfen der Oberfläche: Bild des Fensters speichern und beenden
+  if (process.env.MYBOT_SCREENSHOT) {
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(async () => {
+        const image = await win.webContents.capturePage()
+        fs.writeFileSync(process.env.MYBOT_SCREENSHOT, image.toPNG())
+        quitApp(true)
+      }, Number(process.env.MYBOT_SCREENSHOT_DELAY || 4000))
+    })
+  }
+}
+
+// ---------- Infobereich, Autostart ----------
+
+function createTray() {
+  const image = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 })
+  tray = new Tray(image)
+  tray.setToolTip('My Bot')
+  const rebuild = () =>
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'My Bot öffnen', click: showWindow },
+        { type: 'separator' },
+        {
+          label: 'Mit Windows starten',
+          type: 'checkbox',
+          checked: app.getLoginItemSettings().openAtLogin,
+          click: (item) => {
+            app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] })
+            rebuild()
+          },
+        },
+        { type: 'separator' },
+        { label: 'Beenden', click: () => quitApp(false) },
+      ]),
+    )
+  rebuild()
+  tray.on('click', showWindow)
+}
+
+async function quitApp(force) {
+  if (!force && ownServer) {
+    // Arbeitet gerade ein Bot, vor dem Beenden nachfragen.
+    try {
+      const r = await request(port, '/api/conversations', { cookie: `mybot=${token}` })
+      const running = JSON.parse(r.body).filter((c) => c.running).length
+      if (running > 0) {
+        const { response } = await dialog.showMessageBox({
+          type: 'warning',
+          title: 'My Bot beenden',
+          message: running === 1 ? 'Ein Teammate arbeitet gerade.' : `${running} Teammates arbeiten gerade.`,
+          detail: 'Beim Beenden wird ihre aktuelle Antwort abgebrochen. Routinen laufen nur, solange My Bot läuft.',
+          buttons: ['Trotzdem beenden', 'Abbrechen'],
+          defaultId: 1,
+          cancelId: 1,
+        })
+        if (response !== 0) return
+      }
+    } catch {
+      // Server nicht erreichbar: einfach beenden
+    }
+  }
+  quitting = true
+  if (eventsRequest) eventsRequest.destroy()
+  if (serverChild && ownServer) serverChild.kill()
+  app.quit()
+}
+
+// ---------- Benachrichtigungen ----------
+
+function onNotice(notice) {
+  const focused = win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
+  if (focused || !Notification.isSupported()) return // die Oberfläche zeigt es selbst
+  const note = new Notification({ title: notice.title, body: notice.body, icon: iconPath })
+  note.on('click', () => {
+    showWindow()
+    win.webContents.send('open-chat', notice.chatId)
+  })
+  note.show()
+  if (notice.approvalMessageId && win && !win.isDestroyed()) win.flashFrame(true)
+}
+
+function watchEvents() {
+  const retry = () => {
+    if (!quitting) setTimeout(watchEvents, 3000)
+  }
+  eventsRequest = http.get({ host: '127.0.0.1', port, path: '/api/events', headers: { cookie: `mybot=${token}` } }, (res) => {
+    if (res.statusCode !== 200) {
+      res.resume()
+      return retry()
+    }
+    res.setEncoding('utf8')
+    let buffer = ''
+    res.on('data', (chunk) => {
+      buffer += chunk
+      let end
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        const event = /^event: (.*)$/m.exec(block)?.[1]
+        const data = /^data: (.*)$/m.exec(block)?.[1]
+        if (event === 'notify' && data) {
+          try {
+            onNotice(JSON.parse(data))
+          } catch {
+            // kaputtes Ereignis ignorieren
+          }
+        }
+      }
+    })
+    res.on('close', retry)
+    res.on('error', retry)
+  })
+  eventsRequest.on('error', retry)
+}
+
+// ---------- Docker ----------
+
+/** Läuft Docker? Asynchron prüfen, damit ein hängendes Docker das Fenster nie blockiert. */
+function dockerRunning() {
+  return new Promise((resolve) => {
+    const child = spawn('docker', ['version', '--format', '{{.Server.Version}}'], { windowsHide: true, stdio: 'ignore' })
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve(false)
+    }, 8000)
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve(false)
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      resolve(code === 0)
+    })
+  })
+}
+
+async function checkDocker() {
+  if (startHidden || (await dockerRunning())) return
+  const exe = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'Docker Desktop.exe')
+  if (!fs.existsSync(exe)) return
+  const { response } = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+    type: 'info',
+    title: 'My Bot',
+    message: 'Docker Desktop läuft nicht',
+    detail: 'Ohne Docker arbeiten deine Teammates nur mit Text, nicht auf ihrem eigenen Computer (Terminal, Dateien, Browser). Soll ich Docker Desktop jetzt starten?',
+    buttons: ['Docker starten', 'Später'],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  if (response === 0) spawn(exe, [], { detached: true, stdio: 'ignore' }).unref()
+}
+
+// ---------- Start ----------
+
+app.on('second-instance', showWindow)
+app.on('before-quit', () => {
+  quitting = true
+})
+app.on('window-all-closed', () => {
+  // bleibt im Infobereich aktiv
+})
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null)
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
+    callback(['fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(permission)),
+  )
+  try {
+    await maybeImportLegacyData()
+    await ensureServer()
+  } catch (e) {
+    dialog.showErrorBox('My Bot', `My Bot konnte nicht starten:\n${e && e.message ? e.message : e}`)
+    quitting = true
+    app.quit()
+    return
+  }
+  createWindow()
+  createTray()
+  watchEvents()
+  setTimeout(checkDocker, 5000)
+})

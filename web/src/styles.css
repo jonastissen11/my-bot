@@ -328,3 +328,13 @@ button.me:hover { filter: brightness(1.15); }
 .screen-badge { position: absolute; top: 10px; left: 10px; background: rgba(61, 214, 140, .18); color: var(--ok); border: 1px solid rgba(61, 214, 140, .5); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
 .screen-caption { font-size: 13px; }
 .restart { align-self: center; }
+
+/* ---------- Desktop-App (eigene Titelleiste mit Fensterknöpfen oben rechts) ---------- */
+.desktop .side-top, .desktop .topbar, .desktop .right-top, .desktop .palette-bar { -webkit-app-region: drag; }
+.desktop .side-top > *, .desktop .topbar > *, .desktop .right-top > *, .desktop .palette-bar > * { -webkit-app-region: no-drag; }
+.desktop .side-top .grow { -webkit-app-region: drag; }
+.desktop .topbar { padding-top: 6px; height: 56px; }
+.desktop .panel-toggle { right: 152px; top: 8px; }
+.desktop .palette-bar { padding-right: 152px; }
+.desktop .right-top { padding-top: 8px; }
+.desktop .top-banner { top: 52px; }
