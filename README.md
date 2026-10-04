@@ -1,0 +1,89 @@
+# My Bot
+
+Eigene, lokale Alternative zu Grok Bot: benannte KI-Teammates mit Rolle und Gedächtnis,
+die über deine **Claude- und ChatGPT-Abos** laufen (Steuerung der offiziellen CLIs `claude` und `codex`,
+keine API-Keys nötig).
+
+## Starten
+
+- Doppelklick auf `start.bat` (baut bei Bedarf das Frontend, öffnet http://127.0.0.1:3001), oder
+- Entwicklung mit Hot-Reload: `npm run dev` → http://localhost:5173
+
+## Einmalig einrichten
+
+1. **Docker Desktop** installieren und starten.
+2. In der App: Bot öffnen → rechtes Panel → **Computer** → *Einrichten* (baut das Image und startet den Arbeitsrechner, beim ersten Mal einige Minuten).
+3. Im Arbeitsrechner einloggen (einmalig, getrennt vom Login auf dem PC):
+
+| Anbieter | Befehl |
+|---|---|
+| Claude | `docker exec -it mybot-computer claude auth login` |
+| ChatGPT | `docker exec -it mybot-computer codex login --device-auth` |
+
+Ohne laufenden Arbeitsrechner antworten die Bots nur mit Text, über die CLIs auf dem PC (`claude auth login`, `codex login`).
+
+## Bildschirm der Bots (Cloud Computer)
+
+Jeder Bot hat im Arbeitsrechner einen **eigenen Desktop** (virtueller Bildschirm 1280×800): Startleiste unten mit **Browser** (Chromium), **Terminal**, **Dateimanager** (öffnet den Ordner des Bots, `/shared` als „Gemeinsam“) und **Texteditor**, dazu Desktop-Symbole und Fensterverwaltung. Das Terminal läuft im Ordner des Bots; Einstellungen des Desktops liegen pro Bot im Volume `mybot-profiles`. Im Reiter **Computer** siehst du ihn live; mit **Übernehmen** steuerst du Maus und Tastatur selbst (grüner Rahmen, „Zurückgeben“ gibt ihn wieder frei), zum Beispiel für Anmeldungen, Codes oder CAPTCHAs.
+
+- Die Bots steuern denselben Browser über ein Playwright-Werkzeug (`browser_…`). Der Browser läuft dauerhaft mit eigenem Profil pro Bot (Docker-Volume `mybot-profiles`), Anmeldungen bleiben also zwischen Aufträgen erhalten.
+- Braucht ein Bot dich (Login, 2FA, CAPTCHA), bittet er per Freigabe-Karte darum, kurz zu übernehmen.
+- Technik: Xvfb + openbox + x11vnc + websockify im Container, im Browser noVNC. Die Ports 6101–6139 sind nur auf 127.0.0.1 veröffentlicht, und der My-Bot-Server schaltet sie hinter den Schlüssel (`/api/bots/<id>/screen/ws`). Beim Löschen eines Bots werden Bildschirm, Browser und Profil entfernt.
+- Das Image ist rund 3,8 GB groß. Ist die Festplatte voll, schlägt das Einrichten fehl (I/O-Fehler); dann zuerst Platz schaffen, Docker Desktop neu starten und den Computer erneut einrichten.
+
+## Arbeitsrechner (Docker)
+
+Alle Bots teilen sich einen Linux-Container (`mybot-computer`) mit Terminal, Dateisystem, Internet, Python, Node und git.
+Dort laufen `claude` und `codex` mit vollen Werkzeugen; der Container ist die Sandbox.
+
+- Jeder Bot arbeitet in `/workspaces/<id>` (= `data/workspaces/<id>` auf dem PC, erscheint in der **Bibliothek**). `/shared` (= `data/shared`) sehen alle Bots.
+- Vom PC sind **nur** diese beiden Ordner eingebunden. Logins liegen im Docker-Volume `mybot-auth`.
+- Der Chat bleibt wie ein Gespräch mit einem Kollegen: Arbeitsschritte (Befehle, Dateien, Suche) erscheinen nicht im Chat, sondern nur im Reiter **Computer → Letzte Aktivität**. Im Chat siehst du Antworten, Freigabe-Karten und „Nachricht gesendet“-Zeilen. „Stopp“ beendet auch die Prozesse im Container.
+- Zeitlimit pro Antwort: 20 Minuten (`TURN_TIMEOUT_MS`).
+
+**Sicherheit:** Bots können im Container alles tun, aber nicht auf deinen PC zugreifen, außer auf die zwei Ordner. Zwei Dinge bleiben:
+die Logins im Volume `mybot-auth` sind für Bots lesbar (deshalb eigene Logins statt deiner PC-Logins, jederzeit widerrufbar), und der Container hat Internet.
+Die API von My Bot verlangt einen geheimen Schlüssel (`data/token`, als Cookie), den die Bots nicht kennen. `start.bat` meldet dich automatisch an.
+
+## Tests
+
+- `npm test`: Unit-Tests für Zeitpläne, Marker in Bot-Antworten und @-Erwähnungen (laufen isoliert in einem temporären Datenordner).
+- `npm run smoke`: spielt die ganze laufende App mit echten Modellen durch (Anmeldung, Bots, Gruppen, beide Anbieter, Arbeitsrechner, Stopp, Freigaben, Routinen) und löscht danach alle Testdaten. Voraussetzung: Server läuft, Arbeitsrechner läuft, beide Logins im Arbeitsrechner erledigt. Dauert etwa 2 Minuten und verbraucht ein wenig Abo-Kontingent.
+
+## Aufbau
+
+- `server/` – Fastify-API, SQLite (`node:sqlite`), Anbieter-Schicht in `server/src/providers/`
+- `web/` – React-Oberfläche (Vite)
+- `data/` – Datenbank und pro Bot `memory.md` und `workspace/` (nicht im Git)
+
+## Bedienung (nach dem Vorbild von Grok Bot)
+
+- Jeder Teammate hat **einen** dauerhaften Chat. Gruppen sind eigene Unterhaltungen.
+- `＋` oben links öffnet die „An:“-Leiste: neuer Bot, neue Gruppe oder direkt einen Chat öffnen (Tippen filtert, Pfeiltasten + Enter). Rechtsklick auf eine Unterhaltung: anheften, verschieben (auch in eigene Bereiche), ungelesen, umbenennen, ausblenden.
+- Rechtes Panel: bei Bots *Details* (Routinen und Einstellungen) · *Bibliothek* · *Computer*, bei Gruppen *Details* · *Bibliothek* (`/shared`) · *Mitglieder*.
+- Avatar unten links: Einstellungen (dein Name) und Abmelden.
+
+## Hintergrundläufe, Routinen, Freigaben
+
+- **Hintergrund:** Antworten laufen auf dem Server weiter, auch wenn du den Browser schließt. Beim Öffnen siehst du den Live-Stand (Spinner in der Seitenleiste, laufende Schritte).
+- **Routinen:** Rechtes Panel → *Routinen*. Zeitplan: zu einer Uhrzeit (optional nur an bestimmten Tagen) oder in festem Abstand (ab 1 Minute). Du kannst auch einfach schreiben: „Schick mir jeden Werktag um 8 eine Zusammenfassung“. Der Bot legt die Routine dann selbst an. War der Server aus, läuft eine überfällige Routine einmal nach.
+- **Freigaben:** Braucht ein Bot deine Zustimmung (Unumkehrbares, Geld, Nachrichten an Dritte), beendet er seine Antwort mit einer Freigabe-Karte (*Genehmigen / Ablehnen*) und macht erst danach weiter. Das ist eine Absprache im Prompt, keine technische Sperre: Der Container selbst fragt nicht nach.
+- **Benachrichtigungen:** Wenn ein Bot fertig ist, eine Freigabe braucht oder eine Routine lief und du den Chat nicht offen hast: Toast in der App, Browser-Benachrichtigung bei Hintergrund-Tab (in *Apps verbinden* aktivierbar) und ein Windows-Hinweis, wenn keine Oberfläche offen ist.
+
+## Private Nachrichten zwischen Bots
+
+Ein Bot schreibt einem anderen privat (`<send to="Name">…</send>`, mit `priority="true"` weckt er den Empfänger sofort, ohne priority liest der ihn erst bei seiner nächsten Arbeit). Im Chat des Absenders steht zentriert „Nachricht gesendet ◉ Name“, beim Empfänger „Nachricht von ◉ Name“. Ein Klick darauf öffnet das schreibgeschützte Gespräch der beiden („Peter ⇄ Sören“, unten *Chat schließen*). Pro Bot-Paar sind höchstens 6 Weckrufe in 10 Minuten erlaubt, damit sich Bots nicht endlos gegenseitig wecken; darüber hinaus wird leise zugestellt und du bekommst einen Hinweis.
+
+## Gedächtnis
+
+Bots hängen Notizen als `<remember>…</remember>` an ihre Antwort. Der Server entfernt den Block aus dem Chat und
+schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort in den Prompt ein und ist im Bot-Dialog editierbar.
+
+## Roadmap
+
+1. ✅ Chat, Modellwahl, Bots mit Gedächtnis
+2. ✅ Gruppenchats (@-Mentions, Bot ↔ Bot; Limit `MAX_TURNS`, Standard 6 Antworten pro Runde)
+3. ✅ Docker-Arbeitsrechner (Terminal + Dateien pro Bot, Schritte-Anzeige)
+4. ✅ Hintergrundläufe, Routinen, Freigaben, Benachrichtigungen
+5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
+6. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP, z. B. Browser-Steuerung), Antworten/Reaktionen, Dateianhänge

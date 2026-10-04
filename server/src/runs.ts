@@ -1,0 +1,193 @@
+import { db, type Bot, type Chat } from './db.js'
+import type { Step } from './providers/types.js'
+import { runRound, type RoundEvent } from './orchestrator.js'
+import { changed, notify } from './events.js'
+import { botsOfChat, dmChatOf } from './chats.js'
+import { userName } from './settings.js'
+
+/** Was der gerade antwortende Bot bisher geschrieben hat, damit sich ein neu geöffneter Chat live einklinken kann. */
+export interface Speaker {
+  botId: string
+  text: string
+  steps: Step[]
+}
+
+export interface Snapshot {
+  running: boolean
+  speaker: Speaker | null
+}
+
+interface Run {
+  abort: AbortController
+  speaker: Speaker | null
+}
+
+/** Laufende Antworten pro Chat. Sie laufen auf dem Server weiter, auch wenn der Browser geschlossen wird. */
+const runs = new Map<string, Run>()
+/** Wer einen Chat gerade live ansieht (offene SSE-Verbindungen), unabhängig davon, ob gerade eine Antwort läuft. */
+const watchers = new Map<string, Set<(e: RoundEvent) => void>>()
+
+export const isRunning = (chatId: string) => runs.has(chatId)
+export const runningChatIds = () => [...runs.keys()]
+
+export function snapshot(chatId: string): Snapshot {
+  const run = runs.get(chatId)
+  return { running: !!run, speaker: run?.speaker ?? null }
+}
+
+/** Hört auf die Ereignisse eines Chats. Gibt die Abmelde-Funktion zurück. */
+export function subscribe(chatId: string, listener: (e: RoundEvent) => void): () => void {
+  const set = watchers.get(chatId) ?? new Set()
+  set.add(listener)
+  watchers.set(chatId, set)
+  return () => {
+    set.delete(listener)
+    if (set.size === 0) watchers.delete(chatId)
+  }
+}
+
+/** Bricht die laufende Antwort eines Chats ab. */
+export function stopRun(chatId: string): boolean {
+  const run = runs.get(chatId)
+  run?.abort.abort()
+  return !!run
+}
+
+const snippet = (text: string, n = 140) => (text.length > n ? `${text.slice(0, n)}…` : text)
+
+/** Chats, deren Bot eine Weck-Nachricht bekommen hat, während er noch arbeitete. Sie laufen danach an. */
+const pendingWake = new Set<string>()
+
+/** Pro Bot-Paar höchstens so viele Weckrufe in diesem Zeitfenster, damit sich Bots nicht endlos gegenseitig wecken. */
+const WAKE_LIMIT = 6
+const WAKE_WINDOW_MS = 10 * 60_000
+const wakeLog = new Map<string, number[]>()
+
+/** Darf der Absender den Empfänger jetzt wecken? Zählt den Versuch mit. */
+export function allowWake(senderId: string, recipientId: string): boolean {
+  const key = `${senderId}>${recipientId}`
+  const now = Date.now()
+  const recent = (wakeLog.get(key) ?? []).filter((t) => now - t < WAKE_WINDOW_MS)
+  if (recent.length >= WAKE_LIMIT) {
+    wakeLog.set(key, recent)
+    return false
+  }
+  wakeLog.set(key, [...recent, now])
+  return true
+}
+
+/**
+ * Weckt einen Bot, damit er eine neue Teammate-Nachricht in seinem Chat bearbeitet (ohne neue Nutzernachricht).
+ * Arbeitet er gerade, läuft er danach automatisch an.
+ */
+export function wakeBot(botId: string): void {
+  const chat = dmChatOf(botId)
+  if (!chat) return
+  if (runs.has(chat.id)) {
+    pendingWake.add(chat.id)
+    return
+  }
+  startRound({ chat, bots: botsOfChat(chat.id), userName: userName(), to: botId })
+}
+
+export function startRound(opts: {
+  chat: Chat
+  bots: Bot[]
+  /** Nachricht des Nutzers; ohne Angabe wird keine neue Nachricht gespeichert (Weckruf eines Teammates). */
+  content?: string
+  userName: string
+  source?: string
+  to?: string
+  /** Hinweis für die Benachrichtigung, z. B. der Name der Routine. */
+  label?: string
+  onFinish?: (result: { ok: boolean; error: string }) => void
+}): void {
+  const { chat } = opts
+  const run: Run = { abort: new AbortController(), speaker: null }
+  runs.set(chat.id, run)
+
+  let botMessages = 0
+  let lastBot = ''
+  let lastBotId = ''
+  let approvalMessageId = ''
+  let approval: string | null = null
+  let failure = ''
+  let visibleMessages = 0 // Nachrichten mit Text, nur Arbeitsschritte zählen nicht
+  let lastMessageId: string | null = null
+  let doneSent = false
+
+  const emit = (e: RoundEvent) => {
+    switch (e.type) {
+      case 'turn_start':
+        run.speaker = { botId: e.botId, text: '', steps: [] }
+        lastBot = e.name
+        lastBotId = e.botId
+        break
+      case 'delta':
+        if (run.speaker) run.speaker.text += e.text
+        break
+      case 'segment_reset':
+        if (run.speaker) run.speaker.text = ''
+        break
+      case 'step':
+        if (run.speaker) {
+          const i = run.speaker.steps.findIndex((s) => s.id === e.step.id)
+          if (i >= 0) run.speaker.steps[i] = e.step
+          else run.speaker.steps.push(e.step)
+        }
+        break
+      case 'turn_done':
+        run.speaker = null
+        if (e.messageId) {
+          botMessages++
+          lastMessageId = e.messageId
+          const row = db.prepare('SELECT content FROM messages WHERE id = ?').get(e.messageId) as { content: string } | undefined
+          if (row?.content.trim()) visibleMessages++
+        }
+        if (e.approval) {
+          approval = e.approval
+          approvalMessageId = e.messageId ?? ''
+        }
+        break
+      case 'error':
+        failure = e.message
+        break
+      case 'done':
+        doneSent = true
+        break
+    }
+    for (const listener of watchers.get(chat.id) ?? []) listener(e)
+    if (e.type === 'turn_start' || e.type === 'turn_done' || e.type === 'done' || e.type === 'error') changed()
+  }
+
+  const finish = () => {
+    // Auch nach einem Fehler braucht der Client ein Abschluss-Signal, sonst wartet er ewig.
+    if (!doneSent) emit({ type: 'done', truncated: false, pending: [] })
+    const watched = (watchers.get(chat.id)?.size ?? 0) > 0
+    runs.delete(chat.id)
+    opts.onFinish?.({ ok: !failure, error: failure })
+    if (!watched && visibleMessages > 0) db.prepare('UPDATE chats SET unread = 1 WHERE id = ?').run(chat.id)
+    changed()
+    // Ein Teammate hat den Bot geweckt, während er arbeitete: jetzt ist er dran (außer der Nutzer hat gestoppt).
+    if (pendingWake.delete(chat.id) && !run.abort.signal.aborted) {
+      const botId = botsOfChat(chat.id)[0]?.id
+      if (botId) wakeBot(botId)
+    }
+    if (watched) return
+    const prefix = opts.label ? `⏰ ${opts.label} · ` : ''
+    if (approval) {
+      notify({ title: `${prefix}${lastBot} braucht eine Freigabe`, body: snippet(approval), chatId: chat.id, botId: lastBotId, approvalMessageId: approvalMessageId || undefined })
+    } else if (failure) {
+      notify({ title: `${prefix}${lastBot || 'Fehler'}`, body: snippet(failure), chatId: chat.id, botId: lastBotId || undefined })
+    } else if (visibleMessages > 0) {
+      const row = lastMessageId
+        ? (db.prepare('SELECT content FROM messages WHERE id = ?').get(lastMessageId) as { content: string } | undefined)
+        : undefined
+      notify({ title: `${prefix}${lastBot} ist fertig`, body: snippet(row?.content?.trim() || 'Die Arbeit ist erledigt.'), chatId: chat.id, botId: lastBotId })
+    }
+  }
+
+  runRound({ chat, bots: opts.bots, content: opts.content, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to })
+    .catch((e) => emit({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
+    .finally(finish)
+}

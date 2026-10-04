@@ -1,0 +1,123 @@
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+/** Datenordner; für Tests per MYBOT_DATA_DIR umleitbar. */
+export const DATA_DIR = process.env.MYBOT_DATA_DIR || join(import.meta.dirname, '..', '..', 'data')
+mkdirSync(DATA_DIR, { recursive: true })
+
+export const db = new DatabaseSync(join(DATA_DIR, 'mybot.db'))
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+db.exec(`
+CREATE TABLE IF NOT EXISTS bots (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chats (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_bots (
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  PRIMARY KEY (chat_id, bot_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  author TEXT NOT NULL,            -- 'user' oder 'bot'
+  bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
+  content TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, created_at);
+CREATE TABLE IF NOT EXISTS routines (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL,          -- JSON, siehe schedule.ts
+  enabled INTEGER NOT NULL DEFAULT 1,
+  next_run_at INTEGER,
+  last_run_at INTEGER,
+  last_status TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL
+);
+`)
+
+function addColumn(table: string, column: string, ddl: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
+}
+addColumn('bots', 'color', "TEXT NOT NULL DEFAULT ''")
+addColumn('bots', 'screen_slot', 'INTEGER') // Nummer des eigenen Bildschirms im Arbeitsrechner
+addColumn('chats', 'kind', "TEXT NOT NULL DEFAULT 'group'") // 'dm' = der eine Chat eines Bots, 'group' = Gruppenchat
+addColumn('chats', 'pinned', 'INTEGER NOT NULL DEFAULT 0')
+addColumn('chats', 'pinned_at', 'INTEGER NOT NULL DEFAULT 0')
+addColumn('chats', 'hidden', 'INTEGER NOT NULL DEFAULT 0')
+addColumn('chats', 'unread', 'INTEGER NOT NULL DEFAULT 0')
+addColumn('chats', 'section_id', 'TEXT')
+addColumn('messages', 'source', 'TEXT') // z. B. 'routine:Morgenbriefing' für automatisch gesendete Nachrichten
+addColumn('messages', 'approval', 'TEXT') // JSON {text, status} einer Freigabe-Anfrage
+addColumn('messages', 'steps', 'TEXT') // JSON-Liste der Arbeitsschritte (Befehle, Dateiänderungen …)
+
+export interface Bot {
+  id: string
+  name: string
+  role: string
+  instructions: string
+  provider: string
+  model: string
+  color: string
+  created_at: number
+}
+export interface Chat {
+  id: string
+  title: string
+  kind: 'dm' | 'group'
+  pinned: number
+  pinned_at: number
+  hidden: number
+  unread: number
+  section_id: string | null
+  created_at: number
+}
+export interface Routine {
+  id: string
+  bot_id: string
+  name: string
+  prompt: string
+  schedule: string
+  enabled: number
+  next_run_at: number | null
+  last_run_at: number | null
+  last_status: string
+  created_at: number
+}
+export interface Section {
+  id: string
+  name: string
+  position: number
+}
+export interface Message {
+  id: string
+  chat_id: string
+  author: 'user' | 'bot'
+  bot_id: string | null
+  content: string
+  steps: string | null
+  source: string | null
+  approval: string | null
+  created_at: number
+}

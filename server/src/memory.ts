@@ -1,0 +1,140 @@
+import { mkdirSync, readFileSync, writeFileSync, existsSync, appendFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { DATA_DIR } from './db.js'
+
+export const WORKSPACES_DIR = join(DATA_DIR, 'workspaces')
+export const SHARED_DIR = join(DATA_DIR, 'shared')
+
+export function botDir(botId: string): string {
+  return join(DATA_DIR, 'bots', botId)
+}
+
+/** Arbeitsordner eines Bots auf dem PC. Der Docker-Arbeitsrechner bindet ihn unter /workspaces/<id> ein. */
+export function workspaceDir(botId: string): string {
+  const dir = join(WORKSPACES_DIR, botId)
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+const memoryFile = (botId: string) => join(botDir(botId), 'memory.md')
+
+export function readMemory(botId: string): string {
+  const file = memoryFile(botId)
+  return existsSync(file) ? readFileSync(file, 'utf8') : ''
+}
+
+export function writeMemory(botId: string, content: string): void {
+  mkdirSync(botDir(botId), { recursive: true })
+  writeFileSync(memoryFile(botId), content, 'utf8')
+}
+
+export function appendMemory(botId: string, note: string): void {
+  mkdirSync(botDir(botId), { recursive: true })
+  const stamp = new Date().toISOString().slice(0, 10)
+  appendFileSync(memoryFile(botId), `- (${stamp}) ${note.trim()}\n`, 'utf8')
+}
+
+export function deleteBotFiles(botId: string): void {
+  rmSync(botDir(botId), { recursive: true, force: true })
+  rmSync(join(WORKSPACES_DIR, botId), { recursive: true, force: true })
+}
+
+/** Strukturierte Angaben, die ein Bot in seine Antwort einbetten kann. Sie werden aus dem sichtbaren Text entfernt. */
+export interface Markers {
+  text: string
+  notes: string[]
+  routines: { attrs: Record<string, string>; prompt: string }[]
+  approvals: string[]
+  /** Private Nachrichten an andere Teammates: <send to="Name" priority="true">Text</send>. */
+  sends: { to: string; priority: boolean; text: string }[]
+}
+
+const MARKER_RE = /<(remember|routine|approve|send)((?:\s[^>]*)?)>([\s\S]*?)<\/\1>/g
+
+function parseAttrs(raw: string): Record<string, string> {
+  const attrs: Record<string, string> = {}
+  for (const m of raw.matchAll(/([a-zA-Z_]+)\s*=\s*"([^"]*)"/g)) attrs[m[1].toLowerCase()] = m[2]
+  return attrs
+}
+
+/** Entfernt <remember>-, <routine>- und <approve>-Blöcke aus der Antwort und gibt ihren Inhalt separat zurück. */
+export function extractMarkers(input: string): Markers {
+  const out: Markers = { text: '', notes: [], routines: [], approvals: [], sends: [] }
+  out.text = input
+    .replace(MARKER_RE, (_, tag: string, attrs: string, body: string) => {
+      const content = body.trim()
+      if (!content) return ''
+      if (tag === 'remember') out.notes.push(content)
+      else if (tag === 'routine') out.routines.push({ attrs: parseAttrs(attrs), prompt: content })
+      else if (tag === 'send') {
+        const a = parseAttrs(attrs)
+        if (a.to?.trim()) out.sends.push({ to: a.to.trim(), priority: /^(true|ja|1|yes)$/i.test(a.priority ?? ''), text: content })
+      }
+      else out.approvals.push(content)
+      return ''
+    })
+    .trim()
+  return out
+}
+
+const OPENERS = [
+  { open: '<remember>', close: '</remember>' },
+  { open: '<routine', close: '</routine>' }, // hat Attribute, deshalb ohne ">"
+  { open: '<send', close: '</send>' },
+  { open: '<approve>', close: '</approve>' },
+]
+
+/**
+ * Filtert die Marker-Blöcke aus einem Textstrom, damit der Nutzer sie nicht live mitlesen muss.
+ * Hält mögliche Tag-Anfänge zurück, bis eindeutig ist, ob es ein Marker ist.
+ */
+export class MarkerStreamFilter {
+  private buffer = ''
+  private closer: string | null = null
+
+  push(chunk: string): string {
+    this.buffer += chunk
+    let out = ''
+    for (;;) {
+      if (this.closer) {
+        const end = this.buffer.indexOf(this.closer)
+        if (end === -1) {
+          this.buffer = this.buffer.slice(-this.closer.length)
+          return out
+        }
+        this.buffer = this.buffer.slice(end + this.closer.length)
+        this.closer = null
+        continue
+      }
+      let hit: { index: number; opener: (typeof OPENERS)[number] } | null = null
+      for (const opener of OPENERS) {
+        const index = this.buffer.indexOf(opener.open)
+        if (index !== -1 && (!hit || index < hit.index)) hit = { index, opener }
+      }
+      if (hit) {
+        out += this.buffer.slice(0, hit.index)
+        this.buffer = this.buffer.slice(hit.index + hit.opener.open.length)
+        this.closer = hit.opener.close
+        continue
+      }
+      // Kein vollständiger Tag: nur den Teil ausgeben, der kein Tag-Anfang sein kann.
+      const keep = Math.max(...OPENERS.map((o) => partialSuffixLength(this.buffer, o.open)))
+      out += this.buffer.slice(0, this.buffer.length - keep)
+      this.buffer = this.buffer.slice(this.buffer.length - keep)
+      return out
+    }
+  }
+
+  flush(): string {
+    const rest = this.closer ? '' : this.buffer
+    this.buffer = ''
+    return rest
+  }
+}
+
+function partialSuffixLength(text: string, tag: string): number {
+  for (let len = Math.min(tag.length - 1, text.length); len > 0; len--) {
+    if (tag.startsWith(text.slice(-len))) return len
+  }
+  return 0
+}

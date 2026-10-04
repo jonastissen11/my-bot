@@ -1,0 +1,100 @@
+import { db } from './db.js'
+import { computerReady, containerExecutor, onContainerRestart, runInContainer } from './computer.js'
+import { hostExecutor } from './providers/cli.js'
+import type { Executor } from './providers/types.js'
+import { workspaceDir } from './memory.js'
+import { vncPassword } from './auth.js'
+
+/** Jeder Bot bekommt im Arbeitsrechner einen eigenen Bildschirm (Slot 1 bis 39). */
+export const MAX_SLOTS = 39
+
+export const displayOf = (slot: number) => `:${10 + slot}`
+export const wsPortOf = (slot: number) => 6100 + slot
+/** Debug-Port des dauerhaften Browsers auf dem Bildschirm (nur im Container erreichbar). */
+export const cdpPortOf = (slot: number) => 9222 + slot
+
+export function slotOf(botId: string): number | null {
+  const row = db.prepare('SELECT screen_slot FROM bots WHERE id = ?').get(botId) as { screen_slot: number | null } | undefined
+  return row?.screen_slot ?? null
+}
+
+/** Gibt dem Bot den ersten freien Slot (bleibt dauerhaft derselbe). */
+export function assignSlot(botId: string): number {
+  const existing = slotOf(botId)
+  if (existing) return existing
+  const used = new Set(
+    (db.prepare('SELECT screen_slot FROM bots WHERE screen_slot IS NOT NULL').all() as { screen_slot: number }[]).map((r) => r.screen_slot),
+  )
+  for (let slot = 1; slot <= MAX_SLOTS; slot++) {
+    if (!used.has(slot)) {
+      db.prepare('UPDATE bots SET screen_slot = ? WHERE id = ?').run(slot, botId)
+      return slot
+    }
+  }
+  throw new Error(`Es gibt höchstens ${MAX_SLOTS} Bildschirme`)
+}
+
+const started = new Map<number, number>() // Slot → Zeitpunkt des letzten erfolgreichen Starts
+const STARTED_TTL_MS = 20_000
+
+/** Stellt sicher, dass der Bildschirm des Bots läuft (idempotent, nach einem Neustart des Containers startet er neu). */
+export async function ensureScreen(botId: string): Promise<{ slot: number; display: string }> {
+  const slot = assignSlot(botId)
+  if (Date.now() - (started.get(slot) ?? 0) > STARTED_TTL_MS) {
+    if (!(await computerReady())) throw new Error('Der Arbeitsrechner läuft nicht')
+    const result = await runInContainer(['mybot-screen', String(slot), vncPassword(botId), botId])
+    if (result.code !== 0) throw new Error(`Bildschirm konnte nicht gestartet werden: ${(result.stderr || result.stdout).trim().slice(-300)}`)
+    started.set(slot, Date.now())
+  }
+  return { slot, display: displayOf(slot) }
+}
+
+/** Beendet den Bildschirm eines Bots samt Browser und löscht sein Browser-Profil (beim Löschen des Bots). */
+export async function releaseScreen(botId: string): Promise<void> {
+  const slot = slotOf(botId)
+  started.delete(slot ?? -1)
+  if (!(await computerReady())) return
+  // Erst höflich beenden, kurz warten, dann hart; der Browser schreibt beim Beenden noch ins Profil.
+  const profile = `[u]ser-data-dir=/home/node/profiles/${botId}`
+  const pidFiles = slot ? `/tmp/screen-${slot}/*.pid` : ''
+  const script = [
+    slot ? `for f in ${pidFiles}; do [ -f "$f" ] && kill -TERM "$(cat "$f")" 2>/dev/null; done` : 'true',
+    `pkill -TERM -f "${profile}" 2>/dev/null`,
+    `i=0; while pgrep -f "${profile}" >/dev/null && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done`,
+    `pkill -KILL -f "${profile}" 2>/dev/null`,
+    slot ? `for f in ${pidFiles}; do [ -f "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; done` : 'true',
+    slot ? `rm -rf /tmp/screen-${slot}` : 'true',
+    `rm -rf /home/node/profiles/${botId}`,
+    'true',
+  ].join('; ')
+  await runInContainer(['sh', '-c', script])
+}
+
+/** Löscht Browser-Profile von Bots, die es nicht mehr gibt (z. B. nach einem Absturz beim Löschen). */
+export async function cleanupOrphanProfiles(): Promise<void> {
+  if (!(await computerReady())) return
+  const listed = await runInContainer(['ls', '/home/node/profiles'])
+  if (listed.code !== 0) return
+  const known = new Set((db.prepare('SELECT id FROM bots').all() as { id: string }[]).map((b) => b.id))
+  for (const dir of listed.stdout.split('\n').map((d) => d.trim())) {
+    // Nur echte Bot-IDs anfassen, nie etwas anderes.
+    if (/^[0-9a-f-]{36}$/.test(dir) && !known.has(dir)) await runInContainer(['rm', '-rf', `/home/node/profiles/${dir}`])
+  }
+}
+
+// Nach einem Neustart des Containers sind alle Bildschirme weg.
+onContainerRestart(() => started.clear())
+
+/**
+ * Der passende Executor für einen Bot: Arbeitsrechner (mit eigenem Bildschirm), wenn er läuft, sonst reiner Chat auf dem PC.
+ * Der Bildschirm wird nur gestartet, wenn der Arbeitsrechner läuft; scheitert das, arbeitet der Bot ohne Browser weiter.
+ */
+export async function executorFor(botId: string): Promise<Executor> {
+  if (!(await computerReady())) return hostExecutor(workspaceDir(botId))
+  try {
+    const { slot, display } = await ensureScreen(botId)
+    return containerExecutor(botId, display, slot)
+  } catch {
+    return containerExecutor(botId)
+  }
+}

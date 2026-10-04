@@ -1,0 +1,133 @@
+import type { Provider, Step } from './types.js'
+import { clip } from './types.js'
+import { assertSafeModel } from './cli.js'
+import { claudeMcpArgs } from './browser.js'
+
+const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen im Nutzer-Prompt. Antworte immer in der Sprache des Nutzers.'
+const CHAT_PROMPT = 'Du bist ein hilfsbereiter KI-Teammate. Die Rolle steht im Nutzer-Prompt.'
+
+/** Übersetzt einen Claude-Tool-Aufruf in einen anzeigbaren Schritt. */
+function toolStep(id: string, name: string, input: any): Step {
+  const str = (v: unknown) => (typeof v === 'string' ? v : '')
+  switch (name) {
+    case 'Bash':
+      return { id, kind: 'command', title: str(input?.command), status: 'running' }
+    case 'Read':
+      return { id, kind: 'read', title: str(input?.file_path), status: 'running' }
+    case 'Write':
+    case 'Edit':
+    case 'MultiEdit':
+    case 'NotebookEdit':
+      return { id, kind: 'edit', title: str(input?.file_path || input?.notebook_path), status: 'running' }
+    case 'Grep':
+    case 'Glob':
+      return { id, kind: 'search', title: str(input?.pattern), status: 'running' }
+    case 'WebFetch':
+      return { id, kind: 'web', title: str(input?.url), status: 'running' }
+    case 'WebSearch':
+      return { id, kind: 'web', title: str(input?.query), status: 'running' }
+    default:
+      return { id, kind: 'tool', title: name, status: 'running' }
+  }
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) return content.map((c) => (c?.type === 'text' ? c.text : '')).join('')
+  return ''
+}
+
+export const claudeProvider: Provider = {
+  id: 'claude',
+  label: 'Claude',
+  models: [
+    { id: 'sonnet', label: 'Sonnet (Alias, immer die neueste Version)' },
+    { id: 'opus', label: 'Opus (Alias)' },
+    { id: 'haiku', label: 'Haiku (Alias, schnell & günstig)' },
+  ],
+
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep }) {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence']
+    if (exec.sandboxed) {
+      // Im Container darf Claude alle Werkzeuge frei benutzen; der Container ist die Sandbox.
+      args.push('--permission-mode', 'bypassPermissions', '--max-turns', '40', '--append-system-prompt', SANDBOX_PROMPT, ...claudeMcpArgs(exec))
+    } else {
+      args.push('--tools', '', '--system-prompt', CHAT_PROMPT) // reiner Chat ohne Tools
+    }
+    if (model) {
+      assertSafeModel(model)
+      args.push('--model', model)
+    }
+
+    let segment = ''
+    let finalText = ''
+    let failure = ''
+    const steps = new Map<string, Step>()
+
+    const result = await exec.run({
+      command: 'claude',
+      args,
+      stdin: prompt,
+      signal,
+      onLine(line) {
+        let ev: any
+        try {
+          ev = JSON.parse(line)
+        } catch {
+          return
+        }
+        if (ev.type === 'stream_event' && ev.event?.type === 'content_block_delta') {
+          const text = ev.event.delta?.type === 'text_delta' ? ev.event.delta.text : ''
+          if (text) {
+            segment += text
+            onDelta(text)
+          }
+        } else if (ev.type === 'assistant') {
+          const tools = (ev.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
+          if (tools.length > 0) {
+            onSegmentEnd()
+            segment = ''
+            for (const t of tools) {
+              const step = toolStep(t.id, t.name, t.input)
+              steps.set(t.id, step)
+              onStep(step)
+            }
+          }
+        } else if (ev.type === 'user') {
+          for (const block of ev.message?.content ?? []) {
+            if (block.type !== 'tool_result') continue
+            const step = steps.get(block.tool_use_id)
+            if (!step) continue
+            const done: Step = { ...step, output: clip(resultText(block.content)), status: block.is_error ? 'error' : 'done' }
+            steps.set(step.id, done)
+            onStep(done)
+          }
+        } else if (ev.type === 'result') {
+          if (ev.is_error) failure = typeof ev.result === 'string' ? ev.result : 'Claude meldete einen Fehler'
+          else finalText = typeof ev.result === 'string' ? ev.result : ''
+        }
+      },
+    })
+
+    if (signal.aborted) return segment
+    if (failure) throw new Error(failure)
+    if (result.code !== 0 && !segment && !finalText) {
+      throw new Error(result.stderr.trim().slice(-500) || `claude beendete mit Code ${result.code}`)
+    }
+    // Falls keine Teilstücke kamen, den fertigen Text nachliefern.
+    if (!segment && finalText) onDelta(finalText)
+    return segment || finalText
+  },
+
+  async status(exec) {
+    try {
+      const r = await exec.run({ command: 'claude', args: ['auth', 'status'] })
+      const info = JSON.parse(r.stdout || '{}')
+      return info.loggedIn
+        ? { ok: true, detail: `eingeloggt (${info.authMethod})` }
+        : { ok: false, detail: 'nicht eingeloggt' }
+    } catch {
+      return { ok: false, detail: 'claude ist nicht installiert oder nicht erreichbar' }
+    }
+  },
+}

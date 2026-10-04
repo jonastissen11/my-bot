@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
+import { Toasts, type Toast } from './Toasts'
+import { Sidebar } from './Sidebar'
+import { ChatView } from './ChatView'
+import { RightPanel } from './RightPanel'
+import { ConnectionsDialog, GroupDialog, NewBotDialog, PromptDialog, SettingsDialog } from './Dialogs'
+import { NewChatPalette } from './NewChatPalette'
+import { PairView } from './PairView'
+import { LoginScreen, useAuth } from './Login'
+
+type Dialog =
+  | { type: 'bot' }
+  | { type: 'group' }
+  | { type: 'connections' }
+  | { type: 'settings' }
+  | { type: 'palette' }
+  | { type: 'section'; moveChatId?: string }
+  | { type: 'rename'; conversation: Conversation }
+
+export function App() {
+  const { state: auth, login } = useAuth()
+  const [bots, setBots] = useState<Bot[]>([])
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [sections, setSections] = useState<Section[]>([])
+  const [providers, setProviders] = useState<ProviderInfo[]>([])
+  const [status, setStatus] = useState<ProviderStatus | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('activeChat'))
+  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('rightOpen') === '1')
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [pair, setPair] = useState<{ a: string; b: string } | null>(null)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const activeRef = useRef<string | null>(activeId)
+  activeRef.current = activeId
+
+  const reload = useCallback(async () => {
+    try {
+      const [b, c, s] = await Promise.all([api.bots(), api.conversations(), api.sections()])
+      setBots(b)
+      setConversations(c)
+      setSections(s)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (auth !== 'ok') return
+    reload()
+    api.providers().then(setProviders).catch((e) => setError(e.message))
+    api.providerStatus().then(setStatus).catch(() => {})
+  }, [reload, auth])
+
+  // Der Server meldet Änderungen (neue Nachrichten, Routinen …) und Benachrichtigungen.
+  useEffect(() => {
+    if (auth !== 'ok') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = watchEvents({
+      onChanged: () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          reload()
+          setRevision((r) => r + 1)
+        }, 250)
+      },
+      onNotify: (n: Notice) => {
+        if (activeRef.current === n.chatId && !document.hidden) return
+        setToasts((t) => [...t, { ...n, id: Date.now() + Math.random() }])
+        if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+          new Notification(n.title, { body: n.body })
+        }
+      },
+    })
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
+  }, [auth, reload])
+
+  const select = (id: string | null) => {
+    setPair(null)
+    setActiveId(id)
+    try {
+      id ? localStorage.setItem('activeChat', id) : localStorage.removeItem('activeChat')
+    } catch {}
+  }
+
+  const toggleRight = () =>
+    setRightOpen((open) => {
+      try {
+        localStorage.setItem('rightOpen', open ? '0' : '1')
+      } catch {}
+      return !open
+    })
+
+  const active = conversations.find((c) => c.id === activeId)
+  // Beim ersten Laden eine gemerkte, inzwischen gelöschte Unterhaltung nicht anzeigen.
+  useEffect(() => {
+    if (activeId && conversations.length > 0 && !active) select(null)
+  }, [activeId, conversations, active])
+
+  const close = () => setDialog(null)
+
+  if (auth === 'checking') return null
+  if (auth === 'needed') return <LoginScreen onLogin={login} />
+
+  return (
+    <div className={`app ${active && rightOpen ? 'with-right' : ''}`}>
+      <Sidebar
+        bots={bots}
+        conversations={conversations}
+        sections={sections}
+        activeId={activeId}
+        onSelect={select}
+        onChanged={reload}
+        onNewChat={() => setDialog({ type: 'palette' })}
+        onSettings={() => setDialog({ type: 'settings' })}
+        onLogout={() => api.logout().finally(() => location.reload())}
+        onNewSection={(moveChatId) => setDialog({ type: 'section', moveChatId })}
+        onRename={(conversation) => setDialog({ type: 'rename', conversation })}
+        onOpenConnections={() => setDialog({ type: 'connections' })}
+      />
+
+      <main>
+        {error && <div className="banner top-banner">{error}</div>}
+        {dialog?.type === 'palette' && (
+          <NewChatPalette
+            bots={bots}
+            conversations={conversations}
+            onClose={close}
+            onOpen={select}
+            onNewBot={() => setDialog({ type: 'bot' })}
+            onNewGroup={() => setDialog({ type: 'group' })}
+          />
+        )}
+        {pair ? (
+          <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
+        ) : active ? (
+          <ChatView key={active.id} chatId={active.id} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} />
+        ) : (
+          <div className="empty">
+            <h2>{conversations.length ? 'Wähle einen Teammate' : 'Willkommen'}</h2>
+            <p>{conversations.length ? 'Klicke links auf einen Teammate oder eine Gruppe.' : 'Lege mit ＋ links oben deinen ersten Teammate an.'}</p>
+          </div>
+        )}
+      </main>
+
+      {active && rightOpen && (
+        <RightPanel
+          key={active.id}
+          conversation={active}
+          bots={bots}
+          providers={providers}
+          onClose={toggleRight}
+          onChanged={reload}
+          revision={revision}
+          onDeleted={() => {
+            select(null)
+            reload()
+          }}
+        />
+      )}
+
+      {dialog?.type === 'bot' && (
+        <NewBotDialog
+          providers={providers}
+          onClose={close}
+          onCreated={async (chatId) => {
+            close()
+            await reload()
+            select(chatId)
+          }}
+        />
+      )}
+      {dialog?.type === 'group' && (
+        <GroupDialog
+          bots={bots}
+          onClose={close}
+          onCreate={async (ids, title) => {
+            close()
+            try {
+              const { id } = await api.createGroup(ids, title.trim() || undefined)
+              await reload()
+              select(id)
+            } catch (e) {
+              setError((e as Error).message)
+            }
+          }}
+        />
+      )}
+      {dialog?.type === 'section' && (
+        <PromptDialog
+          title="Neuer Bereich"
+          label="Name des Bereichs"
+          confirm="Erstellen"
+          onClose={close}
+          onSubmit={async (name) => {
+            const moveChatId = dialog.moveChatId
+            close()
+            const section = await api.createSection(name)
+            if (moveChatId) await api.patchChat(moveChatId, { sectionId: section.id })
+            reload()
+          }}
+        />
+      )}
+      {dialog?.type === 'rename' && (
+        <PromptDialog
+          title={dialog.conversation.kind === 'dm' ? 'Bot umbenennen' : 'Gruppe umbenennen'}
+          label="Neuer Name"
+          initial={dialog.conversation.title}
+          confirm="Speichern"
+          onClose={close}
+          onSubmit={async (name) => {
+            const c = dialog.conversation
+            close()
+            try {
+              if (c.kind === 'dm') await api.updateBot(c.botIds[0], { name })
+              else await api.patchChat(c.id, { title: name })
+              reload()
+            } catch (e) {
+              setError((e as Error).message)
+            }
+          }}
+        />
+      )}
+      <Toasts
+        toasts={toasts}
+        bots={bots}
+        onDecide={(t, decision) =>
+          api
+            .decide(t.chatId, t.approvalMessageId ?? '', decision)
+            .then(() => setToasts((all) => all.filter((x) => x.id !== t.id)))
+            .catch((e) => setError((e as Error).message))
+        }
+        onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
+        onOpen={(t) => {
+          select(t.chatId)
+          setToasts((all) => all.filter((x) => x.id !== t.id))
+        }}
+      />
+      {dialog?.type === 'settings' && <SettingsDialog onClose={close} />}
+      {dialog?.type === 'connections' && <ConnectionsDialog providers={providers} status={status} onClose={close} />}
+    </div>
+  )
+}

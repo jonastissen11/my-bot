@@ -1,0 +1,181 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { api, type Bot, type ProviderInfo, type ProviderStatus } from './api'
+import { Avatar } from './Avatar'
+import { BotForm } from './BotForm'
+import { LOGIN_COMMANDS } from './ComputerTab'
+
+export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
+      <div className="dialog" role="dialog" aria-label={props.title}>
+        <h2>{props.title}</h2>
+        {props.children}
+      </div>
+    </div>
+  )
+}
+
+export function NewBotDialog(props: { providers: ProviderInfo[]; onClose: () => void; onCreated: (chatId: string) => void }) {
+  return (
+    <Modal title="Neuer Teammate" onClose={props.onClose}>
+      <BotForm
+        bot={null}
+        providers={props.providers}
+        onCancel={props.onClose}
+        onSaved={(bot) => bot.chatId && props.onCreated(bot.chatId)}
+      />
+    </Modal>
+  )
+}
+
+export function GroupDialog(props: { bots: Bot[]; onClose: () => void; onCreate: (botIds: string[], title: string) => void }) {
+  const [selected, setSelected] = useState<string[]>([])
+  const [title, setTitle] = useState('')
+  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+
+  return (
+    <Modal title="Neue Gruppe" onClose={props.onClose}>
+      <label className="field">
+        Name (optional)
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Leer = Namen der Teammates" />
+      </label>
+      <p className="muted">Wähle mindestens zwei Teammates. Mit @Name sprichst du einen gezielt an, und sie können sich gegenseitig ansprechen.</p>
+      <div className="pick-list">
+        {props.bots.map((b) => (
+          <label key={b.id} className="check">
+            <input type="checkbox" checked={selected.includes(b.id)} onChange={() => toggle(b.id)} />
+            <Avatar bot={b} size={32} />
+            <strong>{b.name}</strong>
+            <span className="muted">{b.role || b.provider}</span>
+          </label>
+        ))}
+      </div>
+      <div className="actions">
+        <span className="grow" />
+        <button className="secondary" onClick={props.onClose}>Abbrechen</button>
+        <button disabled={selected.length < 2} onClick={() => props.onCreate(selected, title)}>Gruppe erstellen</button>
+      </div>
+    </Modal>
+  )
+}
+
+/** Kleiner Dialog mit einem Textfeld (Bereich anlegen, umbenennen). */
+export function PromptDialog(props: {
+  title: string
+  label: string
+  initial?: string
+  confirm: string
+  onClose: () => void
+  onSubmit: (value: string) => void
+}) {
+  const [value, setValue] = useState(props.initial ?? '')
+  const submit = () => value.trim() && props.onSubmit(value.trim())
+  return (
+    <Modal title={props.title} onClose={props.onClose}>
+      <label className="field">
+        {props.label}
+        <input value={value} autoFocus onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+      </label>
+      <div className="actions">
+        <span className="grow" />
+        <button className="secondary" onClick={props.onClose}>Abbrechen</button>
+        <button disabled={!value.trim()} onClick={submit}>{props.confirm}</button>
+      </div>
+    </Modal>
+  )
+}
+
+export function SettingsDialog(props: { onClose: () => void }) {
+  const [name, setName] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.settings().then((s) => {
+      setName(s.userName)
+      setLoaded(true)
+    }).catch((e) => setError(e.message))
+  }, [])
+  const save = async () => {
+    try {
+      await api.saveSettings({ userName: name })
+      props.onClose()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <Modal title="Einstellungen" onClose={props.onClose}>
+      <label className="field">
+        Dein Name
+        <input value={name} disabled={!loaded} onChange={(e) => setName(e.target.value)} maxLength={40} />
+      </label>
+      <p className="muted">So sprechen dich deine Teammates an.</p>
+      <NotificationRow />
+      <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
+      {error && <div className="banner">{error}</div>}
+      <div className="actions">
+        <span className="grow" />
+        <button className="secondary" onClick={props.onClose}>Abbrechen</button>
+        <button disabled={!name.trim()} onClick={save}>Speichern</button>
+      </div>
+    </Modal>
+  )
+}
+
+function NotificationRow() {
+  const supported = typeof Notification !== 'undefined'
+  const [permission, setPermission] = useState<NotificationPermission>(supported ? Notification.permission : 'denied')
+  return (
+    <div className="connection">
+      <span className={`dot ${permission === 'granted' ? 'ok' : ''}`} />
+      <div className="conv-text">
+        <strong>Benachrichtigungen</strong>
+        <span className="muted">
+          {permission === 'granted'
+            ? 'Aktiv, auch wenn dieser Tab im Hintergrund ist. Bei geschlossenem Browser kommt ein Windows-Hinweis.'
+            : permission === 'denied'
+              ? 'Im Browser blockiert. Bei geschlossenem Browser kommt trotzdem ein Windows-Hinweis.'
+              : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'}
+        </span>
+        {permission === 'default' && (
+          <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => Notification.requestPermission().then(setPermission)}>
+            Aktivieren
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; onClose: () => void }) {
+  const inComputer = props.status?.mode === 'computer'
+  const loginHint: Record<string, string> = inComputer ? LOGIN_COMMANDS : { claude: 'claude auth login', codex: 'codex login' }
+  return (
+    <Modal title="Apps verbinden" onClose={props.onClose}>
+      <p className="muted">
+        {inComputer
+          ? 'Deine KI-Abos laufen über die offiziellen Programme im Arbeitsrechner (Docker). Jeder Login dort ist getrennt von deinem PC.'
+          : 'Der Arbeitsrechner läuft nicht: Die Bots antworten nur mit Text, über die Programme auf diesem PC.'}
+      </p>
+      {props.providers.map((p) => {
+        const s = props.status?.providers[p.id]
+        return (
+          <div key={p.id} className="connection">
+            <span className={`dot ${s ? (s.ok ? 'ok' : 'bad') : ''}`} />
+            <div className="conv-text">
+              <strong>{p.label}</strong>
+              <span className="muted">{s ? s.detail : 'wird geprüft …'}</span>
+              {s && !s.ok && loginHint[p.id] && <code>{loginHint[p.id]}</code>}
+            </div>
+          </div>
+        )
+      })}
+      <NotificationRow />
+      <p className="muted">Weitere Apps (E-Mail, Kalender, Notion …) folgen später.</p>
+      <div className="actions">
+        <span className="grow" />
+        <button onClick={props.onClose}>Schließen</button>
+      </div>
+    </Modal>
+  )
+}

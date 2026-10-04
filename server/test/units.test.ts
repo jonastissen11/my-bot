@@ -1,0 +1,190 @@
+// Unit-Tests für die reine Logik (Zeitpläne, Marker, Erwähnungen). Laufen gegen einen temporären Datenordner.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+process.env.MYBOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'mybot-test-'))
+
+import { strict as assert } from 'node:assert'
+import { describe, it } from 'node:test'
+
+const { describeSchedule, nextRun, scheduleFromAttrs, validateSchedule } = await import('../src/schedule.js')
+const { MarkerStreamFilter, extractMarkers } = await import('../src/memory.js')
+const { findMentions } = await import('../src/orchestrator.js')
+
+describe('Zeitpläne', () => {
+  it('Intervall: nächster Lauf nach N Minuten', () => {
+    const from = new Date(2026, 9, 4, 10, 0, 0)
+    assert.equal(nextRun({ type: 'interval', minutes: 30 }, from), from.getTime() + 30 * 60_000)
+  })
+
+  it('täglich: heute, wenn die Uhrzeit noch kommt, sonst morgen', () => {
+    const early = new Date(2026, 9, 4, 7, 0, 0)
+    const late = new Date(2026, 9, 4, 9, 0, 0)
+    assert.equal(new Date(nextRun({ type: 'daily', time: '08:00', days: [] }, early)).getDate(), 4)
+    assert.equal(new Date(nextRun({ type: 'daily', time: '08:00', days: [] }, late)).getDate(), 5)
+  })
+
+  it('täglich mit Wochentagen: überspringt andere Tage (4.10.2026 ist ein Sonntag)', () => {
+    const sunday = new Date(2026, 9, 4, 9, 0, 0)
+    const next = new Date(nextRun({ type: 'daily', time: '08:00', days: [1, 2, 3, 4, 5] }, sunday))
+    assert.equal(next.getDay(), 1) // Montag
+    assert.equal(next.getDate(), 5)
+    assert.equal(next.getHours(), 8)
+  })
+
+  it('validiert Eingaben', () => {
+    assert.throws(() => validateSchedule({ type: 'interval', minutes: 0 }))
+    assert.throws(() => validateSchedule({ type: 'daily', time: '25:00', days: [] }))
+    assert.throws(() => validateSchedule({ type: 'unbekannt' }))
+    assert.deepEqual(validateSchedule({ type: 'daily', time: '08:00', days: [5, 1, 1, 9] }), { type: 'daily', time: '08:00', days: [1, 5] })
+  })
+
+  it('liest die Angaben aus <routine>-Tags', () => {
+    assert.deepEqual(scheduleFromAttrs({ every: '30m' }), { type: 'interval', minutes: 30 })
+    assert.deepEqual(scheduleFromAttrs({ every: '2h' }), { type: 'interval', minutes: 120 })
+    assert.deepEqual(scheduleFromAttrs({ at: '08:00', days: 'werktags' }), { type: 'daily', time: '08:00', days: [1, 2, 3, 4, 5] })
+    assert.deepEqual(scheduleFromAttrs({ at: '18:30', days: 'mo, mi, fr' }), { type: 'daily', time: '18:30', days: [1, 3, 5] })
+    assert.deepEqual(scheduleFromAttrs({ at: '07:15' }), { type: 'daily', time: '07:15', days: [] })
+    assert.throws(() => scheduleFromAttrs({}))
+    assert.throws(() => scheduleFromAttrs({ every: 'oft' }))
+  })
+
+  it('beschreibt Zeitpläne lesbar', () => {
+    assert.equal(describeSchedule({ type: 'interval', minutes: 1 }), 'Jede Minute')
+    assert.equal(describeSchedule({ type: 'interval', minutes: 45 }), 'Alle 45 Minuten')
+    assert.equal(describeSchedule({ type: 'interval', minutes: 120 }), 'Alle 2 Stunden')
+    assert.equal(describeSchedule({ type: 'daily', time: '08:00', days: [] }), 'Täglich um 08:00')
+    assert.equal(describeSchedule({ type: 'daily', time: '08:00', days: [1, 2, 3, 4, 5] }), 'Werktags um 08:00')
+    assert.equal(describeSchedule({ type: 'daily', time: '09:30', days: [1, 3] }), 'Mo, Mi um 09:30')
+  })
+})
+
+describe('Marker in Bot-Antworten', () => {
+  it('extrahiert Notizen, Routinen und Freigaben', () => {
+    const m = extractMarkers(
+      'Alles klar.\n<remember>Jonas mag Python</remember>\n<routine name="Briefing" at="08:00" days="werktags">Fasse die News zusammen</routine>\n<approve>Mail an den Chef senden</approve>',
+    )
+    assert.equal(m.text, 'Alles klar.')
+    assert.deepEqual(m.notes, ['Jonas mag Python'])
+    assert.equal(m.routines.length, 1)
+    assert.deepEqual(m.routines[0].attrs, { name: 'Briefing', at: '08:00', days: 'werktags' })
+    assert.equal(m.routines[0].prompt, 'Fasse die News zusammen')
+    assert.deepEqual(m.approvals, ['Mail an den Chef senden'])
+  })
+
+  it('lässt normalen Text und leere Marker in Ruhe', () => {
+    assert.equal(extractMarkers('a < b und c > d').text, 'a < b und c > d')
+    assert.deepEqual(extractMarkers('x<remember>  </remember>y').notes, [])
+  })
+
+  it('Stream-Filter versteckt Marker, egal wie der Text zerstückelt ankommt', () => {
+    const text = 'Hallo <remember>geheim</remember>Welt<routine name="x" every="5m">tu was</routine>! <approve>ok?</approve>Ende'
+    for (const size of [1, 2, 3, 5, 7, 100]) {
+      const filter = new MarkerStreamFilter()
+      let out = ''
+      for (let i = 0; i < text.length; i += size) out += filter.push(text.slice(i, i + size))
+      out += filter.flush()
+      assert.equal(out, 'Hallo Welt! Ende', `Chunk-Größe ${size}`)
+    }
+  })
+
+  it('Stream-Filter gibt ein einzelnes "<" frei, wenn kein Marker folgt', () => {
+    const filter = new MarkerStreamFilter()
+    const out = filter.push('1 <') + filter.push(' 2') + filter.flush()
+    assert.equal(out, '1 < 2')
+  })
+})
+
+describe('@-Erwähnungen', () => {
+  const bot = (id: string, name: string) => ({ id, name, role: '', instructions: '', provider: 'claude', model: '', color: '', created_at: 0 })
+  const bots = [bot('1', 'Nova'), bot('2', 'Nova2'), bot('3', 'Günther')]
+
+  it('findet Bots in der Reihenfolge ihres Auftretens', () => {
+    assert.deepEqual(findMentions('@Günther frag @Nova', bots).map((b) => b.id), ['3', '1'])
+  })
+
+  it('unterscheidet Namen mit gleichem Anfang und ist unabhängig von Groß-/Kleinschreibung', () => {
+    assert.deepEqual(findMentions('hallo @nova2!', bots).map((b) => b.id), ['2'])
+    assert.deepEqual(findMentions('hallo @NOVA, wie geht es', bots).map((b) => b.id), ['1'])
+  })
+
+  it('ignoriert E-Mail-Adressen und den ausgeschlossenen Bot', () => {
+    assert.deepEqual(findMentions('schreib an peter@Nova.de', bots), [])
+    assert.deepEqual(findMentions('@Nova @Günther', bots, '1').map((b) => b.id), ['3'])
+  })
+})
+
+describe('Private Nachrichten zwischen Bots', () => {
+  it('extrahiert <send> mit und ohne priority', () => {
+    const m = extractMarkers('Erledigt.\n<send to="Sören" priority="true">Ticket ist fertig</send>\n<send to="Theo">Nur zur Info</send>')
+    assert.equal(m.text, 'Erledigt.')
+    assert.deepEqual(m.sends, [
+      { to: 'Sören', priority: true, text: 'Ticket ist fertig' },
+      { to: 'Theo', priority: false, text: 'Nur zur Info' },
+    ])
+  })
+
+  it('ignoriert <send> ohne Empfänger', () => {
+    assert.deepEqual(extractMarkers('<send>hallo</send>').sends, [])
+  })
+
+  it('Stream-Filter versteckt <send>-Blöcke', () => {
+    const text = 'Gern. <send to="Sören" priority="true">fertig</send>Bis dann.'
+    for (const size of [1, 4, 100]) {
+      const filter = new MarkerStreamFilter()
+      let out = ''
+      for (let i = 0; i < text.length; i += size) out += filter.push(text.slice(i, i + size))
+      assert.equal(out + filter.flush(), 'Gern. Bis dann.', `Chunk-Größe ${size}`)
+    }
+  })
+
+  it('findet den Empfänger trotz Rolle in Klammern, @ und Kleinschreibung', async () => {
+    const { db } = await import('../src/db.js')
+    const { findBotByName } = await import('../src/chats.js')
+    const add = db.prepare('INSERT INTO bots (id, name, role, instructions, provider, model, created_at) VALUES (?,?,?,?,?,?,?)')
+    add.run('b1', 'Sören', 'Tickets', '', 'claude', '', 1)
+    add.run('b2', 'Theo', 'Finanzen', '', 'claude', '', 2)
+    add.run('b3', 'Theodor', '', '', 'claude', '', 3)
+    assert.equal(findBotByName('Sören (Tickets)')?.id, 'b1')
+    assert.equal(findBotByName('@sören')?.id, 'b1')
+    assert.equal(findBotByName('theo')?.id, 'b2') // exakter Treffer schlägt Namensanfang
+    assert.equal(findBotByName('The'), undefined) // mehrdeutig
+    assert.equal(findBotByName('Sören', 'b1'), undefined) // sich selbst ausschließen
+    assert.equal(findBotByName('Unbekannt'), undefined)
+  })
+})
+
+describe('Anmeldung und Bildschirme', () => {
+  it('liest den Schlüssel auch aus Cookie-Headern mit mehreren Cookies', async () => {
+    const { cookieToken } = await import('../src/auth.js')
+    assert.equal(cookieToken('mybot=abc123'), 'abc123')
+    assert.equal(cookieToken('theme=dark; mybot=abc123; x=1'), 'abc123')
+    assert.equal(cookieToken('theme=dark'), undefined)
+    assert.equal(cookieToken(undefined), undefined)
+  })
+
+  it('prüft den Schlüssel und leitet stabile VNC-Passwörter ab', async () => {
+    const { TOKEN, tokenOk, vncPassword } = await import('../src/auth.js')
+    assert.ok(tokenOk(TOKEN))
+    assert.ok(!tokenOk('0'.repeat(TOKEN.length)))
+    assert.ok(!tokenOk(undefined))
+    assert.equal(vncPassword('bot-1'), vncPassword('bot-1'))
+    assert.notEqual(vncPassword('bot-1'), vncPassword('bot-2'))
+    assert.match(vncPassword('bot-1'), /^[0-9a-f]{8}$/)
+  })
+
+  it('vergibt Bildschirm-Slots: der erste freie, dauerhaft, und gibt freie wieder her', async () => {
+    const { db } = await import('../src/db.js')
+    const { assignSlot, displayOf, slotOf, wsPortOf } = await import('../src/screens.js')
+    const add = db.prepare('INSERT INTO bots (id, name, role, instructions, provider, model, created_at) VALUES (?,?,?,?,?,?,?)')
+    for (const id of ['s1', 's2', 's3']) add.run(id, id, '', '', 'claude', '', 10)
+    assert.equal(assignSlot('s1'), 1)
+    assert.equal(assignSlot('s2'), 2)
+    assert.equal(assignSlot('s1'), 1) // bleibt gleich
+    db.prepare('DELETE FROM bots WHERE id = ?').run('s1')
+    assert.equal(assignSlot('s3'), 1) // freigewordener Slot wird wiederverwendet
+    assert.equal(slotOf('s2'), 2)
+    assert.equal(displayOf(3), ':13')
+    assert.equal(wsPortOf(3), 6103)
+  })
+})

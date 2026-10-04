@@ -1,0 +1,5 @@
+# Einheitliche Zeilenenden (LF). Wichtig fuer Skripte, die im Linux-Container laufen.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ico binary

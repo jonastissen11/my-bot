@@ -1,0 +1,248 @@
+import { randomUUID } from 'node:crypto'
+import { db, type Bot, type Chat, type Message } from './db.js'
+import { providers } from './providers/index.js'
+import type { Step } from './providers/types.js'
+import { MarkerStreamFilter, appendMemory, extractMarkers } from './memory.js'
+import { executorFor } from './screens.js'
+import { buildPrompt } from './prompt.js'
+import { createRoutine } from './routines.js'
+import { describeSchedule, scheduleFromAttrs } from './schedule.js'
+import { changed, notify } from './events.js'
+import { allBots, dmChatOf, findBotByName } from './chats.js'
+import { allowWake, wakeBot } from './runs.js'
+
+/** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
+export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
+/** Höchstdauer einer einzelnen Bot-Antwort inklusive aller Arbeitsschritte. */
+const TURN_TIMEOUT_MS = Number(process.env.TURN_TIMEOUT_MS || 20 * 60 * 1000)
+
+export type RoundEvent =
+  | { type: 'start'; userMessageId: string }
+  | { type: 'turn_start'; botId: string; name: string; sandboxed: boolean }
+  | { type: 'delta'; botId: string; text: string }
+  | { type: 'segment_reset'; botId: string }
+  | { type: 'step'; botId: string; step: Step }
+  | { type: 'turn_done'; botId: string; messageId: string | null; remembered: number; approval: string | null }
+  | { type: 'done'; truncated: boolean; pending: string[] }
+  | { type: 'error'; botId?: string; message: string }
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Findet @Name-Erwähnungen in der Reihenfolge ihres Auftretens. */
+export function findMentions(text: string, bots: Bot[], excludeId?: string): Bot[] {
+  const hits: { bot: Bot; index: number }[] = []
+  for (const bot of bots) {
+    if (bot.id === excludeId) continue
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRegex(bot.name)}(?![\\p{L}\\p{N}_])`, 'iu')
+    const m = re.exec(text)
+    if (m) hits.push({ bot, index: m.index })
+  }
+  return hits.sort((a, b) => a.index - b.index).map((h) => h.bot)
+}
+
+function lastResponder(chatId: string, bots: Bot[]): Bot | undefined {
+  const row = db
+    .prepare("SELECT bot_id FROM messages WHERE chat_id = ? AND author = 'bot' AND bot_id IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(chatId) as { bot_id: string } | undefined
+  return bots.find((b) => b.id === row?.bot_id)
+}
+
+function saveMessage(
+  chatId: string,
+  author: 'user' | 'bot',
+  botId: string | null,
+  content: string,
+  extra: { steps?: Step[]; source?: string; approval?: string } = {},
+): string {
+  const id = randomUUID()
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(
+    id,
+    chatId,
+    author,
+    botId,
+    content,
+    extra.steps?.length ? JSON.stringify(extra.steps) : null,
+    extra.source ?? null,
+    extra.approval ? JSON.stringify({ text: extra.approval, status: 'pending' }) : null,
+    Date.now(),
+  )
+  changed()
+  return id
+}
+
+/**
+ * Verarbeitet eine Nutzernachricht: Die angesprochenen Bots antworten nacheinander,
+ * und wenn ein Bot in seiner Antwort einen anderen mit @ anspricht, ist dieser als Nächstes dran.
+ * Der synchrone Anfang (Nachricht speichern) ist beim Rückgabe des Promise bereits erledigt.
+ */
+export async function runRound(opts: {
+  chat: Chat
+  bots: Bot[]
+  /** Nachricht des Nutzers. Ohne Angabe läuft nur der Bot an (Weckruf eines Teammates), es wird nichts gespeichert. */
+  content?: string
+  userName: string
+  signal: AbortSignal
+  emit: (e: RoundEvent) => void
+  /** Woher die Nachricht stammt, z. B. "routine:Morgenbriefing". */
+  source?: string
+  /** Bot, der antworten soll (z. B. bei Freigaben und Routinen); sonst wie üblich per @-Erwähnung oder letzter Antwortender. */
+  to?: string
+}): Promise<void> {
+  const { chat, bots, content, userName, signal, emit } = opts
+
+  const target = opts.to ? bots.find((b) => b.id === opts.to) : undefined
+  const mentioned = content ? findMentions(content, bots) : []
+  const first = target ? [target] : mentioned.length ? mentioned : [lastResponder(chat.id, bots) ?? bots[0]]
+  if (content) emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content, { source: opts.source }) })
+  else emit({ type: 'start', userMessageId: '' })
+
+  const queue: Bot[] = [...first]
+  const team = allBots()
+  const botNames = new Map(team.map((b) => [b.id, b.name]))
+  let turns = 0
+
+  while (queue.length > 0 && turns < MAX_TURNS && !signal.aborted) {
+    const bot = queue.shift()!
+    turns++
+    const provider = providers[bot.provider]
+    if (!provider) {
+      emit({ type: 'error', botId: bot.id, message: `Anbieter "${bot.provider}" von ${bot.name} existiert nicht mehr` })
+      return
+    }
+
+    const exec = await executorFor(bot.id)
+    emit({ type: 'turn_start', botId: bot.id, name: bot.name, sandboxed: exec.sandboxed })
+
+    const steps: Step[] = []
+    const upsert = (step: Step) => {
+      const i = steps.findIndex((s) => s.id === step.id)
+      if (i >= 0) steps[i] = step
+      else steps.push(step)
+      emit({ type: 'step', botId: bot.id, step })
+    }
+
+    // Text des aktuellen Abschnitts: roh (mit Markern) und sichtbar (ohne).
+    let raw = ''
+    let visible = ''
+    let filter = new MarkerStreamFilter()
+    const notes: string[] = []
+    let noteCount = 0
+
+    const turnSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)])
+
+    try {
+      const history = db
+        .prepare("SELECT * FROM messages WHERE chat_id = ? AND content != '' ORDER BY created_at, rowid")
+        .all(chat.id) as unknown as Message[]
+      const prompt = buildPrompt({
+        bot,
+        others: bots.filter((b) => b.id !== bot.id),
+        team: allBots().filter((b) => b.id !== bot.id),
+        history,
+        botNames,
+        userName,
+        sandboxed: exec.sandboxed,
+        cwd: exec.cwd,
+        hasScreen: !!exec.display,
+      })
+
+      const full = await provider.run({
+        prompt,
+        model: bot.model,
+        exec,
+        signal: turnSignal,
+        onDelta: (text) => {
+          raw += text
+          const shown = filter.push(text)
+          if (shown) {
+            visible += shown
+            emit({ type: 'delta', botId: bot.id, text: shown })
+          }
+        },
+        onSegmentEnd: () => {
+          // Alles, was bisher als Text kam, war ein Zwischenkommentar vor der Tool-Arbeit.
+          visible += filter.flush()
+          notes.push(...extractMarkers(raw).notes)
+          if (visible.trim()) upsert({ id: `note-${++noteCount}`, kind: 'note', title: extractMarkers(visible).text, status: 'done' })
+          raw = ''
+          visible = ''
+          filter = new MarkerStreamFilter()
+          emit({ type: 'segment_reset', botId: bot.id })
+        },
+        onStep: upsert,
+      })
+
+      const tail = filter.flush()
+      if (tail) emit({ type: 'delta', botId: bot.id, text: tail })
+
+      const markers = extractMarkers(full)
+      notes.push(...markers.notes)
+      for (const note of notes) appendMemory(bot.id, note)
+
+      // Routinen, die der Bot per Nachricht angelegt hat.
+      for (const [i, r] of markers.routines.entries()) {
+        const name = r.attrs.name?.trim() || `Routine ${i + 1}`
+        try {
+          const schedule = scheduleFromAttrs(r.attrs)
+          createRoutine(bot.id, name, r.prompt, schedule)
+          upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine angelegt: ${name} (${describeSchedule(schedule)})`, status: 'done' })
+        } catch (e) {
+          upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine „${name}“ nicht angelegt: ${e instanceof Error ? e.message : e}`, status: 'error' })
+        }
+      }
+
+      // Private Nachrichten an andere Teammates (leise, oder mit priority: weckt den Empfänger sofort).
+      const toWake: string[] = []
+      for (const [i, s] of markers.sends.entries()) {
+        const recipient = findBotByName(s.to, bot.id)
+        const dm = recipient && dmChatOf(recipient.id)
+        if (!recipient || !dm) {
+          upsert({ id: `send-${i}`, kind: 'send', title: s.to, output: `Nicht gesendet: Es gibt keinen Teammate „${s.to}“.`, status: 'error' })
+          continue
+        }
+        let priority = s.priority
+        let note = ''
+        if (priority && !allowWake(bot.id, recipient.id)) {
+          priority = false
+          note = ' (zu viele Weckrufe in kurzer Zeit: leise zugestellt)'
+          notify({ title: 'Bots schreiben sich sehr oft', body: `${bot.name} → ${recipient.name}: Weckrufe wurden gedrosselt.`, chatId: chat.id })
+        }
+        saveMessage(dm.id, 'bot', bot.id, s.text, { source: `from-bot:${bot.id}:${priority ? 1 : 0}` })
+        upsert({ id: `send-${i}`, kind: 'send', title: recipient.name, botId: recipient.id, output: s.text + note, status: 'done' })
+        if (priority) toWake.push(recipient.id)
+      }
+
+      // Läuft ein Schritt beim Abbruch noch, als abgebrochen kennzeichnen.
+      for (const s of steps) if (s.status === 'running') s.status = 'error'
+      const approval = markers.approvals.length ? markers.approvals.join('\n') : null
+      const messageId =
+        markers.text || steps.length || approval
+          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined })
+          : null
+      emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
+      // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
+      for (const id of new Set(toWake)) wakeBot(id)
+
+      // Bei einer offenen Freigabe wartet der Bot auf den Nutzer, statt andere weiterzureichen.
+      if (approval) {
+        queue.length = 0
+        break
+      }
+      // Wer wird in der Antwort angesprochen? (nur Bots, die nicht schon in der Warteschlange sind)
+      for (const next of findMentions(markers.text, bots, bot.id)) {
+        if (!queue.some((q) => q.id === next.id)) queue.push(next)
+      }
+    } catch (e) {
+      const timedOut = turnSignal.aborted && !signal.aborted
+      const message = timedOut ? `Zeitlimit von ${Math.round(TURN_TIMEOUT_MS / 60000)} Minuten erreicht` : e instanceof Error ? e.message : String(e)
+      emit({ type: 'error', botId: bot.id, message: `${bot.name}: ${message}` })
+      if (steps.length) {
+        for (const s of steps) if (s.status === 'running') s.status = 'error'
+        saveMessage(chat.id, 'bot', bot.id, '', { steps })
+      }
+      return
+    }
+  }
+
+  emit({ type: 'done', truncated: queue.length > 0 && !signal.aborted, pending: queue.map((b) => b.name) })
+}

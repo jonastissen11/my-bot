@@ -1,0 +1,385 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
+import { api, parseApproval, parseSteps, watchChat, type Bot, type ChatDetail, type Message } from './api'
+import { Avatar, GroupAvatar, botColor } from './Avatar'
+import { ContextMenu } from './ContextMenu'
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const GAP = 60 * 60 * 1000
+
+/** „Heute 14:05", „Gestern 22:45", sonst Wochentag bzw. Datum mit Uhrzeit. */
+function separatorLabel(ts: number): string {
+  const d = new Date(ts)
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86_400_000)
+  if (days === 0) return `Heute ${time}`
+  if (days === 1) return `Gestern ${time}`
+  if (days < 7) return `${d.toLocaleDateString('de-DE', { weekday: 'long' })} ${time}`
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${time}`
+}
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Macht aus „@Name" einen Markdown-Link auf den Bot, der später als Chip dargestellt wird. */
+function withMentions(text: string, bots: Bot[]): string {
+  let out = text
+  for (const bot of [...bots].sort((a, b) => b.name.length - a.name.length)) {
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRegex(bot.name)}(?![\\p{L}\\p{N}_])`, 'giu')
+    out = out.replace(re, (_, pre: string) => `${pre}[${bot.name}](mention:${bot.id})`)
+  }
+  return out
+}
+
+const safeUrl = (url: string) => (url.startsWith('mention:') || /^(https?:|mailto:|#|\/)/i.test(url) ? url : '')
+
+/**
+ * Zentrierte Zeile zwischen den Blasen, wie bei Grok Bot: „Nachricht gesendet ◉ Name“ bzw. „Nachricht erhalten ◉ Name“.
+ * Ein Klick öffnet das private Gespräch der beiden Bots.
+ */
+function BotLinkLine({ label, bot, failed, title, onClick }: { label: string; bot?: Bot; failed?: boolean; title?: string; onClick?: () => void }) {
+  return (
+    <div className={`bot-link ${failed ? 'failed' : ''}`}>
+      <button onClick={onClick} disabled={!onClick || failed} title={title ?? 'Gespräch der beiden Bots ansehen'}>
+        <span>{label}</span>
+        {bot && <Avatar bot={bot} size={20} />}
+        <span className="bot-link-name">{bot?.name ?? title}</span>
+      </button>
+    </div>
+  )
+}
+
+/** Markdown mit @-Erwähnungen als farbige Chips mit Avatar. */
+function Rich({ text, bots }: { text: string; bots: Bot[] }) {
+  const prepared = useMemo(() => (bots.length > 1 ? withMentions(text, bots) : text), [text, bots])
+  return (
+    <Markdown
+      urlTransform={safeUrl}
+      components={{
+        a: ({ href, children }) => {
+          if (href?.startsWith('mention:')) {
+            const bot = bots.find((b) => b.id === href.slice(8))
+            if (bot) {
+              return (
+                <span className="mention" style={{ color: botColor(bot) }}>
+                  <Avatar bot={bot} size={16} />
+                  {bot.name}
+                </span>
+              )
+            }
+          }
+          return <a href={href} target="_blank" rel="noreferrer">{children}</a>
+        },
+      }}
+    >
+      {prepared}
+    </Markdown>
+  )
+}
+
+interface Props {
+  chatId: string
+  /** Alle Teammates, auch die, die nicht in diesem Chat sind (für Absender privater Nachrichten). */
+  allBots: Bot[]
+  /** Öffnet das private Gespräch zweier Bots. */
+  onOpenPair: (a: string, b: string) => void
+  rightOpen: boolean
+  onToggleRight: () => void
+  onChanged: () => void
+}
+
+interface Speaker {
+  botId: string
+  text: string
+}
+
+export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight, onChanged }: Props) {
+  const [chat, setChat] = useState<ChatDetail | null>(null)
+  const [input, setInput] = useState('')
+  const [running, setRunning] = useState(false)
+  const [speaker, setSpeaker] = useState<Speaker | null>(null)
+  const [error, setError] = useState('')
+  const [notes, setNotes] = useState<string[]>([])
+  const [copied, setCopied] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const bottom = useRef<HTMLDivElement>(null)
+  const onChangedRef = useRef(onChanged)
+  onChangedRef.current = onChanged
+
+  const load = () => api.chat(chatId).then(setChat).catch((e) => setError(e.message))
+
+  // Die Antworten laufen auf dem Server; hier hören wir nur zu. Beim Öffnen kommt zuerst der aktuelle Stand.
+  useEffect(() => {
+    load()
+    api.patchChat(chatId, { unread: false }).then(() => onChangedRef.current()).catch(() => {})
+    return watchChat(chatId, (e) => {
+      switch (e.type) {
+        case 'snapshot':
+          setRunning(e.running)
+          setSpeaker(e.speaker)
+          load()
+          break
+        case 'start':
+          setRunning(true)
+          load()
+          break
+        case 'turn_start':
+          setSpeaker({ botId: e.botId, text: '' })
+          break
+        case 'delta':
+          setSpeaker((s) => (s ? { ...s, text: s.text + e.text } : { botId: e.botId, text: e.text }))
+          break
+        case 'segment_reset':
+          setSpeaker((s) => (s ? { ...s, text: '' } : s))
+          break
+        case 'step':
+          // Arbeitsschritte sind technisch: Sie erscheinen nicht im Chat, sondern im Reiter „Computer“.
+          break
+        case 'turn_done':
+          setSpeaker(null)
+          load()
+          break
+        case 'done':
+          setRunning(false)
+          setSpeaker(null)
+          if (e.truncated) setNotes((n) => [...n, `Die Teammates haben hier pausiert. Als Nächstes wären ${e.pending.join(', ')} dran. Schreib weiter, damit es weitergeht.`])
+          load()
+          api.patchChat(chatId, { unread: false }).then(() => onChangedRef.current()).catch(() => {})
+          break
+        case 'error':
+          setError(e.message)
+          break
+      }
+    })
+  }, [chatId])
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [chat?.messages.length, speaker?.text])
+
+  if (!chat) return <div className="empty">{error || 'Lade …'}</div>
+
+  const bots = chat.bots
+  const group = chat.kind === 'group'
+  const botById = (id: string | null) => bots.find((b) => b.id === id)
+  const busy = running || speaker !== null
+
+  const send = async () => {
+    const content = input.trim()
+    if (!content || busy) return
+    setInput('')
+    setError('')
+    setNotes([])
+    try {
+      await api.send(chatId, content)
+      load()
+    } catch (e) {
+      setError((e as Error).message)
+      setInput(content)
+    }
+  }
+
+  const decide = (m: Message, decision: 'approve' | 'reject') => {
+    setError('')
+    setNotes([])
+    api.decide(chatId, m.id, decision).then(load).catch((e) => setError(e.message))
+  }
+
+  const copy = (id: string, text: string) => {
+    navigator.clipboard?.writeText(text)
+    setCopied(id)
+    setTimeout(() => setCopied((c) => (c === id ? null : c)), 1200)
+  }
+
+  const mention = (bot: Bot) => setInput((v) => `${v}${v && !v.endsWith(' ') ? ' ' : ''}@${bot.name} `)
+
+  /** Eine Bot-Nachricht im Gruppenchat: Avatar links unten, Name oben, wenn der Absender wechselt. */
+  const botLine = (key: string, bot: Bot | undefined, showName: boolean, showAvatar: boolean, children: React.ReactNode) =>
+    group ? (
+      <div key={key} className="msg bot grouped">
+        <div className="avatar-col">{showAvatar && bot && <Avatar bot={bot} size={28} />}</div>
+        <div className="msg-main">
+          {showName && <div className="who-name" style={bot ? { color: botColor(bot) } : undefined}>{bot?.name ?? 'Bot'}</div>}
+          {children}
+        </div>
+      </div>
+    ) : (
+      <div key={key} className="msg bot">{children}</div>
+    )
+
+  const rows: React.ReactNode[] = []
+  const messages = chat.messages
+  messages.forEach((m, i) => {
+    const prev = messages[i - 1]
+    const next = messages[i + 1]
+    const bot = botById(m.bot_id)
+    const newBlock = !prev || m.created_at - prev.created_at > GAP || new Date(m.created_at).toDateString() !== new Date(prev.created_at).toDateString()
+    if (newBlock) rows.push(<div key={`sep-${m.id}`} className="separator">{separatorLabel(m.created_at)}</div>)
+
+    const inbound = /^from-bot:([^:]+):(\d)$/.exec(m.source ?? '')
+    if (inbound) {
+      const sender = allBots.find((b) => b.id === inbound[1])
+      const recipient = bots[0] // eingehende Nachrichten liegen immer im Einzelchat des Empfängers
+      rows.push(
+        <BotLinkLine
+          key={m.id}
+          label={inbound[2] === '1' ? 'Wichtige Nachricht von' : 'Nachricht von'}
+          bot={sender}
+          onClick={sender && recipient ? () => onOpenPair(sender.id, recipient.id) : undefined}
+        />,
+      )
+      return
+    }
+    const sends = parseSteps(m).filter((s) => s.kind === 'send')
+    const approval = parseApproval(m)
+    const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
+    const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
+    const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
+
+    const body = (
+      <>
+        {m.content && (
+          <div className="bubble-row">
+            <div className="bubble"><Rich text={m.content} bots={bots} /></div>
+            <div className="hover-actions">
+              <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
+            </div>
+          </div>
+        )}
+        {approval && (
+          <div className={`approval ${approval.status}`}>
+            <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
+            <div className="approval-text">{approval.text}</div>
+            {approval.status === 'pending' && (
+              <div className="approval-actions">
+                <button className="pill-btn on" disabled={busy} onClick={() => decide(m, 'approve')}>Genehmigen</button>
+                <button className="pill-btn" disabled={busy} onClick={() => decide(m, 'reject')}>Ablehnen</button>
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    )
+
+    if (m.author === 'user') {
+      rows.push(
+        <div key={m.id} className="msg user">
+          {routineName && <div className="source-tag">⏰ Routine · {routineName}</div>}
+          <div className="bubble-row">
+            <div className="bubble"><Rich text={m.content} bots={bots} /></div>
+          </div>
+        </div>,
+      )
+    } else {
+      rows.push(botLine(m.id, bot, !samePrev, !sameNext, body))
+      for (const step of sends) {
+        const target = allBots.find((b) => b.id === step.botId)
+        rows.push(
+          <BotLinkLine
+            key={step.id + m.id}
+            label={step.status === 'error' ? 'Nicht gesendet:' : 'Nachricht gesendet'}
+            bot={target}
+            failed={step.status === 'error'}
+            title={step.status === 'error' ? step.output : step.title}
+            onClick={target && m.bot_id ? () => onOpenPair(m.bot_id as string, target.id) : undefined}
+          />,
+        )
+      }
+    }
+  })
+
+  const speakerBot = speaker && botById(speaker.botId)
+
+  return (
+    <div className="chat">
+      <div className="topbar">
+        <button className="title-pill" onClick={onToggleRight} title="Details ein-/ausblenden">
+          {group ? <GroupAvatar bots={bots} size={26} /> : bots[0] && <Avatar bot={bots[0]} size={24} />}
+          <strong>{chat.title}</strong>
+        </button>
+        {!rightOpen && (
+          <button className="circle panel-toggle" title="Details anzeigen" onClick={onToggleRight}>▥</button>
+        )}
+      </div>
+
+      <div className="messages">
+        <div className="messages-inner">
+          {chat.messages.length === 0 && !busy && (
+            <div className="intro">
+              {group ? <GroupAvatar bots={bots} size={72} /> : bots[0] && <Avatar bot={bots[0]} size={72} />}
+              <h2>{chat.title}</h2>
+              <p>{group ? 'Schreib in die Gruppe. Mit @Name sprichst du einen Teammate gezielt an.' : `Schreib ${chat.title} eine Nachricht.`}</p>
+            </div>
+          )}
+          {rows}
+          {busy &&
+            botLine(
+              'live',
+              speakerBot ?? undefined,
+              true,
+              true,
+              <>
+                <div className="bubble-row">
+                  <div className="bubble">
+                    {speaker?.text ? <Rich text={speaker.text} bots={bots} /> : <span className="typing"><i /><i /><i /></span>}
+                  </div>
+                </div>
+              </>,
+            )}
+          {notes.map((n, i) => <div key={i} className="status-line">{n}</div>)}
+          {error && <div className="banner">{error}</div>}
+          <div ref={bottom} />
+        </div>
+      </div>
+
+      <div className="composer-wrap">
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault()
+            send()
+          }}
+        >
+          <button
+            type="button"
+            className="circle small"
+            disabled={!group}
+            title={group ? 'Teammate ansprechen' : 'Dateianhänge folgen später'}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setMenu({ x: r.left, y: r.top - bots.length * 40 - 16 })
+            }}
+          >
+            ＋
+          </button>
+          <textarea
+            value={input}
+            rows={1}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                send()
+              }
+            }}
+            placeholder={busy ? `${chat.title} arbeitet …` : `Nachricht an ${chat.title}`}
+          />
+          {busy ? (
+            <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}>■</button>
+          ) : (
+            <button type="submit" className="send" title="Senden" disabled={!input.trim()}>↑</button>
+          )}
+        </form>
+      </div>
+
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={bots.map((b) => ({ label: `@${b.name}`, icon: '', onClick: () => mention(b) }))}
+        />
+      )}
+    </div>
+  )
+}

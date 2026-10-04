@@ -1,0 +1,72 @@
+export interface ModelOption {
+  id: string
+  label: string
+}
+
+/** Ein Arbeitsschritt eines Bots: Befehl, Dateiänderung, Websuche … oder ein Zwischentext ("note"). */
+export interface Step {
+  id: string
+  kind: 'command' | 'edit' | 'read' | 'search' | 'web' | 'tool' | 'note' | 'send'
+  title: string
+  /** Bei kind 'send': der Empfänger der privaten Nachricht. */
+  botId?: string
+  output?: string
+  status: 'running' | 'done' | 'error'
+}
+
+export interface CliResult {
+  code: number | null
+  stdout: string
+  stderr: string
+}
+
+export interface CliSpec {
+  command: string
+  args: string[]
+  stdin?: string
+  signal?: AbortSignal
+  /** Wird für jede vollständige stdout-Zeile aufgerufen. */
+  onLine?: (line: string) => void
+}
+
+/** Wo eine CLI läuft: direkt auf dem PC (nur Chat) oder im Docker-Arbeitsrechner (mit Tools). */
+export interface Executor {
+  /** true = Docker-Arbeitsrechner: der Bot darf Tools benutzen, weil alles im Container passiert. */
+  sandboxed: boolean
+  /** Arbeitsordner aus Sicht der CLI. */
+  cwd: string
+  /** Bot, für den die CLI läuft (im Arbeitsrechner). */
+  botId?: string
+  /** Eigener Bildschirm des Bots (z. B. ":11"); nur im Arbeitsrechner. Dort kann der Bot einen Browser steuern. */
+  display?: string
+  /** Nummer des Bildschirms (1 bis 39); bestimmt Display, Ports und Debug-Port des Browsers. */
+  screenSlot?: number
+  run(spec: CliSpec): Promise<CliResult>
+}
+
+export interface RunOptions {
+  prompt: string
+  model: string
+  exec: Executor
+  signal: AbortSignal
+  /** Neuer Antworttext des aktuellen Abschnitts. */
+  onDelta: (text: string) => void
+  /** Der bisherige Text war nur ein Zwischenkommentar, jetzt beginnt Tool-Arbeit. */
+  onSegmentEnd: () => void
+  /** Ein Schritt beginnt oder wurde aktualisiert (gleiche id = Update). */
+  onStep: (step: Step) => void
+}
+
+export interface Provider {
+  id: string
+  label: string
+  models: ModelOption[]
+  /** Gibt den Text der Schlussantwort zurück (alles nach dem letzten Tool-Schritt). */
+  run(opts: RunOptions): Promise<string>
+  /** Prüft, ob die CLI dort installiert und eingeloggt ist. */
+  status(exec: Executor): Promise<{ ok: boolean; detail: string }>
+}
+
+export const OUTPUT_LIMIT = 4000
+export const clip = (text: string, limit = OUTPUT_LIMIT) =>
+  text.length > limit ? `${text.slice(0, limit)}\n… (${text.length - limit} Zeichen gekürzt)` : text
