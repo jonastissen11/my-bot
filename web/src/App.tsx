@@ -8,6 +8,7 @@ import { ConnectionsDialog, GroupDialog, NewBotDialog, PromptDialog, SettingsDia
 import { NewChatPalette } from './NewChatPalette'
 import { PairView } from './PairView'
 import { LoginScreen, useAuth } from './Login'
+import { isMobileNow, useIsMobile } from './mobile'
 
 type Dialog =
   | { type: 'bot' }
@@ -21,13 +22,16 @@ type Dialog =
 
 export function App() {
   const { state: auth, login } = useAuth()
+  const mobile = useIsMobile()
+  // Am Handy ist immer nur eine Spalte zu sehen: die Liste oder der Chat
+  const [mobileChat, setMobileChat] = useState(false)
   const [bots, setBots] = useState<Bot[]>([])
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [sections, setSections] = useState<Section[]>([])
   const [providers, setProviders] = useState<ProviderInfo[]>([])
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('activeChat'))
-  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('rightOpen') === '1')
+  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('rightOpen') === '1' && !isMobileNow())
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -85,9 +89,27 @@ export function App() {
   // Klick auf einen Windows-Hinweis der Desktop-App öffnet den passenden Chat.
   useEffect(() => window.mybotDesktop?.onOpenChat((chatId) => select(chatId)), [])
 
+  // Dasselbe für Push-Hinweise der installierten Web-App: der Service Worker meldet den Klick oder öffnet die App mit ?chat=…
+  useEffect(() => {
+    if (auth !== 'ok') return
+    const url = new URL(location.href)
+    const fromUrl = url.searchParams.get('chat')
+    if (fromUrl) {
+      select(fromUrl)
+      url.searchParams.delete('chat')
+      history.replaceState(null, '', url.pathname + url.search + url.hash)
+    }
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type === 'open-chat' && e.data.chatId) select(e.data.chatId)
+    }
+    navigator.serviceWorker?.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
+  }, [auth])
+
   const select = (id: string | null) => {
     setPair(null)
     setActiveId(id)
+    setMobileChat(!!id)
     try {
       id ? localStorage.setItem('activeChat', id) : localStorage.removeItem('activeChat')
     } catch {}
@@ -95,9 +117,12 @@ export function App() {
 
   const toggleRight = () =>
     setRightOpen((open) => {
-      try {
-        localStorage.setItem('rightOpen', open ? '0' : '1')
-      } catch {}
+      // Die Einstellung gilt für den großen Bildschirm; am Handy ist das Panel nur ein vorübergehendes Vollbild.
+      if (!isMobileNow()) {
+        try {
+          localStorage.setItem('rightOpen', open ? '0' : '1')
+        } catch {}
+      }
       return !open
     })
 
@@ -109,11 +134,24 @@ export function App() {
 
   const close = () => setDialog(null)
 
+  const palette = dialog?.type === 'palette' && (
+    <NewChatPalette
+      bots={bots}
+      conversations={conversations}
+      onClose={close}
+      onOpen={select}
+      onNewBot={() => setDialog({ type: 'bot' })}
+      onNewGroup={() => setDialog({ type: 'group' })}
+    />
+  )
+
   if (auth === 'checking') return null
   if (auth === 'needed') return <LoginScreen onLogin={login} />
 
   return (
-    <div className={`app ${active && rightOpen ? 'with-right' : ''}`}>
+    <div className={`app ${mobile ? `mobile ${mobileChat ? 'show-chat' : 'show-list'}` : ''} ${active && rightOpen ? 'with-right' : ''}`}>
+      {error && <div className="banner top-banner">{error}</div>}
+      {mobile && palette}
       <Sidebar
         bots={bots}
         conversations={conversations}
@@ -131,21 +169,11 @@ export function App() {
       />
 
       <main>
-        {error && <div className="banner top-banner">{error}</div>}
-        {dialog?.type === 'palette' && (
-          <NewChatPalette
-            bots={bots}
-            conversations={conversations}
-            onClose={close}
-            onOpen={select}
-            onNewBot={() => setDialog({ type: 'bot' })}
-            onNewGroup={() => setDialog({ type: 'group' })}
-          />
-        )}
+        {!mobile && palette}
         {pair ? (
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
         ) : active ? (
-          <ChatView key={active.id} chatId={active.id} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} />
+          <ChatView key={active.id} chatId={active.id} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} />
         ) : (
           <div className="empty">
             <h2>{conversations.length ? 'Wähle einen Teammate' : 'Willkommen'}</h2>

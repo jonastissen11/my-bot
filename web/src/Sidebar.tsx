@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { api, type Bot, type Conversation, type Section } from './api'
 import { Avatar, GroupAvatar } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
+import { useLongPress } from './mobile'
 
 interface Props {
   bots: Bot[]
@@ -48,6 +49,7 @@ export function Sidebar(p: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed)
   const [dragOver, setDragOver] = useState<string | null>(null)
   const dragging = useRef<Conversation | null>(null)
+  const lp = useLongPress() // Langdruck ersetzt am Handy den Rechtsklick
 
   const botOf = (id: string) => p.bots.find((b) => b.id === id)
   const botsOf = (c: Conversation) => c.botIds.map(botOf).filter((b): b is Bot => !!b)
@@ -92,10 +94,14 @@ export function Sidebar(p: Props) {
 
   const sectionMenu = (e: React.MouseEvent, section: Section) => {
     e.preventDefault()
+    sectionMenuAt(e.clientX, e.clientY, section)
+  }
+
+  const sectionMenuAt = (x: number, y: number, section: Section) => {
     const index = p.sections.findIndex((s) => s.id === section.id)
     setMenu({
-      x: e.clientX,
-      y: e.clientY,
+      x,
+      y,
       items: [
         { label: 'Bereich umbenennen', icon: '✎', onClick: () => p.onRenameSection(section) },
         ...(index > 0 ? [{ label: 'Nach oben', icon: '↑', onClick: () => api.moveSection(section.id, 'up').then(p.onChanged) }] : []),
@@ -115,14 +121,18 @@ export function Sidebar(p: Props) {
 
   const openMenu = (e: React.MouseEvent, c: Conversation) => {
     e.preventDefault()
+    openMenuAt(e.clientX, e.clientY, c)
+  }
+
+  const openMenuAt = (x: number, y: number, c: Conversation) => {
     const move: MenuItem[] = [
       ...p.sections.map((s) => ({ label: s.name, icon: c.sectionId === s.id ? '✓' : '', onClick: () => patch(c.id, { sectionId: s.id }) })),
       ...(c.sectionId ? [{ label: 'Kein Bereich', icon: '', onClick: () => patch(c.id, { sectionId: null }) }] : []),
       { label: 'Neuer Bereich …', icon: '＋', onClick: () => p.onNewSection(c.id) },
     ]
     setMenu({
-      x: e.clientX,
-      y: e.clientY,
+      x,
+      y,
       items: [
         { label: c.pinned ? 'Lösen' : 'Anheften', icon: '📌', onClick: () => patch(c.id, { pinned: !c.pinned }) },
         { label: 'Verschieben nach', icon: '🗂', submenu: move },
@@ -164,8 +174,9 @@ export function Sidebar(p: Props) {
           dragging.current = null
           setDragOver(null)
         }}
-        onClick={() => p.onSelect(c.id)}
+        onClick={() => !lp.consumed() && p.onSelect(c.id)}
         onContextMenu={(e) => openMenu(e, c)}
+        {...lp.bind((x, y) => openMenuAt(x, y, c))}
       >
         {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={44} /> : <GroupAvatar bots={members} size={44} />}
         <span className="conv-text">
@@ -210,8 +221,9 @@ export function Sidebar(p: Props) {
       >
         <button
           className="block-head"
-          onClick={() => toggle(b.key)}
+          onClick={() => !lp.consumed() && toggle(b.key)}
           onContextMenu={b.custom ? (e) => sectionMenu(e, b.custom!) : undefined}
+          {...(b.custom ? lp.bind((x, y) => sectionMenuAt(x, y, b.custom!)) : {})}
           title={isCollapsed ? 'Ausklappen' : 'Einklappen'}
         >
           <span className="block-title">{b.title}</span>
@@ -266,8 +278,9 @@ export function Sidebar(p: Props) {
                 <button
                   key={c.id}
                   className={`tile ${c.id === p.activeId ? 'active' : ''}`}
-                  onClick={() => p.onSelect(c.id)}
+                  onClick={() => !lp.consumed() && p.onSelect(c.id)}
                   onContextMenu={(e) => openMenu(e, c)}
+                  {...lp.bind((x, y) => openMenuAt(x, y, c))}
                 >
                   {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={56} /> : <GroupAvatar bots={members} size={56} />}
                   <span className="tile-name">{c.title}</span>

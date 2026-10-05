@@ -1,0 +1,88 @@
+// Service Worker von My Bot: macht die Web-App installierbar, hält die Oberfläche offline bereit und zeigt Push-Hinweise an.
+// Die Daten (API) werden nie zwischengespeichert, damit nie ein veralteter Stand angezeigt wird.
+const CACHE = 'mybot-shell-v1'
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['/'])).then(() => self.skipWaiting()))
+})
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  const url = new URL(request.url)
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
+
+  // Seitenaufrufe: immer frisch laden, bei fehlender Verbindung die zuletzt gesehene Oberfläche zeigen
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone()
+          caches.open(CACHE).then((cache) => cache.put('/', copy))
+          return response
+        })
+        .catch(() => caches.match('/')),
+    )
+    return
+  }
+
+  // Dateien mit Hash im Namen (JS, CSS) ändern sich nie: erst aus dem Zwischenspeicher, sonst laden und merken
+  if (url.pathname.startsWith('/assets/') || /\.(png|webmanifest)$/.test(url.pathname)) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((response) => {
+            if (response.ok) {
+              const copy = response.clone()
+              caches.open(CACHE).then((cache) => cache.put(request, copy))
+            }
+            return response
+          }),
+      ),
+    )
+  }
+})
+
+// Push-Hinweise (werden später vom Server geschickt): { title, body, chatId, approvalMessageId? }
+self.addEventListener('push', (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = { title: 'My Bot', body: event.data ? event.data.text() : '' }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'My Bot', {
+      body: data.body || '',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: data.approvalMessageId || data.chatId || undefined,
+      data: { chatId: data.chatId || null },
+    }),
+  )
+})
+
+// Klick auf einen Hinweis: App öffnen (oder nach vorne holen) und den Chat zeigen
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const chatId = event.notification.data && event.notification.data.chatId
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows[0]
+      if (open) {
+        open.postMessage({ type: 'open-chat', chatId })
+        return open.focus()
+      }
+      return self.clients.openWindow(chatId ? `/?chat=${encodeURIComponent(chatId)}` : '/')
+    }),
+  )
+})

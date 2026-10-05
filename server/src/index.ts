@@ -21,6 +21,8 @@ import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, res
 import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
 import { TOKEN, cookieToken, tokenOk, vncPassword } from './auth.js'
+import { createPairCode, redeemPairCode } from './pairing.js'
+import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
 import { cleanupOrphanProfiles, ensureScreen, releaseScreen, slotOf, wsPortOf } from './screens.js'
 
 const PORT = Number(process.env.PORT || 3001)
@@ -46,16 +48,48 @@ app.addHook('onResponse', async (req) => {
   if (req.method !== 'GET' && req.url.startsWith('/api/') && !req.url.startsWith('/api/login')) changed()
 })
 
-app.post<{ Body: { key?: string } }>('/api/login', async (req, reply) => {
-  if (!tokenOk(req.body?.key?.trim())) return reply.code(401).send({ error: 'Falscher Schlüssel' })
-  reply.header('Set-Cookie', `mybot=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`)
+/** Hinter `tailscale serve` kommt HTTPS an: dann muss das Cookie "Secure" sein, sonst darf es nicht über das Internet/Tailnet laufen. */
+const secureCookie = (req: FastifyRequest) => req.headers['x-forwarded-proto'] === 'https'
+const sessionCookie = (req: FastifyRequest, value: string, maxAge: number) =>
+  `mybot=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secureCookie(req) ? '; Secure' : ''}`
+
+app.post<{ Body: { key?: string; code?: string } }>('/api/login', async (req, reply) => {
+  if (req.body?.code !== undefined) {
+    const result = redeemPairCode(String(req.body.code))
+    if (result === 'locked') return reply.code(429).send({ error: 'Zu viele Versuche. Warte kurz und erzeuge einen neuen Code.' })
+    if (result !== 'ok') return reply.code(401).send({ error: 'Der Code stimmt nicht oder ist abgelaufen.' })
+  } else if (!tokenOk(req.body?.key?.trim())) {
+    return reply.code(401).send({ error: 'Falscher Schlüssel' })
+  }
+  reply.header('Set-Cookie', sessionCookie(req, TOKEN, 31536000))
   return { ok: true }
 })
 
+// ---------- Push-Hinweise aufs Handy ----------
+
+app.get('/api/push/key', async () => ({ key: vapidPublicKey }))
+
+app.get<{ Querystring: { endpoint?: string } }>('/api/push/status', async (req) => ({ subscribed: !!req.query.endpoint && hasSubscription(req.query.endpoint) }))
+
+app.post<{ Body: { subscription?: unknown } }>('/api/push/subscribe', async (req, reply) => {
+  const sub = parseSubscription(req.body?.subscription)
+  if (!sub) return reply.code(400).send({ error: 'Ungültige Push-Anmeldung' })
+  addSubscription(sub)
+  return { ok: true }
+})
+
+app.post<{ Body: { endpoint?: string } }>('/api/push/unsubscribe', async (req) => {
+  if (req.body?.endpoint) removeSubscription(req.body.endpoint)
+  return { ok: true }
+})
+
+/** Erzeugt einen Kopplungs-Code für ein neues Gerät (nur für angemeldete Geräte erreichbar). */
+app.post('/api/pair', async () => createPairCode())
+
 app.get('/api/session', async () => ({ ok: true }))
 
-app.post('/api/logout', async (_req, reply) => {
-  reply.header('Set-Cookie', 'mybot=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
+app.post('/api/logout', async (req, reply) => {
+  reply.header('Set-Cookie', sessionCookie(req, '', 0))
   return { ok: true }
 })
 

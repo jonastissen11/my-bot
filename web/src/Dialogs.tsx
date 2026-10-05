@@ -111,6 +111,7 @@ export function SettingsDialog(props: { onClose: () => void }) {
       </label>
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <NotificationRow />
+      <PairRow />
       <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
       {error && <div className="banner">{error}</div>}
       <div className="actions">
@@ -122,26 +123,120 @@ export function SettingsDialog(props: { onClose: () => void }) {
   )
 }
 
-function NotificationRow() {
-  const supported = typeof Notification !== 'undefined'
-  const [permission, setPermission] = useState<NotificationPermission>(supported ? Notification.permission : 'denied')
+/** Erzeugt einen Code, mit dem sich ein neues Gerät (z. B. das Handy) anmelden kann. */
+function PairRow() {
+  const [pairing, setPairing] = useState<{ code: string; expiresAt: number } | null>(null)
+  const [error, setError] = useState('')
+  const [left, setLeft] = useState(0)
+  useEffect(() => {
+    if (!pairing) return
+    const tick = () => {
+      const seconds = Math.max(0, Math.round((pairing.expiresAt - Date.now()) / 1000))
+      setLeft(seconds)
+      if (seconds === 0) setPairing(null)
+    }
+    tick()
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [pairing])
+  const create = () => api.pair().then(setPairing).catch((e) => setError(e.message))
   return (
     <div className="connection">
-      <span className={`dot ${permission === 'granted' ? 'ok' : ''}`} />
+      <span className={`dot ${pairing ? 'ok' : ''}`} />
+      <div className="conv-text">
+        <strong>Gerät koppeln</strong>
+        <span className="muted">Melde dein Handy oder einen anderen Rechner an, ohne den langen Schlüssel abzutippen.</span>
+        {pairing ? (
+          <>
+            <div className="pair-code">{pairing.code.slice(0, 3)} {pairing.code.slice(3)}</div>
+            <span className="muted">Gilt noch {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} Minuten und nur einmal.</span>
+          </>
+        ) : (
+          <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={create}>Code erzeugen</button>
+        )}
+        {error && <span className="muted">{error}</span>}
+      </div>
+    </div>
+  )
+}
+
+const urlBase64ToBytes = (value: string): Uint8Array<ArrayBuffer> => {
+  const raw = atob((value + '='.repeat((4 - (value.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0))
+}
+
+const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent)
+const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+
+/** Hinweise: im Browser als Benachrichtigung, in der installierten Web-App zusätzlich per Push bei geschlossener App. */
+function NotificationRow() {
+  const supported = typeof Notification !== 'undefined'
+  const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window
+  const [permission, setPermission] = useState<NotificationPermission>(supported ? Notification.permission : 'denied')
+  const [pushOn, setPushOn] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!pushSupported) return
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => sub && api.pushStatus(sub.endpoint).then((s) => setPushOn(s.subscribed)))
+      .catch(() => {})
+  }, [pushSupported])
+
+  const enablePush = async () => {
+    setError('')
+    try {
+      const result = await Notification.requestPermission()
+      setPermission(result)
+      if (result !== 'granted') return
+      const reg = await navigator.serviceWorker.ready
+      const { key } = await api.pushKey()
+      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(key) }))
+      await api.pushSubscribe(sub.toJSON())
+      setPushOn(true)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  const disablePush = async () => {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription()
+    if (sub) {
+      await api.pushUnsubscribe(sub.endpoint).catch(() => {})
+      await sub.unsubscribe().catch(() => {})
+    }
+    setPushOn(false)
+  }
+
+  // iPhone: Push gibt es erst, wenn die Seite zum Home-Bildschirm hinzugefügt und von dort geöffnet wurde.
+  const needsInstall = isIos && !isStandalone
+  const body = needsInstall
+    ? 'Auf dem iPhone: In Safari auf Teilen → „Zum Home-Bildschirm“ tippen und My Bot von dort öffnen. Dann lassen sich Hinweise aktivieren.'
+    : !pushSupported && !supported
+      ? 'Dieser Browser unterstützt keine Benachrichtigungen.'
+      : pushOn
+        ? 'Aktiv, auch wenn die App geschlossen ist.'
+        : permission === 'denied'
+          ? 'Im Browser blockiert. Erlaube Benachrichtigungen in den Einstellungen des Geräts oder der Website.'
+          : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'
+
+  return (
+    <div className="connection">
+      <span className={`dot ${pushOn || permission === 'granted' ? 'ok' : ''}`} />
       <div className="conv-text">
         <strong>Benachrichtigungen</strong>
-        <span className="muted">
-          {permission === 'granted'
-            ? 'Aktiv, auch wenn dieser Tab im Hintergrund ist. Bei geschlossenem Browser kommt ein Windows-Hinweis.'
-            : permission === 'denied'
-              ? 'Im Browser blockiert. Bei geschlossenem Browser kommt trotzdem ein Windows-Hinweis.'
-              : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'}
-        </span>
-        {permission === 'default' && (
+        <span className="muted">{body}</span>
+        {!needsInstall && pushSupported && permission !== 'denied' && (
+          <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={pushOn ? disablePush : enablePush}>
+            {pushOn ? 'Ausschalten' : 'Aktivieren'}
+          </button>
+        )}
+        {!needsInstall && !pushSupported && supported && permission === 'default' && (
           <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => Notification.requestPermission().then(setPermission)}>
             Aktivieren
           </button>
         )}
+        {error && <span className="muted">{error}</span>}
       </div>
     </div>
   )

@@ -4,9 +4,12 @@ async function post(path: string, body: unknown) {
   return fetch(`/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 }
 
+export type Credentials = { key: string } | { code: string }
+
 /**
  * Der Server verlangt einen geheimen Schlüssel (data/token), damit die Bots im Arbeitsrechner die API nicht benutzen können.
  * `start.bat` öffnet die App mit ?key=…; der Schlüssel wird dann als Cookie gespeichert und aus der Adresse entfernt.
+ * Neue Geräte (Handy) melden sich mit einem 6-stelligen Kopplungs-Code an, den ein angemeldetes Gerät erzeugt.
  */
 export function useAuth() {
   const [state, setState] = useState<'checking' | 'ok' | 'needed'>('checking')
@@ -25,32 +28,70 @@ export function useAuth() {
     })()
   }, [])
 
-  const login = async (key: string): Promise<boolean> => {
-    const res = await post('/login', { key }).catch(() => null)
-    if (!res?.ok) return false
+  /** Gibt null bei Erfolg zurück, sonst die Fehlermeldung des Servers. */
+  const login = async (credentials: Credentials): Promise<string | null> => {
+    const res = await post('/login', credentials).catch(() => null)
+    if (!res) return 'Der Server ist nicht erreichbar.'
+    if (!res.ok) return ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Anmeldung fehlgeschlagen.'
     setState('ok')
-    return true
+    return null
   }
   return { state, login }
 }
 
-export function LoginScreen({ onLogin }: { onLogin: (key: string) => Promise<boolean> }) {
+export function LoginScreen({ onLogin }: { onLogin: (credentials: Credentials) => Promise<string | null> }) {
+  const [code, setCode] = useState('')
   const [key, setKey] = useState('')
+  const [useKey, setUseKey] = useState(false)
   const [error, setError] = useState('')
-  const submit = async () => {
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (credentials: Credentials) => {
     setError('')
-    if (!(await onLogin(key.trim()))) setError('Der Schlüssel stimmt nicht.')
+    setBusy(true)
+    const message = await onLogin(credentials)
+    setBusy(false)
+    if (message) setError(message)
   }
+  const onCode = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, 6)
+    setCode(digits)
+    if (digits.length === 6) void submit({ code: digits })
+  }
+
   return (
     <div className="empty login">
       <h2>Anmeldung nötig</h2>
-      <p>Starte My Bot am besten mit <code>start.bat</code>, das meldet dich automatisch an.</p>
-      <p className="muted">Oder füge den Schlüssel aus der Datei <code>data\token</code> ein:</p>
-      <div className="login-box">
-        <input type="password" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} placeholder="Schlüssel" autoFocus />
-        <button className="pill-btn on" onClick={submit} disabled={!key.trim()}>Anmelden</button>
-      </div>
+      {useKey ? (
+        <>
+          <p className="muted">Füge den Schlüssel aus der Datei <code>data/token</code> ein:</p>
+          <div className="login-box">
+            <input type="password" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && key.trim() && submit({ key: key.trim() })} placeholder="Schlüssel" autoFocus />
+            <button className="pill-btn on" onClick={() => submit({ key: key.trim() })} disabled={!key.trim() || busy}>Anmelden</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>Öffne auf einem angemeldeten Gerät <strong>Einstellungen → Gerät koppeln</strong> und gib den 6-stelligen Code hier ein.</p>
+          <div className="login-box">
+            <input
+              className="code-input"
+              value={code}
+              onChange={(e) => onCode(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="······"
+              maxLength={7}
+              autoFocus
+              disabled={busy}
+            />
+          </div>
+        </>
+      )}
       {error && <div className="banner">{error}</div>}
+      <button className="link-btn" onClick={() => { setUseKey(!useKey); setError('') }}>
+        {useKey ? 'Lieber mit Kopplungs-Code anmelden' : 'Stattdessen mit Schlüssel anmelden'}
+      </button>
     </div>
   )
 }

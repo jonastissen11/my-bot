@@ -66,6 +66,16 @@ My Bot gibt es als eigene App mit Fenster, Symbol im Infobereich und Installer.
 - **Daten:** Die installierte App speichert unter `%APPDATA%\My Bot\data`. Beim ersten Start bietet sie an, die Daten der Web-Version (`Documents\My Bot\data`) zu **kopieren**. Danach vorher die Web-Version beenden, damit nicht zwei Server dieselben Teammates bedienen. Zeigt der Arbeitsrechner auf einen anderen Datenordner, wird er automatisch neu erstellt.
 - **Technik:** `desktop/main.cjs` (Electron-Hauptprozess), `desktop/preload.cjs`, `desktop/build-server.mjs` (esbuild bündelt `server/src` zu einer Datei), `desktop/make-icon.mjs` (erzeugt das Symbol). Der Server bekommt Pfade per `MYBOT_DATA_DIR`, `MYBOT_WEB_DIR`, `MYBOT_COMPUTER_DIR`; `MYBOT_NO_CLEANUP=1` schaltet das Aufräumen beim Start ab (für Tests mit fremdem Datenordner).
 
+## Handy und andere Geräte (Web-App / PWA)
+
+My Bot läuft im Browser jedes Geräts. Am Handy zeigt die Oberfläche eine Spalte (Liste → Chat → Details als Vollbild, Langdruck statt Rechtsklick, Dialoge als Sheets von unten) und lässt sich **als App installieren** (iPhone: Safari → Teilen → *Zum Home-Bildschirm*; Android: *App installieren*). Installieren geht nur über **HTTPS** (oder `localhost`).
+
+- **Anmelden:** In *Einstellungen → Gerät koppeln* zeigt ein angemeldetes Gerät einen **6-stelligen Code** (5 Minuten, einmal gültig, nach 5 Fehlversuchen 1 Minute Sperre). Den Code gibt man auf dem neuen Gerät ein. Alternativ der Schlüssel aus `data/token`. Die installierte iPhone-App hat eigenen Cookie-Speicher, deshalb wird der Code in der App selbst eingegeben, nicht in Safari.
+- **HTTPS:** Der Server bleibt auf `127.0.0.1`; ein Proxy davor (z. B. `tailscale serve`) liefert HTTPS. Kommt `x-forwarded-proto: https` an, setzt der Server das Cookie als `Secure`.
+- **Push-Hinweise:** *Einstellungen → Benachrichtigungen → Aktivieren* meldet das Gerät für Web Push an (Server: `web-push`, Schlüssel `data/vapid.json`, Kontaktadresse per `VAPID_SUBJECT`). Gepusht wird nur, wenn gerade keine Oberfläche offen ist; eine Handy-App im Hintergrund trennt dafür ihre Live-Verbindung. Auf dem iPhone geht das nur in der zum Home-Bildschirm hinzugefügten App (iOS ab 16.4) über HTTPS.
+- **Heimserver:** Anleitung für Omarchy/Arch Linux mit systemd, Tailscale HTTPS, Backup und Docker-Abschottung: [docs/omarchy.md](docs/omarchy.md).
+- **Technik:** `web/public/manifest.webmanifest`, `web/public/sw.js` (Oberfläche offline, nie API-Daten; Push-Handler), `server/src/push.ts`, Symbole aus `desktop/make-icon.mjs`, `server/src/pairing.ts`.
+
 ## Bedienung (nach dem Vorbild von Grok Bot)
 
 - Jeder Teammate hat **einen** dauerhaften Chat. Gruppen sind eigene Unterhaltungen.
@@ -110,4 +120,9 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
 6. ✅ Dateianhänge, einklappbare Bereiche
 7. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP), Antworten/Reaktionen auf Nachrichten
-8. Zukunft (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld): **Diktierfunktion** (Mikrofon) und **Sprachanruf** (Wellen-Symbol). Ideen: Diktat über lokale Spracherkennung im Arbeitsrechner oder einen Transkriptionsdienst; Sprachanruf als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
+8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (nächste große Schritte, von Jonas am 2026-10-04 notiert):
+   - **Mobile iOS-App**
+   - **Weitere Clients (Windows) mit demselben Server verbinden** (die Desktop-App als reiner Client, der sich mit einem entfernten Server statt dem lokalen verbindet)
+   - **Konto-Anmeldung über Google OAuth** (ersetzt den lokalen Schlüssel `data/token`)
+   - Dafür zu klären: Wo läuft der Server dauerhaft (eigener PC, Heimserver, Cloud) und wie wird er sicher erreichbar (HTTPS, Konto-Anmeldung, nicht mehr nur `127.0.0.1`); wo läuft der Docker-Arbeitsrechner; Google-Cloud-Projekt für OAuth; Push-Benachrichtigungen aufs iPhone; Synchronisierung von Chats, Routinen und Dateien zwischen Geräten.
+9. Zukunft (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld): **Diktierfunktion** (Mikrofon) und **Sprachanruf** (Wellen-Symbol). Ideen: Diktat über lokale Spracherkennung im Arbeitsrechner oder einen Transkriptionsdienst; Sprachanruf als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.

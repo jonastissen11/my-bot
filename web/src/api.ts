@@ -177,6 +177,11 @@ export const api = {
   settings: () => request<{ userName: string }>('/settings'),
   saveSettings: (s: { userName: string }) => request<{ userName: string }>('/settings', json('PUT', s)),
   logout: () => request<unknown>('/logout', { method: 'POST' }),
+  pushKey: () => request<{ key: string }>('/push/key'),
+  pushStatus: (endpoint: string) => request<{ subscribed: boolean }>(`/push/status?endpoint=${encodeURIComponent(endpoint)}`),
+  pushSubscribe: (subscription: unknown) => request<unknown>('/push/subscribe', json('POST', { subscription })),
+  pushUnsubscribe: (endpoint: string) => request<unknown>('/push/unsubscribe', json('POST', { endpoint })),
+  pair: () => request<{ code: string; expiresAt: number }>('/pair', { method: 'POST' }),
   files: (id: string) => request<WorkspaceFile[]>(`/bots/${id}/files`),
   sections: () => request<Section[]>('/sections'),
   createSection: (name: string) => request<Section>('/sections', json('POST', { name })),
@@ -247,9 +252,30 @@ export const isAlreadyDecided = (e: unknown) => /schon entschieden/.test((e as E
 
 /** Globale Ereignisse: Seitenleiste neu laden, Benachrichtigungen anzeigen. */
 export function watchEvents(handlers: { onChanged: () => void; onNotify: (n: Notice) => void; onDismiss?: (approvalMessageId: string) => void }): () => void {
-  const source = new EventSource('/api/events')
-  source.addEventListener('changed', handlers.onChanged)
-  source.addEventListener('notify', (ev) => handlers.onNotify(JSON.parse((ev as MessageEvent).data)))
-  source.addEventListener('dismiss', (ev) => handlers.onDismiss?.(JSON.parse((ev as MessageEvent).data).approvalMessageId))
-  return () => source.close()
+  let source: EventSource | null = null
+  const open = () => {
+    source = new EventSource('/api/events')
+    source.addEventListener('changed', handlers.onChanged)
+    source.addEventListener('notify', (ev) => handlers.onNotify(JSON.parse((ev as MessageEvent).data)))
+    source.addEventListener('dismiss', (ev) => handlers.onDismiss?.(JSON.parse((ev as MessageEvent).data).approvalMessageId))
+  }
+  open()
+
+  // Am Handy gilt eine App im Hintergrund als „nicht offen“: Die Verbindung wird dann beendet, damit der Server stattdessen
+  // einen Push schickt (und das Handy keinen Akku verbraucht). Beim Zurückkehren wird neu verbunden und alles neu geladen.
+  const touch = window.matchMedia('(pointer: coarse)').matches
+  const onVisibility = () => {
+    if (document.hidden) {
+      source?.close()
+      source = null
+    } else if (!source) {
+      open()
+      handlers.onChanged()
+    }
+  }
+  if (touch) document.addEventListener('visibilitychange', onVisibility)
+  return () => {
+    document.removeEventListener('visibilitychange', onVisibility)
+    source?.close()
+  }
 }

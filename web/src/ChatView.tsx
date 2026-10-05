@@ -120,6 +120,8 @@ interface Props {
   allBots: Bot[]
   /** Öffnet das private Gespräch zweier Bots. */
   onOpenPair: (a: string, b: string) => void
+  /** Nur am Handy: zurück zur Liste. */
+  onBack?: () => void
   rightOpen: boolean
   onToggleRight: () => void
   onChanged: () => void
@@ -130,7 +132,7 @@ interface Speaker {
   text: string
 }
 
-export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight, onChanged }: Props) {
+export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   const [input, setInput] = useState('')
   const [running, setRunning] = useState(false)
@@ -379,6 +381,7 @@ export function ChatView({ chatId, allBots, onOpenPair, rightOpen, onToggleRight
     >
       {dragging && <div className="drop-overlay"><span>Dateien hier ablegen</span></div>}
       <div className="topbar">
+        {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste">‹</button>}
         <button className="title-pill" onClick={onToggleRight} title="Details ein-/ausblenden">
           {group ? <GroupAvatar bots={bots} size={26} /> : bots[0] && <Avatar bot={bots[0]} size={24} />}
           <strong>{chat.title}</strong>

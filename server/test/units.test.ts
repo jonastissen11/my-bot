@@ -236,3 +236,51 @@ describe('Dateianhänge', () => {
     assert.ok(existsSync(join(workspaceDir('botC'), INBOX, 'Notiz (2).txt')))
   })
 })
+
+describe('Kopplungs-Code', () => {
+  it('gilt einmal, 5 Minuten lang, und nur der neueste Code', async () => {
+    const { PAIR_TTL_MS, createPairCode, redeemPairCode, resetPairing } = await import('../src/pairing.js')
+    resetPairing()
+    const t = 1_000_000
+    const { code } = createPairCode(t)
+    assert.match(code, /^\d{6}$/)
+    assert.equal(redeemPairCode(code, t + 1000), 'ok')
+    assert.equal(redeemPairCode(code, t + 2000), 'wrong') // schon benutzt
+
+    const second = createPairCode(t)
+    assert.equal(redeemPairCode(second.code, t + PAIR_TTL_MS + 1), 'wrong') // abgelaufen
+    const third = createPairCode(t)
+    assert.equal(redeemPairCode(` ${third.code.slice(0, 3)} ${third.code.slice(3)} `, t + 5), 'ok') // Leerzeichen sind egal
+  })
+
+  it('sperrt nach zu vielen Fehlversuchen und verbrennt den Code', async () => {
+    const { createPairCode, redeemPairCode, resetPairing } = await import('../src/pairing.js')
+    resetPairing()
+    const t = 5_000_000
+    const { code } = createPairCode(t)
+    const wrong = code === '000000' ? '111111' : '000000'
+    for (let i = 0; i < 5; i++) assert.equal(redeemPairCode(wrong, t + i), 'wrong')
+    assert.equal(redeemPairCode(code, t + 10), 'locked')
+    assert.equal(redeemPairCode(code, t + 61_000), 'wrong') // Sperre vorbei, aber der Code ist verbrannt
+    assert.equal(redeemPairCode(undefined, t + 62_000), 'wrong')
+  })
+})
+
+describe('Push-Anmeldung', () => {
+  it('akzeptiert nur wohlgeformte https-Anmeldungen', async () => {
+    const { addSubscription, hasSubscription, parseSubscription, removeSubscription } = await import('../src/push.js')
+    const ok = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: 'p', auth: 'a' }, extra: 'weg' }
+    assert.deepEqual(parseSubscription(ok), { endpoint: ok.endpoint, keys: { p256dh: 'p', auth: 'a' } })
+    assert.equal(parseSubscription({ ...ok, endpoint: 'http://127.0.0.1:9/x' }), null)
+    assert.equal(parseSubscription({ ...ok, endpoint: 'kein url' }), null)
+    assert.equal(parseSubscription({ endpoint: ok.endpoint }), null)
+    assert.equal(parseSubscription(null), null)
+
+    const sub = parseSubscription(ok)!
+    addSubscription(sub)
+    addSubscription(sub) // doppelt anmelden ergibt einen Eintrag
+    assert.ok(hasSubscription(ok.endpoint))
+    removeSubscription(ok.endpoint)
+    assert.ok(!hasSubscription(ok.endpoint))
+  })
+})

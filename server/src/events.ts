@@ -44,5 +44,9 @@ function desktopToast(title: string, body: string): void {
 
 export function notify(notice: Notice): void {
   bus.emit('notify', notice)
-  if (!uiConnected()) desktopToast(notice.title, notice.body)
+  if (!uiConnected()) {
+    desktopToast(notice.title, notice.body)
+    // Push aufs Handy; push.ts wird erst hier geladen, damit Tests ohne Datenbank/Schlüssel auskommen
+    void import('./push.js').then((m) => m.pushNotice(notice)).catch(() => {})
+  }
 }
