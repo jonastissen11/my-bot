@@ -124,7 +124,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 7. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP), Antworten/Reaktionen auf Nachrichten
 8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
-   - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Getestet gegen einen lokalen Server; der Betrieb gegen den echten Heimserver steht noch aus.
+   - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
    - Offen: **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
 9. Zukunft (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld): **Diktierfunktion** (Mikrofon) und **Sprachanruf** (Wellen-Symbol). Ideen: Diktat über lokale Spracherkennung im Arbeitsrechner oder einen Transkriptionsdienst; Sprachanruf als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
