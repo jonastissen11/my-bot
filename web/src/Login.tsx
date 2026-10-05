@@ -39,12 +39,33 @@ export function useAuth() {
   return { state, login }
 }
 
+/** Ist auf dem Server die Anmeldung mit Google eingerichtet? */
+function useGoogleEnabled() {
+  const [enabled, setEnabled] = useState(false)
+  useEffect(() => {
+    fetch('/api/login/google/status')
+      .then((r) => r.json())
+      .then((j: { enabled?: boolean }) => setEnabled(!!j.enabled))
+      .catch(() => {})
+  }, [])
+  return enabled
+}
+
 export function LoginScreen({ onLogin }: { onLogin: (credentials: Credentials) => Promise<string | null> }) {
   const [code, setCode] = useState('')
   const [key, setKey] = useState('')
   const [useKey, setUseKey] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const google = useGoogleEnabled()
+  const desktop = !!window.mybotDesktop
+
+  // Im Browser geht es direkt zu Google und zurück. Die Desktop-App kann Google nicht im eigenen Fenster zeigen: Sie öffnet den
+  // normalen Browser, der nach der Anmeldung einen 6-stelligen Code anzeigt, den man hier eingibt.
+  const loginWithGoogle = () => {
+    if (desktop) window.open('/api/login/google?mode=code', '_blank')
+    else location.href = '/api/login/google'
+  }
 
   const submit = async (credentials: Credentials) => {
     setError('')
@@ -62,6 +83,12 @@ export function LoginScreen({ onLogin }: { onLogin: (credentials: Credentials) =
   return (
     <div className="empty login">
       <h2>Anmeldung nötig</h2>
+      {google && !useKey && (
+        <>
+          <button className="pill-btn on" onClick={loginWithGoogle}>Mit Google anmelden</button>
+          <p className="muted">{desktop ? 'Öffnet deinen Browser. Danach gibst du den angezeigten Code unten ein.' : 'oder mit Kopplungs-Code:'}</p>
+        </>
+      )}
       {useKey ? (
         <>
           <p className="muted">Füge den Schlüssel aus der Datei <code>data/token</code> ein:</p>
@@ -72,7 +99,7 @@ export function LoginScreen({ onLogin }: { onLogin: (credentials: Credentials) =
         </>
       ) : (
         <>
-          <p>Öffne auf einem angemeldeten Gerät <strong>Einstellungen → Gerät koppeln</strong> und gib den 6-stelligen Code hier ein.</p>
+          <p>{google ? 'Alternativ: ' : ''}Öffne auf einem angemeldeten Gerät <strong>Einstellungen → Gerät koppeln</strong> und gib den 6-stelligen Code hier ein.</p>
           <div className="login-box">
             <input
               className="code-input"

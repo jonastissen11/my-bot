@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Mit Server verbinden</title>
+<style>
+  body { font: 14px system-ui, sans-serif; background: #101011; color: #e6e6e8; margin: 0; padding: 22px; }
+  h1 { font-size: 17px; margin: 0 0 8px; }
+  p { color: #a0a0a8; margin: 0 0 14px; line-height: 1.45; }
+  input { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; color: inherit; background: #1b1b1e; border: 1px solid #34343a; border-radius: 8px; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid #34343a; background: #1b1b1e; color: inherit; cursor: pointer; }
+  button.primary { background: #e6e6e8; color: #101011; border-color: #e6e6e8; }
+  button:disabled { opacity: .5; cursor: default; }
+  #error { color: #ff8a8a; min-height: 18px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>Mit Server verbinden</h1>
+  <p>Adresse deines My-Bot-Servers, zum Beispiel <code>https://heimserver.dein-tailnet.ts.net</code>. Die App zeigt dann diesen Server statt eines eigenen.</p>
+  <input id="url" placeholder="https://…" autofocus spellcheck="false" autocomplete="off">
+  <div id="error"></div>
+  <div class="row">
+    <button id="cancel">Abbrechen</button>
+    <button id="ok" class="primary">Verbinden</button>
+  </div>
+<script>
+  const input = document.getElementById('url')
+  const ok = document.getElementById('ok')
+  const error = document.getElementById('error')
+  async function submit() {
+    error.textContent = ''
+    ok.disabled = true
+    const result = await window.connectApi.submit(input.value)
+    ok.disabled = false
+    if (!result.ok) error.textContent = result.error
+  }
+  ok.addEventListener('click', submit)
+  document.getElementById('cancel').addEventListener('click', () => window.connectApi.cancel())
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') window.connectApi.cancel() })
+</script>
+</body>
+</html>

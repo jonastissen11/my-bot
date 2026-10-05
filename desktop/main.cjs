@@ -1,10 +1,12 @@
 // My Bot als Windows-App: startet den Server im Hintergrund, zeigt die Oberfläche in einem eigenen Fenster,
 // bleibt im Infobereich aktiv (Bots arbeiten weiter) und meldet sich per Windows-Hinweis, wenn du gebraucht wirst.
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, nativeImage, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, session, shell } = require('electron')
 const { fork, spawn } = require('node:child_process')
 const fs = require('node:fs')
 const http = require('node:http')
+const https = require('node:https')
 const path = require('node:path')
+const remote = require('./remote.cjs')
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -37,6 +39,10 @@ let token = ''
 let quitting = false
 let crashCount = 0
 let eventsRequest = null
+let connectWin = null
+// Entfernter Server (z. B. Heimserver): dann startet die App keinen eigenen Server und zeigt nur die Oberfläche dieses Servers.
+const remoteUrl = remote.loadRemoteUrl({ userDataDir: userData })
+const baseUrl = () => remoteUrl || `http://127.0.0.1:${port}`
 
 // ---------- kleine Helfer ----------
 
@@ -215,14 +221,15 @@ function createWindow() {
   })
   if (state.maximized) win.maximize()
 
-  // Der Schlüssel in der Adresse meldet die Oberfläche an und wird dort sofort wieder entfernt.
-  win.loadURL(`http://127.0.0.1:${port}/${token ? `?key=${token}` : ''}`)
+  // Lokal meldet der Schlüssel in der Adresse die Oberfläche an und wird dort sofort wieder entfernt.
+  // Bei einem entfernten Server meldet man sich selbst an (Google oder Kopplungs-Code).
+  win.loadURL(remoteUrl ? `${remoteUrl}/` : `http://127.0.0.1:${port}/${token ? `?key=${token}` : ''}`)
   win.once('ready-to-show', () => {
     if (!startHidden) win.show()
   })
 
   // Links nach außen öffnen im normalen Browser, nie im App-Fenster.
-  const local = `http://127.0.0.1:${port}`
+  const local = baseUrl()
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url)
     return { action: 'deny' }
@@ -273,6 +280,14 @@ function createTray() {
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'My Bot öffnen', click: showWindow },
+        { type: 'separator' },
+        ...(remoteUrl
+          ? [
+              { label: `Verbunden mit ${new URL(remoteUrl).host}`, enabled: false },
+              { label: 'Anderen Server verbinden…', click: openConnectWindow },
+              { label: 'Eigenen lokalen Server verwenden', click: () => switchServer(null) },
+            ]
+          : [{ label: 'Mit entferntem Server verbinden…', click: openConnectWindow }]),
         { type: 'separator' },
         {
           label: 'Mit Windows starten',
@@ -340,11 +355,22 @@ function onNotice(notice) {
   }
 }
 
-function watchEvents() {
+/** Sitzungs-Cookie für die Ereignisse: lokal der Schlüssel aus der Datei, beim entfernten Server das Cookie der Anmeldung im Fenster. */
+async function eventsCookie() {
+  if (!remoteUrl) return `mybot=${token}`
+  const [cookie] = await session.defaultSession.cookies.get({ url: remoteUrl, name: 'mybot' })
+  return cookie ? `mybot=${cookie.value}` : ''
+}
+
+async function watchEvents() {
   const retry = () => {
     if (!quitting) setTimeout(watchEvents, 3000)
   }
-  eventsRequest = http.get({ host: '127.0.0.1', port, path: '/api/events', headers: { cookie: `mybot=${token}` } }, (res) => {
+  const cookie = await eventsCookie().catch(() => '')
+  if (!cookie) return retry() // beim entfernten Server: noch nicht angemeldet
+  const url = new URL(baseUrl())
+  const client = url.protocol === 'https:' ? https : http
+  eventsRequest = client.get({ host: url.hostname, port: url.port || undefined, path: '/api/events', headers: { cookie } }, (res) => {
     if (res.statusCode !== 200) {
       res.resume()
       return retry()
@@ -383,6 +409,50 @@ function watchEvents() {
   eventsRequest.on('error', retry)
 }
 
+// ---------- Server wechseln ----------
+
+/** Speichert den neuen Server (null = eigener lokaler Server) und startet die App neu. */
+function switchServer(url) {
+  remote.saveRemoteUrl(userData, url)
+  app.relaunch()
+  quitApp(true)
+}
+
+function openConnectWindow() {
+  if (connectWin && !connectWin.isDestroyed()) return connectWin.focus()
+  connectWin = new BrowserWindow({
+    width: 480,
+    height: 300,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    title: 'Mit Server verbinden',
+    backgroundColor: '#101011',
+    icon: iconPath,
+    autoHideMenuBar: true,
+    parent: win && !win.isDestroyed() ? win : undefined,
+    webPreferences: { preload: path.join(__dirname, 'connect-preload.cjs'), contextIsolation: true, sandbox: true },
+  })
+  connectWin.loadFile(path.join(__dirname, 'connect.html'))
+  connectWin.on('closed', () => (connectWin = null))
+}
+
+ipcMain.on('connect:cancel', () => connectWin?.close())
+ipcMain.handle('connect:submit', async (_event, input) => {
+  const url = remote.normalizeServerUrl(input)
+  if (!url) return { ok: false, error: 'Das ist keine gültige Adresse. Verschlüsselt (https://) geht überall, ohne Verschlüsselung (http://) nur im eigenen Netz.' }
+  try {
+    // Ein My-Bot-Server antwortet auf /api/session mit 200 oder "Nicht angemeldet".
+    const res = await net.fetch(`${url}/api/session`, { signal: AbortSignal.timeout(8000) })
+    const body = await res.text()
+    if (res.status !== 200 && !(res.status === 401 && /Nicht angemeldet/.test(body))) throw new Error('kein My-Bot-Server')
+  } catch {
+    return { ok: false, error: 'Unter dieser Adresse antwortet kein My-Bot-Server. Läuft er und ist das Gerät im selben Netz (z. B. Tailscale)?' }
+  }
+  switchServer(url)
+  return { ok: true }
+})
+
 // ---------- Docker ----------
 
 /** Läuft Docker? Asynchron prüfen, damit ein hängendes Docker das Fenster nie blockiert. */
@@ -405,7 +475,7 @@ function dockerRunning() {
 }
 
 async function checkDocker() {
-  if (startHidden || (await dockerRunning())) return
+  if (remoteUrl || startHidden || (await dockerRunning())) return
   const exe = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'Docker Desktop.exe')
   if (!fs.existsSync(exe)) return
   const { response } = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
@@ -436,8 +506,10 @@ app.whenReady().then(async () => {
     callback(['fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(permission)),
   )
   try {
-    await maybeImportLegacyData()
-    await ensureServer()
+    if (!remoteUrl) {
+      await maybeImportLegacyData()
+      await ensureServer()
+    }
   } catch (e) {
     dialog.showErrorBox('My Bot', `My Bot konnte nicht starten:\n${e && e.message ? e.message : e}`)
     quitting = true

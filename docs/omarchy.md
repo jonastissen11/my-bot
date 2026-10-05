@@ -72,6 +72,26 @@ Der Server erkennt das HTTPS am Header `x-forwarded-proto` und setzt das Anmelde
 3. Auf dem Handy `https://<rechner>.<tailnet>.ts.net` öffnen, Code eingeben.
 4. **iPhone:** Safari → Teilen → *Zum Home-Bildschirm*, **von dort öffnen** und *noch einmal* einen Code erzeugen und eingeben (die installierte App hat eigenen Cookie-Speicher). Danach in *Einstellungen → Benachrichtigungen → Aktivieren* (nötig für Push, iOS ab 16.4).
 
+### Optional: Anmeldung mit Google
+
+Statt Kopplungs-Code geht auch „Mit Google anmelden“. Google bestätigt nur, wer du bist; wer hinein darf, bestimmt die Erlaubnisliste (ohne sie bleibt die Funktion aus).
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen (oder ein vorhandenes nehmen) → *APIs & Dienste → OAuth-Zustimmungsbildschirm*: Typ *Extern*, App-Name „My Bot“, deine Adresse als Support-E-Mail. Status *Testing* genügt; deine Google-Adresse unter *Testnutzer* eintragen.
+2. *Anmeldedaten → Anmeldedaten erstellen → OAuth-Client-ID*, Typ **Webanwendung**. Bei *Autorisierte Weiterleitungs-URIs* eintragen: `https://<rechner>.<tailnet>.ts.net/api/login/google/callback`
+3. Client-ID und Client-Secret in die Service-Datei (`[Service]`), dann `systemctl --user daemon-reload && systemctl --user restart mybot`:
+   ```ini
+   Environment=PUBLIC_URL=https://<rechner>.<tailnet>.ts.net
+   Environment=GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+   Environment=GOOGLE_CLIENT_SECRET=…
+   Environment=GOOGLE_ALLOWED_EMAILS=du@gmail.com
+   ```
+   (Mehrere Adressen mit Komma trennen. Das Secret nicht ins Git; besser eine Datei mit `EnvironmentFile=%h/.config/mybot.env` und `chmod 600`.)
+4. Auf der Anmeldeseite erscheint jetzt **Mit Google anmelden**. Im Browser geht es direkt zu Google und zurück.
+
+**Desktop-App als Client des Heimservers:** Tray-Symbol → *Mit entferntem Server verbinden…* → Adresse eintragen (oder `MYBOT_REMOTE_URL`/`--server=`). Die App startet dann keinen eigenen Server und kein Docker. *Mit Google anmelden* öffnet den normalen Browser (Google sperrt eingebettete Fenster) und zeigt danach einen 6-stelligen Code, den man in der App eingibt. Zurück zum lokalen Server: Tray → *Eigenen lokalen Server verwenden*.
+
+Die Google-Anmeldung vergibt dasselbe Sitzungs-Cookie wie der Schlüssel; der Schlüssel in `data/token` bleibt als Notzugang gültig.
+
 ## 6. Claude/ChatGPT-Logins und Arbeitsrechner
 
 Die Logins der Bots liegen im Docker-Volume `mybot-auth` und sind **nicht** vom Windows-PC übertragbar. Einmal im Arbeitsrechner anmelden: *Apps verbinden* öffnet die Anleitung (`claude auth login`, `codex login` im Container). Das Docker-Image `mybot-computer` wird beim ersten Start gebaut (ca. 3,8 GB, dauert einige Minuten).
