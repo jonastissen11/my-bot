@@ -64,6 +64,7 @@ My Bot gibt es als eigene App mit Fenster, Symbol im Infobereich und Installer.
 - **Installer bauen:** `npm run desktop:dist` erzeugt `desktop/release/My Bot Setup <Version>.exe` (ca. 107 MB, ohne Code-Signatur, Windows zeigt beim ersten Start deshalb die SmartScreen-Warnung „Unbekannter Herausgeber“).
 - **Was die App tut:** startet den Server unsichtbar im Hintergrund (Log: `%APPDATA%\My Bot\logs\server.log`), zeigt die Oberfläche mit eigener Titelleiste, bleibt beim Schließen im Infobereich aktiv (Bots arbeiten weiter; Rechtsklick auf das Symbol: Öffnen, *Mit Windows starten*, Beenden), zeigt Windows-Hinweise (Klick öffnet den Chat) und fragt, ob Docker Desktop gestartet werden soll, wenn es nicht läuft. Beim Beenden wird nachgefragt, falls gerade ein Bot arbeitet.
 - **Daten:** Die installierte App speichert unter `%APPDATA%\My Bot\data`. Beim ersten Start bietet sie an, die Daten der Web-Version (`Documents\My Bot\data`) zu **kopieren**. Danach vorher die Web-Version beenden, damit nicht zwei Server dieselben Teammates bedienen. Zeigt der Arbeitsrechner auf einen anderen Datenordner, wird er automatisch neu erstellt.
+- **Entfernter Server:** Statt eines eigenen Servers kann die App den Server auf dem Heimserver anzeigen (Tray-Symbol → *Mit entferntem Server verbinden…*, oder `MYBOT_REMOTE_URL` / `--server=<Adresse>`). Sie startet dann weder Server noch Docker; Daten und Bots liegen auf dem Heimserver. Unverschlüsseltes `http://` ist nur im lokalen Netz erlaubt.
 - **Technik:** `desktop/main.cjs` (Electron-Hauptprozess), `desktop/preload.cjs`, `desktop/build-server.mjs` (esbuild bündelt `server/src` zu einer Datei), `desktop/make-icon.mjs` (erzeugt das Symbol). Der Server bekommt Pfade per `MYBOT_DATA_DIR`, `MYBOT_WEB_DIR`, `MYBOT_COMPUTER_DIR`; `MYBOT_NO_CLEANUP=1` schaltet das Aufräumen beim Start ab (für Tests mit fremdem Datenordner).
 
 ## Handy und andere Geräte (Web-App / PWA)
@@ -120,9 +121,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
 6. ✅ Dateianhänge, einklappbare Bereiche
 7. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP), Antworten/Reaktionen auf Nachrichten
-8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (nächste große Schritte, von Jonas am 2026-10-04 notiert):
-   - **Mobile iOS-App**
-   - **Weitere Clients (Windows) mit demselben Server verbinden** (die Desktop-App als reiner Client, der sich mit einem entfernten Server statt dem lokalen verbindet)
-   - **Konto-Anmeldung über Google OAuth** (ersetzt den lokalen Schlüssel `data/token`)
-   - Dafür zu klären: Wo läuft der Server dauerhaft (eigener PC, Heimserver, Cloud) und wie wird er sicher erreichbar (HTTPS, Konto-Anmeldung, nicht mehr nur `127.0.0.1`); wo läuft der Docker-Arbeitsrechner; Google-Cloud-Projekt für OAuth; Push-Benachrichtigungen aufs iPhone; Synchronisierung von Chats, Routinen und Dateien zwischen Geräten.
+8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
+   - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
+   - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Getestet gegen einen lokalen Server; der Betrieb gegen den echten Heimserver steht noch aus.
+   - Offen: Server dauerhaft auf dem Heimserver (Omarchy-Anleitung existiert, ist unter Linux aber noch nicht erprobt), **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
 9. Zukunft (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld): **Diktierfunktion** (Mikrofon) und **Sprachanruf** (Wellen-Symbol). Ideen: Diktat über lokale Spracherkennung im Arbeitsrechner oder einen Transkriptionsdienst; Sprachanruf als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.

@@ -22,6 +22,7 @@ import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
 import { TOKEN, cookieToken, tokenOk, vncPassword } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
+import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
 import { cleanupOrphanProfiles, ensureScreen, releaseScreen, slotOf, wsPortOf } from './screens.js'
 
@@ -63,6 +64,63 @@ app.post<{ Body: { key?: string; code?: string } }>('/api/login', async (req, re
   }
   reply.header('Set-Cookie', sessionCookie(req, TOKEN, 31536000))
   return { ok: true }
+})
+
+// ---------- Anmeldung mit Google ----------
+// Optional (siehe google.ts). Wer sich erfolgreich anmeldet und auf der Erlaubnisliste steht, bekommt dasselbe Sitzungs-Cookie wie
+// mit dem Schlüssel. Die Desktop-App kann Google nicht im eigenen Fenster zeigen (Google sperrt eingebettete Browser): Sie öffnet
+// den normalen Browser mit ?mode=code, und die Seite nach der Anmeldung zeigt dann den 6-stelligen Kopplungs-Code für die App.
+
+const OAUTH_COOKIE = 'mybot_oauth'
+const oauthCookie = (req: FastifyRequest, value: string, maxAge: number) =>
+  // Lax statt Strict: Google leitet mit einer fremden Seite zurück, ein Strict-Cookie käme dort nicht mit.
+  `${OAUTH_COOKIE}=${value}; Path=/api/login/google; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureCookie(req) ? '; Secure' : ''}`
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const infoPage = (title: string, body: string) =>
+  `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Bot</title>` +
+  `<style>body{font:16px system-ui,sans-serif;background:#101011;color:#e6e6e8;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;text-align:center}` +
+  `h1{font-size:20px}.code{font:700 40px ui-monospace,monospace;letter-spacing:.2em;margin:16px 0}p{color:#a0a0a8;max-width:34ch}a{color:#8ab4ff}</style></head>` +
+  `<body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`
+
+app.get('/api/login/google/status', async () => ({ enabled: !!googleConfig() }))
+
+app.get<{ Querystring: { mode?: string } }>('/api/login/google', async (req, reply) => {
+  const config = googleConfig()
+  if (!config) return reply.code(404).type('text/html').send(infoPage('Google-Anmeldung ist nicht eingerichtet', '<p>Auf dem Server fehlen die Google-Zugangsdaten.</p>'))
+  const mode: LoginMode = req.query.mode === 'code' ? 'code' : 'cookie'
+  const { url, state } = startGoogleLogin(config, mode)
+  reply.header('Set-Cookie', oauthCookie(req, state, 600))
+  return reply.redirect(url)
+})
+
+app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/api/login/google/callback', async (req, reply) => {
+  const config = googleConfig()
+  reply.header('Cache-Control', 'no-store')
+  if (!config) return reply.code(404).type('text/html').send(infoPage('Google-Anmeldung ist nicht eingerichtet', ''))
+  const stateCookie = new RegExp(`(?:^|;\\s*)${OAUTH_COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1]
+  const clearState = oauthCookie(req, '', 0)
+  const fail = (status: number, title: string, text: string) =>
+    reply.code(status).header('Set-Cookie', clearState).type('text/html').send(infoPage(title, `<p>${escapeHtml(text)}</p><p><a href="/">Zurück zu My Bot</a></p>`))
+
+  if (req.query.error) return fail(400, 'Anmeldung abgebrochen', 'Die Anmeldung mit Google wurde nicht abgeschlossen.')
+  const result = await finishGoogleLogin(config, { code: req.query.code, state: req.query.state, stateCookie })
+  if (!result.ok) {
+    if (result.reason === 'forbidden') {
+      req.log.warn({ email: result.email }, 'Google-Anmeldung abgelehnt (nicht auf der Erlaubnisliste)')
+      return fail(403, 'Kein Zugriff', 'Dieses Google-Konto darf My Bot nicht benutzen.')
+    }
+    return fail(400, 'Anmeldung fehlgeschlagen', result.reason === 'state' ? 'Die Anmeldung ist abgelaufen. Bitte noch einmal versuchen.' : 'Google hat die Anmeldung nicht bestätigt.')
+  }
+
+  req.log.info({ email: result.email }, 'Google-Anmeldung')
+  if (result.mode === 'code') {
+    const { code } = createPairCode()
+    reply.header('Set-Cookie', clearState)
+    return reply.type('text/html').send(infoPage('Fast geschafft', `<p>Gib diesen Code in der My-Bot-App ein (5 Minuten gültig):</p><div class="code">${code}</div>`))
+  }
+  reply.header('Set-Cookie', [clearState, sessionCookie(req, TOKEN, 31536000)])
+  return reply.redirect('/')
 })
 
 // ---------- Push-Hinweise aufs Handy ----------

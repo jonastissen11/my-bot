@@ -26,6 +26,9 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "remote.cjs",
+      "connect-preload.cjs",
+      "connect.html",
       "assets/**",
       "package.json"
     ],
