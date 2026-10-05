@@ -1,0 +1,54 @@
+# Baut die Windows-App (Installer .exe) auf einem Windows-Rechner von GitHub.
+# - Bei Pull Requests, die die App betreffen: nur bauen (Probe), Datei unter "Artifacts" im Lauf.
+# - Von Hand (Actions → "Windows-App bauen" → "Run workflow"): bauen und als Release veröffentlichen,
+#   die .exe liegt dann unter "Releases" zum Herunterladen.
+name: Windows-App bauen
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'web/**'
+      - 'server/src/**'
+      - 'package-lock.json'
+      - '.github/workflows/windows-app.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - name: Installer bauen
+        run: npm run desktop:dist
+
+      - name: Installer als Artifact ablegen
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-Bot-Setup
+          path: desktop/release/*.exe
+          if-no-files-found: error
+
+      - name: Als Release veröffentlichen
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          tag="app-v${version}-build${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" desktop/release/*.exe \
+            --target "$GITHUB_SHA" \
+            --title "My Bot für Windows ${version} (Build ${GITHUB_RUN_NUMBER})" \
+            --notes "Installer für Windows. Herunterladen, doppelklicken, bei der SmartScreen-Warnung „Weitere Informationen“ → „Trotzdem ausführen“. Danach Tray-Symbol → „Mit entferntem Server verbinden…“."
