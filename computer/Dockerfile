@@ -13,6 +13,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN npm install -g @anthropic-ai/claude-code @openai/codex @playwright/mcp
 
+# Spracherkennung für die Diktierfunktion: whisper.cpp läuft offline im Arbeitsrechner, ohne Abo und ohne Cloud.
+# Das Modell „small“ (quantisiert, ca. 190 MB) versteht Deutsch gut und ist auf normalen CPUs schnell genug.
+ARG WHISPER_VERSION=v1.9.4
+ARG WHISPER_MODEL=ggml-small-q5_1.bin
+RUN apt-get update && apt-get install -y --no-install-recommends cmake \
+    && git clone --depth 1 --branch ${WHISPER_VERSION} https://github.com/ggml-org/whisper.cpp /tmp/whisper \
+    && cmake -S /tmp/whisper -B /tmp/whisper/build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build /tmp/whisper/build -j --target whisper-cli \
+    && cp /tmp/whisper/build/bin/whisper-cli /usr/local/bin/whisper-cli \
+    && mkdir -p /opt/whisper \
+    && curl -fsSL -o /opt/whisper/model.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL} \
+    && apt-get purge -y cmake && apt-get autoremove -y && rm -rf /tmp/whisper /var/lib/apt/lists/*
+
 COPY mybot-screen.sh /usr/local/bin/mybot-screen
 RUN chmod +x /usr/local/bin/mybot-screen
 
@@ -27,5 +40,9 @@ ENV HOME=/home/node \
     CODEX_HOME=/auth/codex \
     TERM=xterm-256color
 WORKDIR /workspaces
+
+# Version des Arbeitsrechners; muss zu IMAGE_VERSION in server/src/computer.ts passen. Ist sie älter, bietet die App ein Update an.
+# Steht am Ende, damit ein Versionswechsel nicht alle Schichten neu baut.
+LABEL mybot.computer.version="2"
 
 CMD ["sleep", "infinity"]

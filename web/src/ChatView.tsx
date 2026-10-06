@@ -3,6 +3,7 @@ import Markdown from 'react-markdown'
 import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message } from './api'
 import { Avatar, GroupAvatar, botColor } from './Avatar'
 import { ContextMenu } from './ContextMenu'
+import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const GAP = 60 * 60 * 1000
@@ -30,6 +31,13 @@ function withMentions(text: string, bots: Bot[]): string {
   }
   return out
 }
+
+const MicIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
+  </svg>
+)
 
 const safeUrl = (url: string) => (url.startsWith('mention:') || /^(https?:|mailto:|#|\/)/i.test(url) ? url : '')
 
@@ -144,10 +152,53 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [files, setFiles] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
+  const [dictation, setDictation] = useState<'idle' | 'recording' | 'transcribing'>('idle')
+  const [recSeconds, setRecSeconds] = useState(0)
+  const [level, setLevel] = useState(0)
+  const recording = useRef<Recording | null>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
+
+  function cancelDictation() {
+    recording.current?.cancel()
+    recording.current = null
+    setDictation('idle')
+  }
+
+  /** Beendet die Aufnahme, lässt sie im Arbeitsrechner erkennen und hängt den Text an die Eingabe an. */
+  async function finishDictation() {
+    const rec = recording.current
+    if (!rec) return
+    recording.current = null
+    setDictation('transcribing')
+    try {
+      const text = await api.dictate(await rec.stop())
+      if (text) setInput((v) => (v && !/\s$/.test(v) ? `${v} ${text}` : v + text))
+      else setError('Ich habe nichts verstanden. Sprich bitte etwas näher am Mikrofon.')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setDictation('idle')
+      textarea.current?.focus()
+    }
+  }
+
+  async function toggleDictation() {
+    if (dictation === 'recording') return finishDictation()
+    if (dictation !== 'idle') return
+    setError('')
+    try {
+      recording.current = await startRecording()
+      setRecSeconds(0)
+      setLevel(0)
+      setDictation('recording')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   const load = () => api.chat(chatId).then(setChat).catch((e) => setError(e.message))
 
@@ -195,6 +246,27 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       }
     })
   }, [chatId])
+
+  // Während der Aufnahme: Zeit und Lautstärke anzeigen, nach der Höchstdauer automatisch beenden, Esc bricht ab.
+  useEffect(() => {
+    if (dictation !== 'recording') return
+    const started = Date.now()
+    const timer = setInterval(() => {
+      const seconds = Math.floor((Date.now() - started) / 1000)
+      setRecSeconds(seconds)
+      setLevel(recording.current?.level() ?? 0)
+      if (seconds >= MAX_SECONDS) finishDictation()
+    }, 100)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && cancelDictation()
+    window.addEventListener('keydown', onKey)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [dictation])
+
+  // Beim Wechsel des Chats eine laufende Aufnahme verwerfen
+  useEffect(() => () => cancelDictation(), [chatId])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
@@ -454,6 +526,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             ＋
           </button>
           <textarea
+            ref={textarea}
             value={input}
             rows={1}
             onChange={(e) => setInput(e.target.value)}
@@ -471,8 +544,30 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 send()
               }
             }}
-            placeholder={busy ? `${chat.title} arbeitet …` : `Nachricht an ${chat.title}`}
+            placeholder={
+              dictation === 'recording'
+                ? 'Ich höre zu … Klick aufs Mikrofon zum Beenden, Esc bricht ab'
+                : dictation === 'transcribing'
+                  ? 'Erkenne Sprache …'
+                  : busy
+                    ? `${chat.title} arbeitet …`
+                    : `Nachricht an ${chat.title}`
+            }
           />
+          {dictation === 'recording' && <span className="rec-time">{Math.floor(recSeconds / 60)}:{pad(recSeconds % 60)}</span>}
+          {canDictate() && (
+            <button
+              type="button"
+              className={`mic ${dictation}`}
+              style={dictation === 'recording' ? { boxShadow: `0 0 0 ${2 + Math.round(level * 8)}px rgba(239, 68, 68, 0.35)` } : undefined}
+              title={dictation === 'recording' ? 'Aufnahme beenden' : dictation === 'transcribing' ? 'Erkenne Sprache …' : 'Diktieren'}
+              aria-label={dictation === 'recording' ? 'Aufnahme beenden' : 'Diktieren'}
+              disabled={dictation === 'transcribing'}
+              onClick={toggleDictation}
+            >
+              {dictation === 'transcribing' ? <span className="spinner" /> : <MicIcon />}
+            </button>
+          )}
           {busy ? (
             <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}>■</button>
           ) : (

@@ -104,6 +104,16 @@ Im Eingabefeld: **＋ → Datei anhängen**, Dateien **hineinziehen** oder **ein
 
 Die Abschnitte **Gruppen**, **Privat** und deine eigenen Bereiche lassen sich per Klick auf die Überschrift **ein- und ausklappen** (der Zustand bleibt gespeichert; ungelesene Chats in einem eingeklappten Bereich zeigen einen Punkt). Chats per **Ziehen** in einen Bereich schieben oder über Rechtsklick → *Verschieben nach*. Rechtsklick auf die Überschrift eines eigenen Bereichs: umbenennen, nach oben/unten, löschen (die Chats bleiben erhalten). Rechtsklick auf freie Fläche: *Neuer Bereich*.
 
+## Diktieren
+
+Rechts im Eingabefeld sitzt ein **Mikrofon**: Klick startet die Aufnahme (roter Knopf, Zeit läuft mit, der Rand zeigt die Lautstärke), noch ein Klick beendet sie, `Esc` bricht ab. Der erkannte Text landet im Eingabefeld, du kannst ihn vor dem Senden noch ändern.
+
+- Die Spracherkennung ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), Modell „small“) läuft **offline im Arbeitsrechner**: keine Cloud, kein Abo-Kontingent. 20 Sekunden Sprache brauchen auf dem Heimserver (i5-8400) etwa 6–7 Sekunden.
+- Die Oberfläche wandelt die Aufnahme vorher in WAV (16 kHz, mono) um und schickt sie an `POST /api/dictation`. Höchstens 5 Minuten pro Aufnahme, immer nur eine Erkennung gleichzeitig.
+- Sprache: Deutsch. Andere Sprache oder automatische Erkennung mit `DICTATION_LANGUAGE=en` bzw. `auto` (z. B. in `~/.config/mybot.env`).
+- Das Mikrofon geht nur über HTTPS oder `localhost` (am Handy also über die Tailscale-Adresse). Beim ersten Mal fragt der Browser nach der Erlaubnis.
+- Ältere Arbeitsrechner haben die Spracherkennung noch nicht. Dann erscheint im Reiter **Computer** der Hinweis *Update für den Arbeitsrechner verfügbar* → **Aktualisieren** (einige Minuten, braucht rund 5 GB freien Speicher; das alte Image wird danach gelöscht).
+
 ## Private Nachrichten zwischen Bots
 
 Ein Bot schreibt einem anderen privat (`<send to="Name">…</send>`, mit `priority="true"` weckt er den Empfänger sofort, ohne priority liest der ihn erst bei seiner nächsten Arbeit). Im Chat des Absenders steht zentriert „Nachricht gesendet ◉ Name“, beim Empfänger „Nachricht von ◉ Name“. Ein Klick darauf öffnet das schreibgeschützte Gespräch der beiden („Peter ⇄ Sören“, unten *Chat schließen*). Pro Bot-Paar sind höchstens 6 Weckrufe in 10 Minuten erlaubt, damit sich Bots nicht endlos gegenseitig wecken; darüber hinaus wird leise zugestellt und du bekommst einen Hinweis.
@@ -127,4 +137,6 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Getestet gegen einen lokalen Server; der Betrieb gegen den echten Heimserver steht noch aus.
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
    - Offen: **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
-9. Zukunft (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld): **Diktierfunktion** (Mikrofon) und **Sprachanruf** (Wellen-Symbol). Ideen: Diktat über lokale Spracherkennung im Arbeitsrechner oder einen Transkriptionsdienst; Sprachanruf als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
+9. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
+   - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
+   - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.

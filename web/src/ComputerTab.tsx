@@ -31,6 +31,7 @@ export function ComputerTab({ bot, revision }: { bot: Bot; revision: number }) {
   const running = status.container === 'running'
   return (
     <div className="computer-tab">
+      {running && (status.outdated || status.busy) && <UpdateCard status={status} onChanged={refresh} />}
       {running ? <ScreenView bot={bot} /> : <SetupCard status={status} onChanged={refresh} />}
       {running && (
         <button className="link restart" onClick={() => api.restartComputer().then(refresh).catch((e) => setError(e.message))}>
@@ -72,6 +73,30 @@ function SetupCard({ status, onChanged }: { status: ComputerStatus; onChanged: (
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Hinweis, wenn eine neue Version des Arbeitsrechners bereitsteht (z. B. mit Spracherkennung fürs Diktieren). */
+function UpdateCard({ status, onChanged }: { status: ComputerStatus; onChanged: () => void }) {
+  const [error, setError] = useState('')
+  const update = async () => {
+    if (!confirm('Der Arbeitsrechner wird neu gebaut und neu gestartet. Laufende Aufträge der Teammates werden dabei abgebrochen, Dateien und Logins bleiben erhalten. Jetzt aktualisieren?')) return
+    setError('')
+    try {
+      await api.setupComputer(true)
+      onChanged()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <div className="update-card">
+      <strong>{status.busy ? 'Arbeitsrechner wird aktualisiert …' : 'Update für den Arbeitsrechner verfügbar'}</strong>
+      {!status.busy && <span className="muted">Neu: Spracherkennung fürs Diktieren. Das Aktualisieren dauert einige Minuten und braucht rund 5 GB freien Speicher.</span>}
+      {status.busy && <pre className="build-log">{status.log.slice(-6).join('\n')}</pre>}
+      {(status.error || error) && <div className="banner">{status.error || error}</div>}
+      {!status.busy && <button className="pill-btn on" onClick={update}>Aktualisieren</button>}
     </div>
   )
 }

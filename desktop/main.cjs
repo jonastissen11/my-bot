@@ -502,8 +502,9 @@ app.on('window-all-closed', () => {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
+  // „media“ fürs Mikrofon (Diktieren)
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
-    callback(['fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(permission)),
+    callback(['fullscreen', 'clipboard-sanitized-write', 'notifications', 'media'].includes(permission)),
   )
   try {
     if (!remoteUrl) {

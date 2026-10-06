@@ -17,6 +17,7 @@ import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
   removeUpload, saveUpload, uploadFile, uploadInfo,
 } from './uploads.js'
+import { DictationError, MAX_DICTATION_BYTES, MAX_DICTATION_SECONDS, isWav, transcribe } from './dictation.js'
 import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
 import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
@@ -185,6 +186,23 @@ app.get('/api/computer', async () => computerStatus())
 app.post<{ Body: { rebuild?: boolean } }>('/api/computer/setup', async (req) => {
   void setupComputer(!!req.body?.rebuild) // läuft im Hintergrund, Fortschritt über GET /api/computer
   return { ok: true }
+})
+
+// ---------- Diktieren ----------
+
+// Die Aufnahme kommt als WAV (16 kHz, mono), die Oberfläche wandelt sie vorher um.
+app.addContentTypeParser('audio/wav', { parseAs: 'buffer', bodyLimit: MAX_DICTATION_BYTES }, (_req, body, done) => done(null, body))
+
+app.post('/api/dictation', async (req, reply) => {
+  const data = req.body as unknown
+  if (!Buffer.isBuffer(data) || !isWav(data)) return reply.code(400).send({ error: 'Die Aufnahme ist leer oder kaputt.' })
+  if (data.length > MAX_DICTATION_BYTES) return reply.code(413).send({ error: `Die Aufnahme ist zu lang (höchstens ${MAX_DICTATION_SECONDS / 60} Minuten).` })
+  try {
+    return { text: await transcribe(data) }
+  } catch (e) {
+    if (e instanceof DictationError) return reply.code(e.status).send({ error: e.message })
+    throw e
+  }
 })
 
 /** Stellt sicher, dass der Bildschirm des Bots läuft, und gibt die Zugangsdaten für den Viewer zurück. */
