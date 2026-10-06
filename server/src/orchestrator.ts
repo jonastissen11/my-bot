@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
 import { rememberModel } from './settings.js'
+import { appServersFor } from './apps/store.js'
 
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
@@ -139,6 +140,8 @@ export async function runRound(opts: {
     const turnSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)])
 
     try {
+      // Apps nur im Arbeitsrechner: dort laufen die Werkzeuge, auf dem PC antworten die Bots nur mit Text
+      const apps = exec.sandboxed ? await appServersFor(bot.id) : { servers: {}, labels: [] }
       const history = db
         .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
         .all(chat.id) as unknown as Message[]
@@ -152,6 +155,7 @@ export async function runRound(opts: {
         sandboxed: exec.sandboxed,
         cwd: exec.cwd,
         hasScreen: !!exec.display,
+        apps: apps.labels,
       })
 
       const images = (opts.attachments ?? [])
@@ -163,6 +167,7 @@ export async function runRound(opts: {
         images,
         model: bot.model,
         exec,
+        apps: apps.servers,
         signal: turnSignal,
         onDelta: (text) => {
           raw += text

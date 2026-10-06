@@ -100,6 +100,16 @@ export interface ProviderInfo {
   label: string
   models: { id: string; label: string }[]
 }
+/** Eine App (z. B. Notion), die My Bot verbindet und den Bots mitgibt. */
+export interface AppInfo {
+  id: string
+  label: string
+  description: string
+  connected: boolean
+  connectedAt: number | null
+  error: string
+  botIds: string[]
+}
 export type ProviderStatus = { mode: 'computer' | 'host'; providers: Record<string, { ok: boolean; detail: string }> }
 export interface ComputerStatus {
   docker: boolean
@@ -162,6 +172,10 @@ export interface ChatPatch {
 export const api = {
   providers: () => request<ProviderInfo[]>('/providers'),
   providerStatus: () => request<ProviderStatus>('/providers/status'),
+  apps: () => request<AppInfo[]>('/apps'),
+  connectApp: (id: string) => request<{ url: string }>(`/apps/${id}/connect`, { method: 'POST' }),
+  disconnectApp: (id: string) => request<unknown>(`/apps/${id}`, { method: 'DELETE' }),
+  setAppBots: (id: string, botIds: string[]) => request<unknown>(`/apps/${id}/bots`, json('PUT', { botIds })),
   bots: () => request<Bot[]>('/bots'),
   createBot: (b: Partial<Bot>) => request<Bot & { chatId: string }>('/bots', json('POST', b)),
   updateBot: (id: string, b: Partial<Bot>) => request<Bot>(`/bots/${id}`, json('PATCH', b)),

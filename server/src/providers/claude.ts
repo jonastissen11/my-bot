@@ -1,7 +1,7 @@
 import type { Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
-import { claudeMcpArgs } from './browser.js'
+import { allServers, claudeMcpArgs } from './mcp.js'
 
 const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen im Nutzer-Prompt. Antworte immer in der Sprache des Nutzers.'
 const CHAT_PROMPT = 'Du bist ein hilfsbereiter KI-Teammate. Die Rolle steht im Nutzer-Prompt.'
@@ -61,11 +61,11 @@ export const claudeProvider: Provider = {
     ]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps }) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence']
     if (exec.sandboxed) {
       // Im Container darf Claude alle Werkzeuge frei benutzen; der Container ist die Sandbox.
-      args.push('--permission-mode', 'bypassPermissions', '--max-turns', '40', '--append-system-prompt', SANDBOX_PROMPT, ...claudeMcpArgs(exec))
+      args.push('--permission-mode', 'bypassPermissions', '--max-turns', '40', '--append-system-prompt', SANDBOX_PROMPT, ...claudeMcpArgs(allServers(exec, apps)))
     } else {
       args.push('--tools', '', '--system-prompt', CHAT_PROMPT) // reiner Chat ohne Tools
     }

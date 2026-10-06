@@ -306,7 +306,7 @@ export function App() {
         />
       )}
       {dialog?.type === 'settings' && <SettingsDialog onClose={close} />}
-      {dialog?.type === 'connections' && <ConnectionsDialog providers={providers} status={status} onClose={close} />}
+      {dialog?.type === 'connections' && <ConnectionsDialog providers={providers} status={status} bots={bots} onClose={close} />}
     </div>
   )
 }

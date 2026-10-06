@@ -12,6 +12,7 @@ import { createRoutine, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler } from './scheduler.js'
 import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
+import { disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
@@ -42,6 +43,9 @@ const run = (sql: string, ...params: any[]) => db.prepare(sql).run(...params)
 
 app.addHook('onRequest', async (req, reply) => {
   if (!req.url.startsWith('/api/') || req.url.startsWith('/api/login')) return
+  // Rückleitung nach der Anmeldung bei einer App: kommt evtl. aus einem anderen Browser (z. B. aus der Desktop-App heraus geöffnet),
+  // abgesichert über den einmaligen state-Wert der Anmeldung
+  if (req.url.startsWith('/api/apps/callback')) return
   if (!tokenOk(cookieToken(req.headers.cookie))) return reply.code(401).send({ error: 'Nicht angemeldet' })
 })
 
@@ -191,6 +195,51 @@ app.get('/api/providers/status', async () => {
   const exec = inComputer ? containerExecutor() : hostExecutor(process.cwd())
   const entries = await Promise.all(Object.values(providers).map(async (p) => [p.id, await p.status(exec)] as const))
   return { mode: inComputer ? 'computer' : 'host', providers: Object.fromEntries(entries) }
+})
+
+// ---------- Apps (Notion …), für die Bots aller Anbieter ----------
+
+/** Adresse, an die eine App nach der Anmeldung zurückleitet; muss im Browser erreichbar sein, in dem du dich anmeldest. */
+const appsRedirectUri = () => `${(process.env.PUBLIC_URL?.trim() || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '')}/api/apps/callback`
+
+app.get('/api/apps', async () => listApps())
+
+app.post<{ Params: { id: string } }>('/api/apps/:id/connect', async (req, reply) => {
+  try {
+    return { url: await startConnect(req.params.id, appsRedirectUri()) }
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.get<{ Querystring: { code?: string; state?: string; error?: string; error_description?: string } }>('/api/apps/callback', async (req, reply) => {
+  reply.header('Cache-Control', 'no-store').type('text/html')
+  const back = '<p><a href="/">Zurück zu My Bot</a></p>'
+  if (req.query.error || !req.query.code || !req.query.state) {
+    return reply.code(400).send(infoPage('Verbindung abgebrochen', `<p>${escapeHtml(req.query.error_description || 'Die Anmeldung wurde nicht abgeschlossen.')}</p>${back}`))
+  }
+  try {
+    const def = await finishConnect(req.query.state, req.query.code)
+    changed()
+    return reply.send(infoPage(`${def.label} ist verbunden`, `<p>Du kannst dieses Fenster schließen. In My Bot wählst du jetzt, welche Bots ${escapeHtml(def.label)} benutzen dürfen.</p>${back}`))
+  } catch (e) {
+    req.log.warn({ err: e }, 'App-Verbindung fehlgeschlagen')
+    return reply.code(400).send(infoPage('Verbindung fehlgeschlagen', `<p>${escapeHtml(e instanceof Error ? e.message : String(e))}</p>${back}`))
+  }
+})
+
+app.delete<{ Params: { id: string } }>('/api/apps/:id', async (req) => {
+  disconnect(req.params.id)
+  return { ok: true }
+})
+
+app.put<{ Params: { id: string }; Body: { botIds?: string[] } }>('/api/apps/:id/bots', async (req, reply) => {
+  try {
+    setAppBots(req.params.id, Array.isArray(req.body?.botIds) ? req.body.botIds.map(String) : [])
+    return { ok: true }
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
 })
 
 // ---------- Arbeitsrechner (Docker) ----------

@@ -23,6 +23,15 @@ keine API-Keys nötig).
 
 Ohne laufenden Arbeitsrechner antworten die Bots nur mit Text, über die CLIs auf dem PC (`claude auth login`, `codex login`).
 
+## Apps (Notion, Gmail, Kalender …)
+
+Unten links **Apps verbinden** → bei der App **Verbinden**: Es öffnet sich die Anmeldeseite der App, danach kommst du auf eine Seite „… ist verbunden“ zurück. Anschließend wählst du im selben Dialog, **welche Bots** die App benutzen dürfen (ohne Auswahl darf es keiner).
+
+- My Bot hält die Anmeldung selbst (Tabelle `apps` in `data/mybot.db`, wird mitgesichert) und erneuert die Zugangstokens vor jedem Auftrag. Die Bots bekommen die App als MCP-Server mitgegeben, für alle drei CLIs (`server/src/providers/mcp.ts`): Claude per `--mcp-config` (mit `--strict-mcp-config`, die Connectors aus dem claude.ai-Konto bleiben also aus), Codex per `-c mcp_servers…`, Antigravity über eine Datei `.agents/mcp_config.json` im Ordner des Bots, die nach dem Auftrag wieder gelöscht wird.
+- Anmeldung nach dem MCP-Standard (`server/src/apps/oauth.ts`): My Bot findet die Anmeldeadressen selbst und registriert sich bei der App, es braucht keine Einrichtung beim Anbieter. Die Rückleitung geht an `PUBLIC_URL/api/apps/callback` (ohne `PUBLIC_URL` an `http://127.0.0.1:3001`), muss also in dem Browser erreichbar sein, in dem du dich anmeldest.
+- Apps gibt es nur im Arbeitsrechner; ohne ihn antworten die Bots nur mit Text.
+- Neue Apps mit Standard-Anmeldung kommen in den Katalog in `server/src/apps/store.ts`.
+
 ## Modell wechseln
 
 Im Chat **`/model`** eingeben und Enter drücken: Über dem Eingabefeld erscheint die Liste aller Modelle (nach Anbieter sortiert), das aktuelle ist mit ✓ markiert und steht oben unter „Aktuell“. Auswählen mit Maus oder ↑ ↓ Enter, Esc schließt. Im Gruppenchat kommt vorher die Frage, für welchen Bot. Im Bot-Formular gibt es keine Modellauswahl mehr; neue Bots starten mit Claude Sonnet 5.5.
@@ -140,7 +149,9 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 4. ✅ Hintergrundläufe, Routinen, Freigaben, Benachrichtigungen
 5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
 6. ✅ Dateianhänge, einklappbare Bereiche
-7. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP), Antworten/Reaktionen auf Nachrichten
+7. Apps und Nachrichten:
+   - ✅ **Apps verbinden, für alle Anbieter** (Grundgerüst + Notion, 2026-10-06): My Bot hält die Anmeldung und gibt die Apps den Bots von Claude, ChatGPT und Google mit; pro App wählbar, welche Bots sie benutzen dürfen. Siehe [Apps](#apps-notion-gmail-kalender-).
+   - Offen: **Gmail, Google Kalender, Google Drive** (eigene Google-Anbindung, braucht einmalig ein OAuth-Projekt in der Google Cloud Console), weitere Apps, Antworten/Reaktionen auf Nachrichten
 8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.
@@ -151,5 +162,5 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
 10. Modelle (von Jonas am 2026-10-06 gewünscht):
    - ✅ **Genaue Modellnamen** statt „Sonnet (Alias)“ und **Wechsel per `/model`** im Chat statt Auswahlliste, siehe [Modell wechseln](#modell-wechseln).
-   - ✅ **Google-Modelle** über die Antigravity CLI im Arbeitsrechner, seit 2026-10-06 mit Jonas' Google-Konto eingeloggt (Antworten, Werkzeug-Schritte und Modellliste getestet). Offen: Der Browser-Zugriff der Bots (Playwright) ist für Google noch nicht angebunden.
+   - ✅ **Google-Modelle** über die Antigravity CLI im Arbeitsrechner, seit 2026-10-06 mit Jonas' Google-Konto eingeloggt (Antworten, Werkzeug-Schritte und Modellliste getestet). Den Browser auf ihrem Bildschirm bekommen Google-Bots seit dem App-Umbau über dieselbe Datei wie die Apps (noch nicht live getestet).
    - ✅ **Automatisch neu laden:** Hat der Server eine neue Oberfläche (nach einem Update), lädt die App sich innerhalb einer Minute selbst neu; tippst du gerade, erscheint oben der Knopf „Neue Version · neu laden“.

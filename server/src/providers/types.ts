@@ -1,3 +1,5 @@
+import type { McpServers } from './mcp.js'
+
 export interface ModelOption {
   id: string
   label: string
@@ -59,6 +61,8 @@ export interface RunOptions {
   images?: string[]
   /** Meldet das Modell, das tatsächlich antwortet, als lesbaren Namen (z. B. „Claude Sonnet 5.5“). */
   onModel?: (label: string) => void
+  /** Verbundene Apps, die dieser Bot benutzen darf (nur im Arbeitsrechner). */
+  apps?: McpServers
 }
 
 export interface Provider {
