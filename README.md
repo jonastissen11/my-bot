@@ -1,7 +1,7 @@
 # My Bot
 
 Eigene, lokale Alternative zu Grok Bot: benannte KI-Teammates mit Rolle und Gedächtnis,
-die über deine **Claude- und ChatGPT-Abos** laufen (Steuerung der offiziellen CLIs `claude` und `codex`,
+die über deine **Claude-, ChatGPT- und Google-Abos** laufen (Steuerung der offiziellen CLIs `claude`, `codex` und `agy`,
 keine API-Keys nötig).
 
 ## Starten
@@ -19,8 +19,17 @@ keine API-Keys nötig).
 |---|---|
 | Claude | `docker exec -it mybot-computer claude auth login` |
 | ChatGPT | `docker exec -it mybot-computer codex login --device-auth` |
+| Google (Antigravity) | `docker exec -it mybot-computer agy` (startet die Anmeldung mit deinem Google-Konto, danach mit Strg+C beenden) |
 
 Ohne laufenden Arbeitsrechner antworten die Bots nur mit Text, über die CLIs auf dem PC (`claude auth login`, `codex login`).
+
+## Modell wechseln
+
+Im Chat **`/model`** eingeben und Enter drücken: Über dem Eingabefeld erscheint die Liste aller Modelle (nach Anbieter sortiert), das aktuelle ist mit ✓ markiert und steht oben unter „Aktuell“. Auswählen mit Maus oder ↑ ↓ Enter, Esc schließt. Im Gruppenchat kommt vorher die Frage, für welchen Bot. Im Bot-Formular gibt es keine Modellauswahl mehr; neue Bots starten mit Claude Sonnet 5.5.
+
+- **Claude:** feste Versionen (Sonnet 5.5, Opus 5.5, Haiku 4.5), damit immer klar ist, welches Modell arbeitet. Neue Versionen werden in `server/src/providers/claude.ts` eingetragen. Fable 5.1 braucht Zusatz-Guthaben auf claude.ai, im Abo ist es nicht enthalten.
+- **ChatGPT:** die Liste kommt direkt aus Codex (`models_cache.json`), passt sich also an dein Abo an. „Standard“ zeigt, welches Modell Codex gerade nimmt.
+- **Google:** über die [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`, Nachfolger der Gemini CLI). Die Liste kommt von `agy models`, sobald du eingeloggt bist. Der Login liegt im Volume `mybot-auth` (`/auth/gemini`).
 
 ## Bildschirm der Bots (Cloud Computer)
 
@@ -140,3 +149,6 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 9. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
    - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
+10. Modelle (von Jonas am 2026-10-06 gewünscht):
+   - ✅ **Genaue Modellnamen** statt „Sonnet (Alias)“ und **Wechsel per `/model`** im Chat statt Auswahlliste, siehe [Modell wechseln](#modell-wechseln).
+   - ✅ **Google-Modelle** über die Antigravity CLI im Arbeitsrechner. Noch nicht mit echtem Google-Login getestet (Antworten, Werkzeuge, Modellliste); der Browser-Zugriff der Bots (Playwright) ist für Google noch nicht angebunden.

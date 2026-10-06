@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, type Bot, type ProviderInfo } from './api'
 import { PALETTE, botColor } from './Avatar'
+import { modelLabel } from './ModelPicker'
 
-/** Formular für Name, Rolle, Anweisungen, Modell und Farbe; ohne `bot` legt es einen neuen Bot an. */
+/** Formular für Name, Rolle, Anweisungen und Farbe (das Modell wechselt man im Chat mit /model); ohne `bot` legt es einen neuen Bot an. */
 export function BotForm(props: {
   bot: Bot | null
   providers: ProviderInfo[]
@@ -15,8 +16,6 @@ export function BotForm(props: {
   const [name, setName] = useState(bot?.name ?? '')
   const [role, setRole] = useState(bot?.role ?? '')
   const [instructions, setInstructions] = useState(bot?.instructions ?? '')
-  const [provider, setProvider] = useState(bot?.provider ?? providers[0]?.id ?? 'claude')
-  const [model, setModel] = useState(bot?.model ?? firstModel(providers[0]?.id ?? 'claude'))
   const [color, setColor] = useState(bot?.color ?? '')
   const [memory, setMemory] = useState('')
   const [error, setError] = useState('')
@@ -26,14 +25,12 @@ export function BotForm(props: {
     if (bot) api.memory(bot.id).then((m) => setMemory(m.content)).catch(() => {})
   }, [bot?.id])
 
-  const models = providers.find((p) => p.id === provider)?.models ?? []
-  const knownModel = models.some((m) => m.id === model)
   const previewBot = { id: bot?.id ?? 'neu', color }
 
   const save = async () => {
     setError('')
     try {
-      const data = { name, role, instructions, provider, model, color }
+      const data = { name, role, instructions, color }
       if (bot) {
         const updated = await api.updateBot(bot.id, data)
         await api.saveMemory(bot.id, memory)
@@ -41,7 +38,9 @@ export function BotForm(props: {
         setTimeout(() => setSaved(false), 1500)
         props.onSaved(updated)
       } else {
-        props.onSaved(await api.createBot(data))
+        // Neue Bots starten mit dem ersten Modell des ersten Anbieters; wechseln im Chat mit /model
+        const provider = providers[0]?.id ?? 'claude'
+        props.onSaved(await api.createBot({ ...data, provider, model: firstModel(provider) }))
       }
     } catch (e) {
       setError((e as Error).message)
@@ -63,28 +62,11 @@ export function BotForm(props: {
         <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={4} placeholder="Wie soll sich dieser Teammate verhalten?" />
       </label>
 
-      <div className="two">
-        <label>
-          Anbieter
-          <select
-            value={provider}
-            onChange={(e) => {
-              setProvider(e.target.value)
-              setModel(firstModel(e.target.value))
-            }}
-          >
-            {providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
-        </label>
-        <label>
-          Modell
-          <select value={knownModel ? model : '__custom'} onChange={(e) => e.target.value !== '__custom' && setModel(e.target.value)}>
-            {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            <option value="__custom">Eigener Name …</option>
-          </select>
-          {!knownModel && <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Modellname eingeben" />}
-        </label>
-      </div>
+      {bot && (
+        <p className="muted form-hint">
+          Modell: <strong>{modelLabel(bot, providers)}</strong> · wechseln im Chat mit <code>/model</code>
+        </p>
+      )}
 
       <div className="swatches" role="group" aria-label="Farbe">
         <span className="muted">Farbe</span>

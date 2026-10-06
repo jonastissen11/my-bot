@@ -10,5 +10,12 @@ export function setSetting(key: string, value: string): void {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
 }
 
+/** Merkt sich, welches Modell hinter einer Auswahl zuletzt geantwortet hat (z. B. Alias „sonnet“ → „Claude Sonnet 5.5“). */
+export function rememberModel(provider: string, choice: string, name: string): void {
+  if (name && getSetting(`model:${provider}:${choice}`) !== name) setSetting(`model:${provider}:${choice}`, name)
+}
+
+export const rememberedModel = (provider: string, choice: string): string | undefined => getSetting(`model:${provider}:${choice}`)
+
 /** Wie die Bots dich ansprechen. Einstellbar in der App, sonst USER_NAME aus der Umgebung, sonst "Jonas". */
 export const userName = (): string => getSetting('userName') || process.env.USER_NAME || 'Jonas'

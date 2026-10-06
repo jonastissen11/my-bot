@@ -73,6 +73,13 @@ addColumn('messages', 'approval', 'TEXT') // JSON {text, status} einer Freigabe-
 addColumn('messages', 'attachments', 'TEXT') // JSON-Liste angehängter Dateien (siehe uploads.ts)
 addColumn('messages', 'steps', 'TEXT') // JSON-Liste der Arbeitsschritte (Befehle, Dateiänderungen …)
 
+// Früher gab es Claude-Aliasse („sonnet“ = immer die neueste). Jetzt feste Versionen, damit klar ist, welches Modell arbeitet.
+db.exec(`
+UPDATE bots SET model = 'claude-sonnet-5-5' WHERE provider = 'claude' AND model IN ('sonnet', '');
+UPDATE bots SET model = 'claude-opus-5-5' WHERE provider = 'claude' AND model = 'opus';
+UPDATE bots SET model = 'claude-haiku-4-5' WHERE provider = 'claude' AND model = 'haiku';
+`)
+
 export interface Bot {
   id: string
   name: string

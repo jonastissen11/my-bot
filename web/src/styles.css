@@ -131,6 +131,15 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 @keyframes blink { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
 
 .composer-wrap { padding: 8px 24px 20px; }
+.model-picker { max-width: 960px; margin: 0 auto 8px; background: #1b1b1d; border: 1px solid #2f2f33; border-radius: 16px; padding: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .55); }
+.model-picker-head { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px 8px; flex-wrap: wrap; }
+.model-picker-list { max-height: min(50vh, 420px); overflow-y: auto; }
+.model-picker-empty { padding: 8px 10px; }
+.model-group { color: var(--muted); font-size: 12.5px; padding: 8px 10px 4px; }
+.model-option { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 9px; padding: 9px 10px; text-align: left; font-size: 14.5px; }
+.model-option.active { background: #2a2a2e; }
+.model-check { color: #4ade80; }
+.slash-hint { display: flex; gap: 10px; max-width: 960px; margin: 0 auto 8px; width: 100%; background: #1b1b1d; border: 1px solid #2f2f33; border-radius: 12px; padding: 9px 12px; text-align: left; font-size: 14px; }
 .composer { max-width: 960px; margin: 0 auto; display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 999px; padding: 8px 10px; }
 .composer textarea { flex: 1; resize: none; background: none; border: 0; outline: none; color: var(--text); font: inherit; max-height: 160px; padding: 6px 4px; field-sizing: content; }
 .composer textarea::placeholder { color: #707077; }

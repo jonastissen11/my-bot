@@ -3,6 +3,7 @@ import Markdown from 'react-markdown'
 import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message } from './api'
 import { Avatar, GroupAvatar, botColor } from './Avatar'
 import { ContextMenu } from './ContextMenu'
+import { ModelPicker } from './ModelPicker'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -149,6 +150,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [notes, setNotes] = useState<string[]>([])
   const [copied, setCopied] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [picker, setPicker] = useState(false)
   const [files, setFiles] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
@@ -302,6 +304,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
   const send = async () => {
     const content = input.trim()
+    // „/model“ wird nicht gesendet, sondern öffnet die Modellauswahl (geht auch, während ein Bot arbeitet)
+    if (/^\/model$/i.test(content)) {
+      setInput('')
+      setPicker(true)
+      return
+    }
     if ((!content && readyIds.length === 0) || busy || uploading) return
     setInput('')
     setError('')
@@ -375,7 +383,6 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
     const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
-
     const body = (
       <>
         {m.content && (
@@ -494,6 +501,27 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       </div>
 
       <div className="composer-wrap">
+        {picker && (
+          <ModelPicker
+            bots={bots}
+            onClose={() => {
+              setPicker(false)
+              textarea.current?.focus()
+            }}
+            onChanged={(bot, label) => {
+              setPicker(false)
+              setNotes([`${bot.name} arbeitet jetzt mit ${label}.`])
+              load()
+              onChanged()
+              textarea.current?.focus()
+            }}
+          />
+        )}
+        {!picker && input.length > 1 && input.startsWith('/') && '/model'.startsWith(input.toLowerCase()) && (
+          <button type="button" className="slash-hint" onClick={() => { setInput(''); setPicker(true) }}>
+            <strong>/model</strong> <span className="muted">Modell wechseln</span>
+          </button>
+        )}
         {files.length > 0 && (
           <div className="pending-files">
             {files.map((f) => (

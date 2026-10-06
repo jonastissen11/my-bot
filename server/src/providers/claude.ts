@@ -37,16 +37,31 @@ function resultText(content: unknown): string {
   return ''
 }
 
+/** „claude-sonnet-5-5“ → „Claude Sonnet 5.5“, „claude-haiku-4-5-20251001“ → „Claude Haiku 4.5“. */
+export function claudeModelName(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id)
+  if (!m) return id
+  return `Claude ${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}`
+}
+
+/**
+ * Feste Versionen, damit immer klar ist, welches Modell arbeitet; die CLI kann keine Liste ausgeben.
+ * Neue Versionen hier eintragen. Bots mit Alias („sonnet“) stellt db.ts beim Start auf die feste Version um.
+ */
+const CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5']
+
 export const claudeProvider: Provider = {
   id: 'claude',
   label: 'Claude',
-  models: [
-    { id: 'sonnet', label: 'Sonnet (Alias, immer die neueste Version)' },
-    { id: 'opus', label: 'Opus (Alias)' },
-    { id: 'haiku', label: 'Haiku (Alias, schnell & günstig)' },
-  ],
+  async models() {
+    return [
+      ...CLAUDE_MODELS.map((id) => ({ id, label: claudeModelName(id) })),
+      // Im Abo nicht enthalten (getestet am 2026-10-06), nur mit Zusatz-Guthaben auf claude.ai
+      { id: 'claude-fable-5-1', label: 'Claude Fable 5.1 (nur mit Zusatz-Guthaben)' },
+    ]
+  },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel }) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence']
     if (exec.sandboxed) {
       // Im Container darf Claude alle Werkzeuge frei benutzen; der Container ist die Sandbox.
@@ -76,7 +91,9 @@ export const claudeProvider: Provider = {
         } catch {
           return
         }
-        if (ev.type === 'stream_event' && ev.event?.type === 'content_block_delta') {
+        if (ev.type === 'system' && ev.subtype === 'init' && typeof ev.model === 'string') {
+          onModel?.(claudeModelName(ev.model))
+        } else if (ev.type === 'stream_event' && ev.event?.type === 'content_block_delta') {
           const text = ev.event.delta?.type === 'text_delta' ? ev.event.delta.text : ''
           if (text) {
             segment += text

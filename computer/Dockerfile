@@ -31,18 +31,25 @@ RUN chmod +x /usr/local/bin/mybot-screen
 
 # /auth: eigene Logins der CLIs (Docker-Volume), /workspaces: ein Ordner pro Bot (vom PC eingebunden), /shared: für alle Bots,
 # /home/node/profiles: Browser-Profil und Desktop-Einstellungen pro Bot (Docker-Volume), damit Anmeldungen erhalten bleiben
-RUN mkdir -p /auth/claude /auth/codex /workspaces /shared /home/node/profiles \
+RUN mkdir -p /auth/claude /auth/codex /auth/gemini /workspaces /shared /home/node/profiles \
     && chown -R node:node /auth /workspaces /shared /home/node
 
 USER node
 ENV HOME=/home/node \
     CLAUDE_CONFIG_DIR=/auth/claude \
     CODEX_HOME=/auth/codex \
+    PATH=/home/node/.local/bin:$PATH \
     TERM=xterm-256color
+
+# Google-Modelle: Antigravity CLI (`agy`, Nachfolger der Gemini CLI). Als Nutzer installiert, damit sie sich selbst aktualisieren kann.
+# Sie hat keinen Schalter für ihren Ordner, daher zeigt ~/.gemini auf /auth/gemini (Login bleibt im Volume).
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
+    && ln -s /auth/gemini /home/node/.gemini
 WORKDIR /workspaces
 
 # Version des Arbeitsrechners; muss zu IMAGE_VERSION in server/src/computer.ts passen. Ist sie älter, bietet die App ein Update an.
 # Steht am Ende, damit ein Versionswechsel nicht alle Schichten neu baut.
-LABEL mybot.computer.version="2"
+LABEL mybot.computer.version="3"
 
-CMD ["sleep", "infinity"]
+# Ein schon vorhandenes Volume /auth bekommt neue Unterordner nicht aus dem Image, deshalb beim Start anlegen.
+CMD ["sh", "-c", "mkdir -p /auth/gemini && exec sleep infinity"]
