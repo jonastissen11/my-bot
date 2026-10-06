@@ -284,3 +284,27 @@ describe('Push-Anmeldung', () => {
     assert.ok(!hasSubscription(ok.endpoint))
   })
 })
+
+describe('Diktieren', async () => {
+  const { cleanTranscript, isWav } = await import('../src/dictation.js')
+
+  it('fügt Zeilen zusammen und entfernt Markierungen für Stille und Geräusche', () => {
+    assert.equal(cleanTranscript(' Hallo zusammen.\n Wie geht es euch?\n'), 'Hallo zusammen. Wie geht es euch?')
+    assert.equal(cleanTranscript('[BLANK_AUDIO]'), '')
+    assert.equal(cleanTranscript(' (Musik) Guten Morgen *lacht* [Applaus]'), 'Guten Morgen')
+  })
+
+  it('entfernt den erfundenen Untertitel-Satz bei Stille', () => {
+    assert.equal(cleanTranscript(' Untertitel im Auftrag des ZDF, 2017'), '')
+    assert.equal(cleanTranscript('Schreib mir eine Mail. Untertitelung des ZDF für funk, 2017'), 'Schreib mir eine Mail.')
+  })
+
+  it('erkennt WAV-Dateien am Kopf', () => {
+    const header = Buffer.alloc(64)
+    header.write('RIFF', 0, 'ascii')
+    header.write('WAVE', 8, 'ascii')
+    assert.ok(isWav(header))
+    assert.ok(!isWav(Buffer.from('kein Audio')))
+    assert.ok(!isWav(Buffer.alloc(64)))
+  })
+})

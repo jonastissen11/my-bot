@@ -23,7 +23,7 @@ export interface CliResult {
 export interface CliSpec {
   command: string
   args: string[]
-  stdin?: string
+  stdin?: string | Buffer
   signal?: AbortSignal
   /** Wird für jede vollständige stdout-Zeile aufgerufen. */
   onLine?: (line: string) => void

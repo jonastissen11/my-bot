@@ -104,6 +104,7 @@ export type ProviderStatus = { mode: 'computer' | 'host'; providers: Record<stri
 export interface ComputerStatus {
   docker: boolean
   image: boolean
+  outdated: boolean
   container: 'running' | 'stopped' | 'missing'
   busy: boolean
   error: string
@@ -196,6 +197,13 @@ export const api = {
   send: (chatId: string, content: string, attachments: string[] = []) =>
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments })),
   /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */
+  /** Schickt eine Aufnahme (WAV) zur Spracherkennung im Arbeitsrechner und liefert den erkannten Text. */
+  dictate: async (wav: Blob): Promise<string> => {
+    const res = await fetch('/api/dictation', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`)
+    return (data as { text: string }).text
+  },
   upload: async (file: File): Promise<Attachment> => {
     const res = await fetch(`/api/uploads?name=${encodeURIComponent(file.name || 'datei')}&type=${encodeURIComponent(file.type || '')}`, {
       method: 'POST',
