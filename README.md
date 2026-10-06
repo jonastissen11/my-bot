@@ -111,7 +111,7 @@ Rechts im Eingabefeld sitzt ein **Mikrofon**: Klick startet die Aufnahme (roter 
 - Die Spracherkennung ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), Modell „small“) läuft **offline im Arbeitsrechner**: keine Cloud, kein Abo-Kontingent. 20 Sekunden Sprache brauchen auf dem Heimserver (i5-8400) etwa 6–7 Sekunden.
 - Die Oberfläche wandelt die Aufnahme vorher in WAV (16 kHz, mono) um und schickt sie an `POST /api/dictation`. Höchstens 5 Minuten pro Aufnahme, immer nur eine Erkennung gleichzeitig.
 - Sprache: Deutsch. Andere Sprache oder automatische Erkennung mit `DICTATION_LANGUAGE=en` bzw. `auto` (z. B. in `~/.config/mybot.env`).
-- Das Mikrofon geht nur über HTTPS oder `localhost` (am Handy also über die Tailscale-Adresse). Beim ersten Mal fragt der Browser nach der Erlaubnis.
+- Das Mikrofon geht nur über HTTPS oder `localhost` (am Handy also über die Tailscale-Adresse). Beim ersten Mal fragt der Browser nach der Erlaubnis, in der Desktop-App ein eigenes Fenster („Darf My Bot dein Mikrofon benutzen?“). Ein „Erlauben“ merkt sich die App, nach „Nicht erlauben“ fragt sie beim nächsten Klick wieder.
 - Ältere Arbeitsrechner haben die Spracherkennung noch nicht. Dann erscheint im Reiter **Computer** der Hinweis *Update für den Arbeitsrechner verfügbar* → **Aktualisieren** (einige Minuten, braucht rund 5 GB freien Speicher; das alte Image wird danach gelöscht).
 
 ## Private Nachrichten zwischen Bots

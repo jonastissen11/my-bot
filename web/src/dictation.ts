@@ -23,7 +23,12 @@ export async function startRecording(): Promise<Recording> {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
   } catch (e) {
     const name = (e as DOMException).name
-    if (name === 'NotAllowedError' || name === 'SecurityError') throw new Error('Kein Zugriff aufs Mikrofon. Erlaube es in den Einstellungen des Browsers (Schloss-Symbol neben der Adresse).')
+    if (name === 'NotAllowedError' || name === 'SecurityError')
+      throw new Error(
+        window.mybotDesktop
+          ? 'Kein Zugriff aufs Mikrofon. Klick noch einmal aufs Mikrofon und wähle „Erlauben“. Hilft das nicht: in den Windows-Einstellungen unter Datenschutz → Mikrofon den Zugriff für Desktop-Apps erlauben.'
+          : 'Kein Zugriff aufs Mikrofon. Erlaube es in den Einstellungen des Browsers (Schloss-Symbol neben der Adresse).',
+      )
     if (name === 'NotFoundError') throw new Error('Kein Mikrofon gefunden.')
     throw new Error(`Mikrofon nicht verfügbar: ${(e as Error).message}`)
   }

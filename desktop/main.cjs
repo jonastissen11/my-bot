@@ -500,12 +500,52 @@ app.on('window-all-closed', () => {
   // bleibt im Infobereich aktiv
 })
 
+// Mikrofon (Diktieren): beim ersten Mal fragen und ein „Erlauben“ merken.
+// „Nicht erlauben“ wird nicht gemerkt, damit beim nächsten Klick aufs Mikrofon wieder gefragt wird.
+const micFile = path.join(userData, 'mikrofon.json')
+let micAsking = null
+
+function askMicrophone() {
+  try {
+    if (JSON.parse(fs.readFileSync(micFile, 'utf8')).allowed === true) return Promise.resolve(true)
+  } catch {}
+  // mehrere Anfragen gleichzeitig teilen sich eine Abfrage
+  micAsking ??= dialog
+    .showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+      type: 'question',
+      title: 'My Bot',
+      message: 'Darf My Bot dein Mikrofon benutzen?',
+      detail: 'Das Mikrofon wird nur zum Diktieren gebraucht, solange du die Aufnahme laufen lässt.',
+      buttons: ['Erlauben', 'Nicht erlauben'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    })
+    .then(({ response }) => {
+      const allowed = response === 0
+      if (allowed) {
+        try {
+          fs.writeFileSync(micFile, JSON.stringify({ allowed }))
+        } catch {}
+      }
+      return allowed
+    })
+    .finally(() => {
+      micAsking = null
+    })
+  return micAsking
+}
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
-  // „media“ fürs Mikrofon (Diktieren)
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
-    callback(['fullscreen', 'clipboard-sanitized-write', 'notifications', 'media'].includes(permission)),
-  )
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    if (permission === 'media') {
+      // nur Ton (Mikrofon), keine Kamera
+      if (details.mediaTypes?.some((t) => t !== 'audio')) return callback(false)
+      return void askMicrophone().then(callback, () => callback(false))
+    }
+    callback(['fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(permission))
+  })
   try {
     if (!remoteUrl) {
       await maybeImportLegacyData()
