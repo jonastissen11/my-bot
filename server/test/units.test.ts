@@ -321,7 +321,7 @@ describe('Modellnamen', async () => {
   })
 
   it('Google: Kürzel werden zu lesbaren Namen', () => {
-    assert.equal(googleModelName('gemini-3.8-flash-medium'), 'Gemini 3.8 Flash (medium)')
+    assert.equal(googleModelName('gemini-3.8-flash-medium'), 'Gemini 3.8 Flash (Medium)')
     assert.equal(googleModelName('gemini-3.5-pro'), 'Gemini 3.5 Pro')
     assert.equal(googleModelName('gpt-oss-120b'), 'gpt-oss-120b')
   })

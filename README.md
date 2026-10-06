@@ -29,7 +29,7 @@ Im Chat **`/model`** eingeben und Enter drücken: Über dem Eingabefeld erschein
 
 - **Claude:** feste Versionen (Sonnet 5.5, Opus 5.5, Haiku 4.5), damit immer klar ist, welches Modell arbeitet. Neue Versionen werden in `server/src/providers/claude.ts` eingetragen. Fable 5.1 braucht Zusatz-Guthaben auf claude.ai, im Abo ist es nicht enthalten.
 - **ChatGPT:** die Liste kommt direkt aus Codex (`models_cache.json`), passt sich also an dein Abo an. „Standard“ zeigt, welches Modell Codex gerade nimmt.
-- **Google:** über die [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`, Nachfolger der Gemini CLI). Die Liste kommt von `agy models`, sobald du eingeloggt bist. Der Login liegt im Volume `mybot-auth` (`/auth/gemini`).
+- **Google:** über die [Antigravity CLI](https://antigravity.google/docs/cli/headless/) (`agy`, Nachfolger der Gemini CLI). Die Liste kommt von `agy models`, sobald du eingeloggt bist. Beim Login fragt die CLI, ob Google deine Gespräche zur Verbesserung nutzen darf; das ist freiwillig und bei Jonas aus. Der Login liegt im Volume `mybot-auth` (`/auth/gemini`).
 
 ## Bildschirm der Bots (Cloud Computer)
 
@@ -151,4 +151,5 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
 10. Modelle (von Jonas am 2026-10-06 gewünscht):
    - ✅ **Genaue Modellnamen** statt „Sonnet (Alias)“ und **Wechsel per `/model`** im Chat statt Auswahlliste, siehe [Modell wechseln](#modell-wechseln).
-   - ✅ **Google-Modelle** über die Antigravity CLI im Arbeitsrechner. Noch nicht mit echtem Google-Login getestet (Antworten, Werkzeuge, Modellliste); der Browser-Zugriff der Bots (Playwright) ist für Google noch nicht angebunden.
+   - ✅ **Google-Modelle** über die Antigravity CLI im Arbeitsrechner, seit 2026-10-06 mit Jonas' Google-Konto eingeloggt (Antworten, Werkzeug-Schritte und Modellliste getestet). Offen: Der Browser-Zugriff der Bots (Playwright) ist für Google noch nicht angebunden.
+   - ✅ **Automatisch neu laden:** Hat der Server eine neue Oberfläche (nach einem Update), lädt die App sich innerhalb einer Minute selbst neu; tippst du gerade, erscheint oben der Knopf „Neue Version · neu laden“.
