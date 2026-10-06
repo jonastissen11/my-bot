@@ -9,12 +9,12 @@ import { assertSafeModel } from './cli.js'
 const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen weiter unten. Antworte immer in der Sprache des Nutzers.'
 const CHAT_PROMPT = 'Du bist ein hilfsbereiter KI-Teammate. Die Rolle steht weiter unten.'
 
-/** „gemini-3.8-flash-medium“ → „Gemini 3.8 Flash (medium)“; Unbekanntes bleibt, wie es ist. */
+/** „gemini-3.8-flash-medium“ → „Gemini 3.8 Flash (Medium)“; Unbekanntes bleibt, wie es ist. */
 export function googleModelName(id: string): string {
   const m = /^gemini-([\d.]+)-([a-z]+(?:-[a-z]+)*?)(?:-(low|medium|high|xhigh|max))?$/.exec(id)
   if (!m) return id
   const variant = m[2].split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')
-  return `Gemini ${m[1]} ${variant}${m[3] ? ` (${m[3]})` : ''}`
+  return `Gemini ${m[1]} ${variant}${m[3] ? ` (${m[3][0].toUpperCase()}${m[3].slice(1)})` : ''}`
 }
 
 /**
@@ -62,14 +62,19 @@ function toolStep(id: string, tool: any, status: Step['status']): Step {
   return { ...base, kind: 'tool', title: name }
 }
 
+/** Letzte vollständige Liste: `agy models` liefert direkt nach einer Antwort manchmal kurz nichts, dann gilt diese. */
+let lastModels: ModelOption[] = []
+
 async function listModels(exec: Executor): Promise<{ ok: boolean; models: ModelOption[]; detail: string }> {
   try {
     const r = await exec.run({ command: 'agy', args: ['models'] })
     const out = `${r.stdout}\n${r.stderr}`.trim()
-    if (r.code !== 0) return { ok: false, models: [], detail: /sign in|log in|auth/i.test(out) ? 'nicht eingeloggt' : out.slice(-200) || 'Fehler' }
-    return { ok: true, models: parseAgyModels(r.stdout), detail: 'eingeloggt' }
+    if (r.code !== 0) return { ok: false, models: lastModels, detail: /sign in|log in|auth/i.test(out) ? 'nicht eingeloggt' : out.slice(-200) || 'Fehler' }
+    const models = parseAgyModels(r.stdout)
+    if (models.length) lastModels = models
+    return { ok: true, models: models.length ? models : lastModels, detail: 'eingeloggt' }
   } catch {
-    return { ok: false, models: [], detail: 'agy ist nicht installiert oder nicht erreichbar' }
+    return { ok: false, models: lastModels, detail: 'agy ist nicht installiert oder nicht erreichbar' }
   }
 }
 
@@ -96,7 +101,6 @@ export const antigravityProvider: Provider = {
     let segment = ''
     let response = ''
     let failure = ''
-    let stepCount = 0
     const steps = new Map<string, Step>()
 
     const result = await exec.run({
@@ -111,31 +115,31 @@ export const antigravityProvider: Provider = {
         } catch {
           return
         }
-        const data = ev.data ?? ev
+        // Jedes Ereignis trägt seine Daten unter seinem eigenen Namen: {event: 'init', init: {…}}, {event: 'step_update', step_update: {…}} …
         if (ev.event === 'init') {
-          const m = data.model ?? data.init?.model
+          const m = ev.init?.model
           if (typeof m === 'string' && m) onModel?.(googleModelName(m))
           else if (model) onModel?.(googleModelName(model))
         } else if (ev.event === 'step_update') {
-          const step = data.step ?? data
+          const step = ev.step_update ?? {}
           const type = step.step_type
           if (type === 'agent_response' && typeof step.text_delta === 'string' && step.text_delta) {
             segment += step.text_delta
             onDelta(step.text_delta)
           } else if (type === 'tool' && step.tool_info) {
-            const key = String(step.step_id ?? step.id ?? step.index ?? `${step.tool_info.name}-${stepCount}`)
-            const done = step.state === 'DONE'
+            // step_index bleibt zwischen ACTIVE und DONE gleich, so wird der Schritt aktualisiert statt doppelt angezeigt
+            const key = `agy-${step.step_index ?? step.tool_info.name}`
             if (!steps.has(key)) {
-              stepCount++
               onSegmentEnd()
               segment = ''
             }
+            const done = step.state === 'DONE'
             const s = toolStep(key, step.tool_info, done ? (step.tool_info.error ? 'error' : 'done') : 'running')
             steps.set(key, s)
             onStep(s)
           }
         } else if (ev.event === 'result') {
-          const r = data.result ?? data
+          const r = ev.result ?? {}
           if (r.status && r.status !== 'SUCCESS') failure = r.error || `Antigravity: ${r.status}`
           else response = typeof r.response === 'string' ? r.response : ''
         }

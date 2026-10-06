@@ -9,6 +9,7 @@ import { NewChatPalette } from './NewChatPalette'
 import { PairView } from './PairView'
 import { LoginScreen, useAuth } from './Login'
 import { isMobileNow, useIsMobile } from './mobile'
+import { useUpdateCheck } from './update'
 
 type Dialog =
   | { type: 'bot' }
@@ -37,6 +38,7 @@ export function App() {
   const [revision, setRevision] = useState(0)
   const [pair, setPair] = useState<{ a: string; b: string } | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
+  const updatePending = useUpdateCheck()
   const activeRef = useRef<string | null>(activeId)
   activeRef.current = activeId
 
@@ -259,6 +261,11 @@ export function App() {
             }
           }}
         />
+      )}
+      {updatePending && (
+        <button className="update-pill" onClick={() => location.reload()} title="Es gibt eine neue Version von My Bot">
+          Neue Version · neu laden
+        </button>
       )}
       <Toasts
         toasts={toasts}
