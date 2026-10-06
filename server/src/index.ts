@@ -11,7 +11,7 @@ import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } f
 import { createRoutine, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler } from './scheduler.js'
 import { bus, changed, trackUi } from './events.js'
-import { setSetting, userName } from './settings.js'
+import { rememberedModel, setSetting, userName } from './settings.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
@@ -167,9 +167,23 @@ app.put<{ Body: { userName?: string } }>('/api/settings', async (req, reply) => 
 
 // ---------- Anbieter ----------
 
-app.get('/api/providers', async () =>
-  Object.values(providers).map((p) => ({ id: p.id, label: p.label, models: p.models })),
-)
+/** Ausführung dort, wo die Bots tatsächlich laufen (Arbeitsrechner, sonst PC). */
+const providerExecutor = async () => ((await computerReady()) ? containerExecutor() : hostExecutor(process.cwd()))
+
+app.get('/api/providers', async () => {
+  const exec = await providerExecutor()
+  return Promise.all(
+    Object.values(providers).map(async (p) => {
+      const models = await p.models(exec).catch(() => [])
+      // Bei Aliassen und „Standard“ dazuschreiben, welches Modell zuletzt wirklich geantwortet hat.
+      const withActual = models.map((m) => {
+        const actual = rememberedModel(p.id, m.id)
+        return actual && actual !== m.label && !m.label.includes(actual) ? { ...m, label: `${m.label} (zurzeit ${actual})` } : m
+      })
+      return { id: p.id, label: p.label, models: withActual }
+    }),
+  )
+})
 
 /** Login-Status der Anbieter dort, wo die Bots tatsächlich laufen (Arbeitsrechner, sonst PC). */
 app.get('/api/providers/status', async () => {

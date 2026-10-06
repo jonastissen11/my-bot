@@ -1,4 +1,7 @@
-import type { Provider, Step } from './types.js'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import type { Executor, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
 import { codexMcpArgs } from './browser.js'
@@ -36,17 +39,60 @@ function stepFromItem(item: any, finished: boolean): Step | null {
   }
 }
 
+/** Liest eine Datei aus dem Codex-Ordner (CODEX_HOME, sonst ~/.codex), im Arbeitsrechner per `cat`. */
+async function readCodexFile(exec: Executor, file: string): Promise<string> {
+  if (!exec.sandboxed) {
+    try {
+      return readFileSync(join(process.env.CODEX_HOME || join(homedir(), '.codex'), file), 'utf8')
+    } catch {
+      return ''
+    }
+  }
+  const r = await exec.run({ command: 'sh', args: ['-c', `cat "\${CODEX_HOME:-$HOME/.codex}/${file}" 2>/dev/null`] }).catch(() => null)
+  return r?.stdout ?? ''
+}
+
+interface CodexModel {
+  slug: string
+  name: string
+}
+
+/**
+ * Die Modelle, die Codex für dein Abo kennt (Codex legt die Liste in models_cache.json ab), sortiert wie in Codex.
+ * Das erste ist das Standardmodell, außer config.toml legt mit `model = "…"` ein anderes fest.
+ */
+async function codexModels(exec: Executor): Promise<{ list: CodexModel[]; standard: string }> {
+  let list: CodexModel[] = []
+  try {
+    const cache = JSON.parse((await readCodexFile(exec, 'models_cache.json')) || '{}')
+    list = (cache.models ?? [])
+      .filter((m: any) => typeof m?.slug === 'string' && m.visibility === 'list')
+      .sort((a: any, b: any) => Number(a.priority ?? 99) - Number(b.priority ?? 99))
+      .map((m: any) => ({ slug: m.slug, name: String(m.display_name || m.slug) }))
+  } catch {}
+  const configured = /^\s*model\s*=\s*"([^"]+)"/m.exec(await readCodexFile(exec, 'config.toml'))?.[1]
+  return { list, standard: configured ?? list[0]?.slug ?? '' }
+}
+
 export const codexProvider: Provider = {
   id: 'codex',
   label: 'ChatGPT (Codex)',
-  models: [
-    { id: '', label: 'Standard (laut Codex-Konfiguration)' },
-    { id: 'gpt-5', label: 'GPT-5' },
-    { id: 'gpt-5-codex', label: 'GPT-5 Codex' },
-    { id: 'o3', label: 'o3' },
-  ],
+  async models(exec) {
+    const { list, standard } = await codexModels(exec)
+    const name = (slug: string) => list.find((m) => m.slug === slug)?.name ?? slug
+    return [
+      { id: '', label: standard ? `Standard – zurzeit ${name(standard)}` : 'Standard (laut Codex-Konfiguration)' },
+      ...list.map((m) => ({ id: m.slug, label: m.name })),
+    ]
+  },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel }) {
+    // Codex meldet das Modell nicht im Ereignisstrom; deshalb vorher aus Auswahl bzw. Standard bestimmen.
+    if (onModel) {
+      const { list, standard } = await codexModels(exec)
+      const slug = model || standard
+      if (slug) onModel(list.find((m) => m.slug === slug)?.name ?? slug)
+    }
     // -i nimmt mehrere Dateien; die folgende Option (--json) beendet die Liste.
     const args = ['exec', ...(images?.length ? ['-i', ...images] : []), '--json', '--skip-git-repo-check', '-C', exec.cwd]
     // Im Container ist Codex frei (der Container ist die Sandbox); auf dem PC bleibt es beim Lesemodus.

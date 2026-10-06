@@ -5,6 +5,7 @@ import { api, type Activity, type Bot, type ComputerStatus } from './api'
 export const LOGIN_COMMANDS: Record<string, string> = {
   claude: 'docker exec -it mybot-computer claude auth login',
   codex: 'docker exec -it mybot-computer codex login --device-auth',
+  google: 'docker exec -it mybot-computer agy',
 }
 
 /** Der Reiter „Computer“: der Bildschirm des Bots (live, zum Übernehmen) und seine letzte Aktivität. */

@@ -12,6 +12,7 @@ import { INBOX, isImage, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
+import { rememberModel } from './settings.js'
 
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
@@ -182,6 +183,8 @@ export async function runRound(opts: {
           emit({ type: 'segment_reset', botId: bot.id })
         },
         onStep: upsert,
+        // Für die Modellauswahl: welches Modell steckt gerade hinter „sonnet“, „Standard“ …
+        onModel: (name) => rememberModel(bot.provider, bot.model, name),
       })
 
       const tail = filter.flush()

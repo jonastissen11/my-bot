@@ -10,7 +10,7 @@ import { SHARED_DIR, WORKSPACES_DIR } from './memory.js'
 export const CONTAINER = 'mybot-computer'
 export const IMAGE = 'mybot-computer:latest'
 /** Muss zu `LABEL mybot.computer.version` im Dockerfile passen. Erhöhen, wenn der Arbeitsrechner neu gebaut werden muss. */
-export const IMAGE_VERSION = '2'
+export const IMAGE_VERSION = '3'
 const BUILD_CONTEXT = process.env.MYBOT_COMPUTER_DIR || join(import.meta.dirname, '..', '..', 'computer')
 
 export type ContainerState = 'running' | 'stopped' | 'missing'

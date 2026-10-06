@@ -57,12 +57,15 @@ export interface RunOptions {
   onStep: (step: Step) => void
   /** Bilder, die der Nutzer mitgeschickt hat (Pfade aus Sicht der CLI). */
   images?: string[]
+  /** Meldet das Modell, das tatsächlich antwortet, als lesbaren Namen (z. B. „Claude Sonnet 5.5“). */
+  onModel?: (label: string) => void
 }
 
 export interface Provider {
   id: string
   label: string
-  models: ModelOption[]
+  /** Wählbare Modelle; dort abgefragt, wo die Bots laufen (Arbeitsrechner, sonst PC). */
+  models(exec: Executor): Promise<ModelOption[]>
   /** Gibt den Text der Schlussantwort zurück (alles nach dem letzten Tool-Schritt). */
   run(opts: RunOptions): Promise<string>
   /** Prüft, ob die CLI dort installiert und eingeloggt ist. */

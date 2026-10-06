@@ -308,3 +308,30 @@ describe('Diktieren', async () => {
     assert.ok(!isWav(Buffer.alloc(64)))
   })
 })
+
+describe('Modellnamen', async () => {
+  const { claudeModelName } = await import('../src/providers/claude.js')
+  const { googleModelName, parseAgyModels } = await import('../src/providers/antigravity.js')
+
+  it('Claude: Kürzel werden zu lesbaren Namen', () => {
+    assert.equal(claudeModelName('claude-sonnet-5-5'), 'Claude Sonnet 5.5')
+    assert.equal(claudeModelName('claude-haiku-4-5-20251001'), 'Claude Haiku 4.5')
+    assert.equal(claudeModelName('claude-opus-6'), 'Claude Opus 6')
+    assert.equal(claudeModelName('sonnet'), 'sonnet')
+  })
+
+  it('Google: Kürzel werden zu lesbaren Namen', () => {
+    assert.equal(googleModelName('gemini-3.8-flash-medium'), 'Gemini 3.8 Flash (medium)')
+    assert.equal(googleModelName('gemini-3.5-pro'), 'Gemini 3.5 Pro')
+    assert.equal(googleModelName('gpt-oss-120b'), 'gpt-oss-120b')
+  })
+
+  it('Google: Modellliste aus Text und JSON', () => {
+    const text = 'Fetching available models...\n  gemini-3.8-flash-high    Gemini 3.8 Flash (high)\n  gpt-oss-120b\n'
+    assert.deepEqual(parseAgyModels(text), [
+      { id: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (high)' },
+      { id: 'gpt-oss-120b', label: 'gpt-oss-120b' },
+    ])
+    assert.deepEqual(parseAgyModels('[{"slug":"gemini-3.5-pro","display_name":"Gemini 3.5 Pro"}]'), [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }])
+  })
+})
