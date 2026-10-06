@@ -335,3 +335,22 @@ describe('Modellnamen', async () => {
     assert.deepEqual(parseAgyModels('[{"slug":"gemini-3.5-pro","display_name":"Gemini 3.5 Pro"}]'), [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }])
   })
 })
+
+describe('Verbundene Apps', async () => {
+  const { parseClaudeMcpList } = await import('../src/providers/claude.js')
+
+  it('liest `claude mcp list`', () => {
+    const out = [
+      'Checking MCP server health…',
+      '',
+      'claude.ai Notion: https://mcp.notion.com/mcp - ✔ Connected',
+      'claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ⚠ Needs authentication',
+      'eigener: npx foo - ✗ Failed to connect',
+    ].join('\n')
+    assert.deepEqual(parseClaudeMcpList(out), [
+      { name: 'Notion', ok: true, detail: 'verbunden' },
+      { name: 'Gmail', ok: false, detail: 'Anmeldung nötig' },
+      { name: 'eigener', ok: false, detail: 'nicht erreichbar' },
+    ])
+  })
+})

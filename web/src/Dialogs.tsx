@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, type Bot, type ProviderInfo, type ProviderStatus } from './api'
+import { api, type Bot, type ConnectedApps, type ProviderInfo, type ProviderStatus } from './api'
 import { Avatar } from './Avatar'
 import { BotForm } from './BotForm'
 import { LOGIN_COMMANDS } from './ComputerTab'
@@ -244,6 +244,10 @@ function NotificationRow() {
 
 export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; onClose: () => void }) {
   const inComputer = props.status?.mode === 'computer'
+  const [apps, setApps] = useState<ConnectedApps | null>(null)
+  useEffect(() => {
+    api.apps().then(setApps).catch(() => setApps({}))
+  }, [])
   const loginHint: Record<string, string> = inComputer ? LOGIN_COMMANDS : { claude: 'claude auth login', codex: 'codex login' }
   return (
     <Modal title="Apps verbinden" onClose={props.onClose}>
@@ -261,12 +265,27 @@ export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: Pr
               <strong>{p.label}</strong>
               <span className="muted">{s ? s.detail : 'wird geprüft …'}</span>
               {s && !s.ok && loginHint[p.id] && <code>{loginHint[p.id]}</code>}
+              {p.id === 'claude' && (
+                <span className="app-chips">
+                  {!apps && <span className="muted">Apps werden geprüft …</span>}
+                  {apps?.claude?.map((a) => (
+                    <span key={a.name} className={`app-chip ${a.ok ? 'ok' : 'bad'}`} title={a.detail}>
+                      {a.ok ? '✓' : '!'} {a.name}
+                    </span>
+                  ))}
+                  {apps && !apps.claude?.length && <span className="muted">Noch keine Apps verbunden</span>}
+                </span>
+              )}
             </div>
           </div>
         )
       })}
+      <p className="muted">
+        Apps wie Gmail, Google Kalender, Google Drive und Notion verbindest du einmal in deinem Claude-Konto unter{' '}
+        <a href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer">claude.ai → Einstellungen → Connectors</a>. Sie stehen dann
+        allen Bots mit Claude zur Verfügung.
+      </p>
       <NotificationRow />
-      <p className="muted">Weitere Apps (E-Mail, Kalender, Notion …) folgen später.</p>
       <div className="actions">
         <span className="grow" />
         <button onClick={props.onClose}>Schließen</button>

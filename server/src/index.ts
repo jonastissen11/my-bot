@@ -193,6 +193,15 @@ app.get('/api/providers/status', async () => {
   return { mode: inComputer ? 'computer' : 'host', providers: Object.fromEntries(entries) }
 })
 
+/** Verbundene Apps je Anbieter (z. B. Notion, Gmail aus dem claude.ai-Konto). Dauert einige Sekunden, weil jede App geprüft wird. */
+app.get('/api/apps', async () => {
+  const exec = await providerExecutor()
+  const entries = await Promise.all(
+    Object.values(providers).map(async (p) => [p.id, p.apps ? await p.apps(exec).catch(() => []) : null] as const),
+  )
+  return Object.fromEntries(entries)
+})
+
 // ---------- Arbeitsrechner (Docker) ----------
 
 app.get('/api/computer', async () => computerStatus())

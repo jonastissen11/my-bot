@@ -1,4 +1,4 @@
-import type { Provider, Step } from './types.js'
+import type { ConnectedApp, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
 import { claudeMcpArgs } from './browser.js'
@@ -147,4 +147,25 @@ export const claudeProvider: Provider = {
       return { ok: false, detail: 'claude ist nicht installiert oder nicht erreichbar' }
     }
   },
+
+  async apps(exec) {
+    const r = await exec.run({ command: 'claude', args: ['mcp', 'list'] }).catch(() => null)
+    return r ? parseClaudeMcpList(r.stdout) : []
+  },
+}
+
+/**
+ * Liest `claude mcp list`, z. B. „claude.ai Notion: https://mcp.notion.com/mcp - ✔ Connected“.
+ * Apps aus dem claude.ai-Konto (Einstellungen → Connectors) stehen ohne eigene Einrichtung allen Claude-Bots zur Verfügung.
+ */
+export function parseClaudeMcpList(out: string): ConnectedApp[] {
+  const apps: ConnectedApp[] = []
+  for (const line of out.split('\n')) {
+    const m = /^(.+?): \S.* - ([✔✓✗✘⚠!])\s*(.*)$/.exec(line.trim())
+    if (!m) continue
+    const ok = m[2] === '✔' || m[2] === '✓'
+    const detail = ok ? 'verbunden' : /auth/i.test(m[3]) ? 'Anmeldung nötig' : 'nicht erreichbar'
+    apps.push({ name: m[1].replace(/^claude\.ai\s+/, ''), ok, detail })
+  }
+  return apps
 }

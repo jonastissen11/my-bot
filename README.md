@@ -23,6 +23,13 @@ keine API-Keys nötig).
 
 Ohne laufenden Arbeitsrechner antworten die Bots nur mit Text, über die CLIs auf dem PC (`claude auth login`, `codex login`).
 
+## Apps (Gmail, Kalender, Notion …)
+
+Die Bots mit Claude benutzen die Apps aus deinem Claude-Konto: einmal auf [claude.ai → Einstellungen → Connectors](https://claude.ai/settings/connectors) verbinden, dann kann jeder Claude-Bot im Arbeitsrechner sie benutzen (die CLI holt sie selbst, keine eigene Einrichtung in My Bot). Welche Apps verbunden sind, zeigt **Apps verbinden** unten links (`GET /api/apps`, liest `claude mcp list`).
+
+- Googles eigene Gmail-/Kalender-Server für KI-Programme gibt es bisher nur für Firmenkonten (Workspace, Developer Preview), nicht für private Gmail-Adressen; deshalb der Weg über das Claude-Konto.
+- Was ein Bot in einer App darf (z. B. Mails nur lesen und Entwürfe schreiben), bestimmt die jeweilige App auf claude.ai.
+
 ## Modell wechseln
 
 Im Chat **`/model`** eingeben und Enter drücken: Über dem Eingabefeld erscheint die Liste aller Modelle (nach Anbieter sortiert), das aktuelle ist mit ✓ markiert und steht oben unter „Aktuell“. Auswählen mit Maus oder ↑ ↓ Enter, Esc schließt. Im Gruppenchat kommt vorher die Frage, für welchen Bot. Im Bot-Formular gibt es keine Modellauswahl mehr; neue Bots starten mit Claude Sonnet 5.5.
@@ -140,7 +147,9 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 4. ✅ Hintergrundläufe, Routinen, Freigaben, Benachrichtigungen
 5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
 6. ✅ Dateianhänge, einklappbare Bereiche
-7. Offen: Marktplatz „Apps verbinden“ (Plugins/MCP), Antworten/Reaktionen auf Nachrichten
+7. Apps und Nachrichten:
+   - ✅ **Apps verbinden (über das Claude-Konto):** Apps aus claude.ai (Einstellungen → Connectors, z. B. Notion, Gmail, Google Kalender, Google Drive) stehen allen Claude-Bots im Arbeitsrechner automatisch zur Verfügung; der Dialog *Apps verbinden* zeigt, welche verbunden sind. Notion am 2026-10-06 getestet (Suche und Lesen).
+   - Offen: Apps für ChatGPT- und Google-Bots, Apps nur für bestimmte Bots freigeben, Antworten/Reaktionen auf Nachrichten
 8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.

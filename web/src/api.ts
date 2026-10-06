@@ -100,6 +100,8 @@ export interface ProviderInfo {
   label: string
   models: { id: string; label: string }[]
 }
+/** Verbundene Apps je Anbieter (null = Anbieter kennt keine Apps). */
+export type ConnectedApps = Record<string, { name: string; ok: boolean; detail: string }[] | null>
 export type ProviderStatus = { mode: 'computer' | 'host'; providers: Record<string, { ok: boolean; detail: string }> }
 export interface ComputerStatus {
   docker: boolean
@@ -162,6 +164,7 @@ export interface ChatPatch {
 export const api = {
   providers: () => request<ProviderInfo[]>('/providers'),
   providerStatus: () => request<ProviderStatus>('/providers/status'),
+  apps: () => request<ConnectedApps>('/apps'),
   bots: () => request<Bot[]>('/bots'),
   createBot: (b: Partial<Bot>) => request<Bot & { chatId: string }>('/bots', json('POST', b)),
   updateBot: (id: string, b: Partial<Bot>) => request<Bot>(`/bots/${id}`, json('PATCH', b)),

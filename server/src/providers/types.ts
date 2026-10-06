@@ -70,6 +70,15 @@ export interface Provider {
   run(opts: RunOptions): Promise<string>
   /** Prüft, ob die CLI dort installiert und eingeloggt ist. */
   status(exec: Executor): Promise<{ ok: boolean; detail: string }>
+  /** Verbundene Apps (MCP-Server), die die Bots dieses Anbieters benutzen können, z. B. Notion aus dem Claude-Konto. */
+  apps?(exec: Executor): Promise<ConnectedApp[]>
+}
+
+export interface ConnectedApp {
+  name: string
+  ok: boolean
+  /** z. B. „verbunden“, „Anmeldung nötig“ */
+  detail: string
 }
 
 export const OUTPUT_LIMIT = 4000
