@@ -59,14 +59,22 @@ export function useLongPress(ms = 500) {
 }
 
 /**
- * Hält die App-Höhe bei Handys an der sichtbaren Fläche, damit die Tastatur das Eingabefeld nicht verdeckt
- * (iOS verkleinert beim Einblenden der Tastatur nur den „visuellen“ Bereich, nicht das Layout).
+ * Hält die App-Höhe bei Handys an der sichtbaren Fläche, solange die Tastatur offen ist, damit sie das Eingabefeld
+ * nicht verdeckt (iOS verkleinert beim Einblenden der Tastatur nur den „visuellen“ Bereich, nicht das Layout).
+ * Ohne Tastatur gilt die volle Bildschirmhöhe: Als App vom Home-Bildschirm meldet iOS den sichtbaren Bereich ohne
+ * die Statusleiste, dann blieb unten ein leerer Streifen.
  */
 export function trackVisualViewport(): void {
   const vv = window.visualViewport
   if (!vv || !window.matchMedia('(pointer: coarse)').matches) return
+  const root = document.documentElement
   const apply = () => {
-    document.documentElement.style.setProperty('--vvh', `${vv.height}px`)
+    const landscape = window.matchMedia('(orientation: landscape)').matches
+    const full = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)
+    const keyboard = vv.height < full - 150
+    root.classList.toggle('keyboard', keyboard)
+    if (keyboard) root.style.setProperty('--vvh', `${vv.height}px`)
+    else root.style.removeProperty('--vvh')
     if (vv.offsetTop > 0) window.scrollTo(0, 0)
   }
   vv.addEventListener('resize', apply)
