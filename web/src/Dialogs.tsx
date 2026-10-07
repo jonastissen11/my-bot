@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Bot, type ProviderInfo, type ProviderStatus } from './api'
 import { Avatar } from './Avatar'
 import { BotForm } from './BotForm'
-import { AppsSection } from './AppsSection'
 import { LOGIN_COMMANDS } from './ComputerTab'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
@@ -86,7 +85,7 @@ export function PromptDialog(props: {
   )
 }
 
-export function SettingsDialog(props: { onClose: () => void }) {
+export function SettingsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; onClose: () => void }) {
   const [name, setName] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
@@ -113,6 +112,7 @@ export function SettingsDialog(props: { onClose: () => void }) {
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <NotificationRow />
       <PairRow />
+      <ProvidersSection providers={props.providers} status={props.status} />
       <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
       {error && <div className="banner">{error}</div>}
       <div className="actions">
@@ -243,15 +243,17 @@ function NotificationRow() {
   )
 }
 
-export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; bots: Bot[]; onClose: () => void }) {
+/** Status der KI-Abos (Claude, ChatGPT, Google) im Arbeitsrechner, mit dem Anmeldebefehl, falls einer fehlt. */
+function ProvidersSection(props: { providers: ProviderInfo[]; status: ProviderStatus | null }) {
   const inComputer = props.status?.mode === 'computer'
   const loginHint: Record<string, string> = inComputer ? LOGIN_COMMANDS : { claude: 'claude auth login', codex: 'codex login' }
   return (
-    <Modal title="Apps verbinden" onClose={props.onClose}>
+    <>
+      <h3 className="dialog-section">KI-Abos</h3>
       <p className="muted">
         {inComputer
           ? 'Deine KI-Abos laufen über die offiziellen Programme im Arbeitsrechner (Docker). Jeder Login dort ist getrennt von deinem PC.'
-          : 'Der Arbeitsrechner läuft nicht: Die Bots antworten nur mit Text, über die Programme auf diesem PC.'}
+          : 'Der Arbeitsrechner läuft nicht: Die Bots antworten nur mit Text, über die Programme auf diesem Rechner.'}
       </p>
       {props.providers.map((p) => {
         const s = props.status?.providers[p.id]
@@ -266,12 +268,6 @@ export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: Pr
           </div>
         )
       })}
-      <AppsSection bots={props.bots} />
-      <NotificationRow />
-      <div className="actions">
-        <span className="grow" />
-        <button onClick={props.onClose}>Schließen</button>
-      </div>
-    </Modal>
+    </>
   )
 }

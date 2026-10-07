@@ -322,11 +322,6 @@ export function Sidebar(p: Props) {
         />
         <button className="connect" onClick={p.onOpenConnections}>
           Apps verbinden
-          <span className="connect-icons">
-            <i style={{ background: '#d97757' }}>C</i>
-            <i style={{ background: '#10a37f' }}>G</i>
-            <i style={{ background: '#4285f4' }} title="Google">✦</i>
-          </span>
         </button>
       </footer>
 

@@ -1,22 +1,88 @@
 import { db } from '../db.js'
 import type { McpServers } from '../providers/mcp.js'
-import { authorizationUrl, exchangeCode, needsRefresh, refreshTokens, registerClient, type OAuthClient, type OAuthTokens } from './oauth.js'
+import { authorizationUrl, exchangeCode, needsRefresh, refreshTokens, registerClient, supportsSelfRegistration, type OAuthClient, type OAuthTokens } from './oauth.js'
 
 // Apps, die My Bot selbst verbindet und den Bots aller Anbieter (Claude, ChatGPT, Google) als MCP-Server mitgibt.
 // Die Anmeldung hält My Bot (Tabelle apps); welche Bots eine App benutzen dürfen, steht in bot_apps.
 
+export type AppCategory = 'produktivitaet' | 'projekte' | 'entwicklung' | 'design' | 'finanzen' | 'google'
+
 export interface AppDef {
   id: string
   label: string
-  /** Was Bots damit tun können (für den Dialog „Apps verbinden“). */
+  /** Was Bots damit tun können (für den Marketplace). */
   description: string
-  /** Adresse des entfernten MCP-Servers; Anmeldung nach MCP-Standard (siehe oauth.ts). */
-  url: string
+  /** Adresse des entfernten MCP-Servers; Anmeldung nach MCP-Standard (siehe oauth.ts). Fehlt bei Apps, die noch nicht gehen. */
+  url?: string
+  /** Internetadresse des Anbieters, für das Symbol. */
+  domain: string
+  category: AppCategory
+  /** Erscheint unter „Empfohlen“. */
+  featured?: boolean
+  /** Noch nicht verfügbar (z. B. Google-Apps: brauchen ein eigenes Google-Cloud-Projekt). */
+  soon?: string
 }
 
+// Ob eine App die automatische Anmeldung erlaubt, prüft der Server selbst (siehe availability unten): steht hier eine App,
+// die es nicht erlaubt, erscheint sie im Marketplace als „Nicht möglich“ statt mit einem Knopf, der nur einen Fehler bringt.
 export const CATALOG: AppDef[] = [
-  { id: 'notion', label: 'Notion', description: 'Seiten und Datenbanken suchen, lesen, anlegen und ändern', url: 'https://mcp.notion.com/mcp' },
+  { id: 'gmail', label: 'Gmail', description: 'E-Mails suchen, lesen, Entwürfe schreiben und verwalten', domain: 'mail.google.com', category: 'google', featured: true, soon: 'Braucht einmalig ein eigenes Google-Cloud-Projekt, kommt bald' },
+  { id: 'gcal', label: 'Google Kalender', description: 'Termine suchen, anlegen und planen', domain: 'calendar.google.com', category: 'google', featured: true, soon: 'Braucht einmalig ein eigenes Google-Cloud-Projekt, kommt bald' },
+  { id: 'gdrive', label: 'Google Drive', description: 'Dateien suchen, lesen, anlegen und teilen', domain: 'drive.google.com', category: 'google', featured: true, soon: 'Braucht einmalig ein eigenes Google-Cloud-Projekt, kommt bald' },
+  { id: 'notion', label: 'Notion', description: 'Seiten und Datenbanken suchen, lesen, anlegen und ändern', url: 'https://mcp.notion.com/mcp', domain: 'notion.so', category: 'produktivitaet', featured: true },
+  { id: 'todoist', label: 'Todoist', description: 'Aufgaben und Projekte anlegen, erledigen und planen', url: 'https://ai.todoist.net/mcp', domain: 'todoist.com', category: 'produktivitaet' },
+  { id: 'granola', label: 'Granola', description: 'Deine Meeting-Notizen durchsuchen und zusammenfassen', url: 'https://mcp.granola.ai/mcp', domain: 'granola.ai', category: 'produktivitaet' },
+  { id: 'miro', label: 'Miro', description: 'Boards lesen und Diagramme, Notizen und Karten anlegen', url: 'https://mcp.miro.com/', domain: 'miro.com', category: 'produktivitaet' },
+  { id: 'zapier', label: 'Zapier', description: 'Tausende Apps über deine Zapier-Aktionen steuern', url: 'https://mcp.zapier.com/api/mcp/mcp', domain: 'zapier.com', category: 'produktivitaet' },
+  { id: 'slack', label: 'Slack', description: 'Nachrichten und Kanäle suchen, lesen und schreiben', url: 'https://mcp.slack.com/mcp', domain: 'slack.com', category: 'produktivitaet' },
+  { id: 'linear', label: 'Linear', description: 'Tickets, Projekte und Zyklen suchen, anlegen und ändern', url: 'https://mcp.linear.app/mcp', domain: 'linear.app', category: 'projekte', featured: true },
+  { id: 'asana', label: 'Asana', description: 'Aufgaben und Projekte suchen, anlegen und aktualisieren', url: 'https://mcp.asana.com/v2/mcp', domain: 'asana.com', category: 'projekte' },
+  { id: 'atlassian', label: 'Jira & Confluence', description: 'Tickets und Wiki-Seiten suchen, lesen und anlegen', url: 'https://mcp.atlassian.com/v1/mcp', domain: 'atlassian.com', category: 'projekte' },
+  { id: 'monday', label: 'monday.com', description: 'Boards, Einträge und Updates lesen und ändern', url: 'https://mcp.monday.com/mcp', domain: 'monday.com', category: 'projekte' },
+  { id: 'github', label: 'GitHub', description: 'Repositories, Issues und Pull Requests', url: 'https://api.githubcopilot.com/mcp/', domain: 'github.com', category: 'entwicklung' },
+  { id: 'sentry', label: 'Sentry', description: 'Fehler und Abstürze deiner Programme untersuchen', url: 'https://mcp.sentry.dev/mcp', domain: 'sentry.io', category: 'entwicklung' },
+  { id: 'supabase', label: 'Supabase', description: 'Datenbanken und Projekte verwalten', url: 'https://mcp.supabase.com/mcp', domain: 'supabase.com', category: 'entwicklung' },
+  { id: 'vercel', label: 'Vercel', description: 'Projekte, Deployments und Logs ansehen', url: 'https://mcp.vercel.com', domain: 'vercel.com', category: 'entwicklung' },
+  { id: 'huggingface', label: 'Hugging Face', description: 'KI-Modelle, Datensätze und Spaces durchsuchen', url: 'https://huggingface.co/mcp', domain: 'huggingface.co', category: 'entwicklung' },
+  { id: 'canva', label: 'Canva', description: 'Designs suchen, anlegen und exportieren', url: 'https://mcp.canva.com/mcp', domain: 'canva.com', category: 'design', featured: true },
+  { id: 'figma', label: 'Figma', description: 'Designs und Komponenten lesen', url: 'https://mcp.figma.com/mcp', domain: 'figma.com', category: 'design' },
+  { id: 'webflow', label: 'Webflow', description: 'Websites, Seiten und CMS-Inhalte bearbeiten', url: 'https://mcp.webflow.com/mcp', domain: 'webflow.com', category: 'design' },
+  { id: 'paypal', label: 'PayPal', description: 'Rechnungen, Zahlungen und Transaktionen ansehen', url: 'https://mcp.paypal.com/mcp', domain: 'paypal.com', category: 'finanzen' },
+  { id: 'stripe', label: 'Stripe', description: 'Kunden, Zahlungen und Abos verwalten', url: 'https://mcp.stripe.com', domain: 'stripe.com', category: 'finanzen' },
 ]
+
+const def = (appId: string) => CATALOG.find((a) => a.id === appId)
+
+// ---------- Verfügbarkeit ----------
+// Einmal am Tag (und beim ersten Öffnen des Marketplace) prüft der Server, welche Apps die automatische Registrierung
+// erlauben. Dabei werden nur öffentliche Metadaten gelesen; registriert wird erst beim Klick auf „Hinzufügen“.
+
+export type Availability = 'yes' | 'no' | 'unknown'
+const AVAILABILITY_TTL_MS = 24 * 60 * 60_000
+const availability = new Map<string, { value: Availability; checkedAt: number }>()
+let checking: Promise<void> | null = null
+
+export function checkAvailability(check: (url: string) => Promise<boolean> = supportsSelfRegistration, now = Date.now()): Promise<void> {
+  if (checking) return checking
+  const due = CATALOG.filter((a) => {
+    const last = availability.get(a.id)
+    return a.url && (!last || now - last.checkedAt >= AVAILABILITY_TTL_MS)
+  })
+  if (!due.length) return Promise.resolve()
+  checking = Promise.all(
+    due.map(async (a) => {
+      // Netzfehler: „unbekannt“ und in einer Stunde noch einmal, statt eine App einen Tag lang zu verstecken
+      const value: Availability = await check(a.url!).then((ok) => (ok ? 'yes' : 'no'), () => 'unknown' as const)
+      availability.set(a.id, { value, checkedAt: value === 'unknown' ? now - AVAILABILITY_TTL_MS + 60 * 60_000 : now })
+    }),
+  )
+    .then(() => {})
+    .finally(() => (checking = null))
+  return checking
+}
+
+/** Nur für Tests. */
+export const resetAvailability = () => availability.clear()
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS apps (
@@ -56,7 +122,9 @@ const save = (id: string, fields: Partial<Omit<AppRow, 'id'>>) => {
 const botIdsOf = (appId: string) =>
   (db.prepare('SELECT bot_id FROM bot_apps WHERE app_id = ? ORDER BY bot_id').all(appId) as { bot_id: string }[]).map((r) => r.bot_id)
 
-export interface AppView extends AppDef {
+export interface AppView extends Omit<AppDef, 'url'> {
+  /** Kann man sie hinzufügen? Verbundene Apps gelten immer als verfügbar. */
+  available: Availability
   connected: boolean
   connectedAt: number | null
   error: string
@@ -64,9 +132,11 @@ export interface AppView extends AppDef {
 }
 
 export function listApps(): AppView[] {
-  return CATALOG.map((def) => {
-    const r = row(def.id)
-    return { ...def, connected: !!r?.tokens, connectedAt: r?.connected_at ?? null, error: r?.error ?? '', botIds: botIdsOf(def.id) }
+  return CATALOG.map(({ url, ...d }) => {
+    const r = row(d.id)
+    const connected = !!r?.tokens
+    const available: Availability = connected ? 'yes' : !url || d.soon ? 'no' : (availability.get(d.id)?.value ?? 'unknown')
+    return { ...d, available, connected, connectedAt: r?.connected_at ?? null, error: r?.error ?? '', botIds: botIdsOf(d.id) }
   })
 }
 
@@ -75,12 +145,13 @@ const pending = new Map<string, { appId: string; verifier: string; expires: numb
 
 /** Beginnt die Anmeldung: registriert My Bot bei Bedarf bei der App und liefert die Adresse der Anmeldeseite. */
 export async function startConnect(appId: string, redirectUri: string): Promise<string> {
-  const def = CATALOG.find((a) => a.id === appId)
-  if (!def) throw new Error('Unbekannte App')
+  const app = def(appId)
+  if (!app) throw new Error('Unbekannte App')
+  if (!app.url || app.soon) throw new Error(app.soon ?? `${app.label} lässt sich noch nicht verbinden`)
   let client = parse<OAuthClient>(row(appId)?.client ?? null)
   // Neu registrieren, wenn sich die Rücksprungadresse geändert hat (z. B. andere PUBLIC_URL)
-  if (!client || client.redirectUri !== redirectUri || client.resource.replace(/\/+$/, '') !== def.url.replace(/\/+$/, '')) {
-    client = await registerClient(def.url, redirectUri)
+  if (!client || client.redirectUri !== redirectUri || client.resource.replace(/\/+$/, '') !== app.url.replace(/\/+$/, '')) {
+    client = await registerClient(app.url, redirectUri)
     save(appId, { client: JSON.stringify(client) })
   }
   const login = authorizationUrl(client)
@@ -99,7 +170,7 @@ export async function finishConnect(state: string, code: string): Promise<AppDef
   if (!client) throw new Error('App ist nicht registriert')
   const tokens = await exchangeCode(client, code, p.verifier)
   save(p.appId, { tokens: JSON.stringify(tokens), connected_at: Date.now(), error: '' })
-  return CATALOG.find((a) => a.id === p.appId)!
+  return def(p.appId)!
 }
 
 export function disconnect(appId: string): void {
@@ -108,7 +179,7 @@ export function disconnect(appId: string): void {
 
 /** Legt fest, welche Bots eine App benutzen dürfen. */
 export function setAppBots(appId: string, botIds: string[]): void {
-  if (!CATALOG.some((a) => a.id === appId)) throw new Error('Unbekannte App')
+  if (!def(appId)) throw new Error('Unbekannte App')
   db.prepare('DELETE FROM bot_apps WHERE app_id = ?').run(appId)
   const insert = db.prepare('INSERT OR IGNORE INTO bot_apps (bot_id, app_id) SELECT id, ? FROM bots WHERE id = ?')
   for (const botId of new Set(botIds)) insert.run(appId, botId)
@@ -147,11 +218,11 @@ export async function appServersFor(botId: string): Promise<{ servers: McpServer
   const ids = (db.prepare('SELECT app_id FROM bot_apps WHERE bot_id = ?').all(botId) as { app_id: string }[]).map((r) => r.app_id)
   const servers: McpServers = {}
   const labels: string[] = []
-  for (const def of CATALOG.filter((a) => ids.includes(a.id))) {
-    const tokens = await freshTokens(def.id)
+  for (const app of CATALOG.filter((a) => a.url && ids.includes(a.id))) {
+    const tokens = await freshTokens(app.id)
     if (!tokens) continue
-    servers[def.id] = { type: 'http', url: def.url, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
-    labels.push(def.label)
+    servers[app.id] = { type: 'http', url: app.url!, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
+    labels.push(app.label)
   }
   return { servers, labels }
 }
