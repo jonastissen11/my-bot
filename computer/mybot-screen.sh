@@ -3,13 +3,15 @@
 #   Xvfb (virtueller Monitor) + openbox (Fenster) + tint2 (Startleiste) + pcmanfm (Desktop-Symbole, Dateimanager)
 #   + x11vnc und websockify (Fernsteuerung im Browser) + Chromium mit dauerhaftem Profil und Debug-Port
 #   (den die Bot-Werkzeuge steuern und den du uebernehmen kannst).
-# Aufruf: mybot-screen <slot> <vnc-passwort> <bot-id>   (Slot 1 bis 39)
-# Alles laeuft nur im Container; von aussen ist nur der Websocket-Port 6100+Slot erreichbar, und den nur ueber den My-Bot-Server.
+# Aufruf: MYBOT_VNC_PASS=<passwort> mybot-screen <slot> <bot-id>   (Slot 1 bis 39)
+# Laeuft als eigener Benutzer des Bots (siehe server/src/isolation.ts): Den Bildschirm erreicht nur, wer den X-Schluessel
+# in ~/.Xauthority hat. Von aussen ist nur der Websocket-Port 6100+Slot erreichbar, und den nur ueber den My-Bot-Server.
 set -e
+umask 077
 SLOT="$1"
-PASS="$2"
-BOT="$3"
-[ -n "$SLOT" ] && [ -n "$PASS" ] && [ -n "$BOT" ] || { echo "Aufruf: mybot-screen <slot> <passwort> <bot-id>" >&2; exit 2; }
+BOT="$2"
+PASS="$MYBOT_VNC_PASS"
+[ -n "$SLOT" ] && [ -n "$PASS" ] && [ -n "$BOT" ] || { echo "Aufruf: MYBOT_VNC_PASS=<passwort> mybot-screen <slot> <bot-id>" >&2; exit 2; }
 
 D=$((10 + SLOT))
 RFB=$((5910 + SLOT))
@@ -157,9 +159,15 @@ EOF
 fi
 
 # Nach einem Absturz bleiben Sperrdateien liegen, die einen Neustart verhindern.
-if ! alive xvfb; then rm -f "/tmp/.X$D-lock" "/tmp/.X11-unix/X$D"; fi
+# Neuer Start = neuer X-Schluessel; nur wer ihn hat (dieser Bot), kann den Bildschirm sehen oder bedienen.
+XAUTH="$HOMEDIR/.Xauthority"
+if ! alive xvfb; then
+  rm -f "/tmp/.X$D-lock" "/tmp/.X11-unix/X$D" "$XAUTH"
+  xauth -q -f "$XAUTH" add ":$D" . "$(mcookie)"
+fi
+export XAUTHORITY="$XAUTH"
 
-start xvfb Xvfb ":$D" -screen 0 1280x800x24 -nolisten tcp
+start xvfb Xvfb ":$D" -auth "$XAUTH" -screen 0 1280x800x24 -nolisten tcp
 i=0
 while [ ! -e "/tmp/.X11-unix/X$D" ] && [ "$i" -lt 60 ]; do sleep 0.1; i=$((i + 1)); done
 
@@ -172,6 +180,7 @@ start wm openbox
 start desktop pcmanfm --desktop --profile default
 start panel tint2 -c "$CONF/tint2/tint2rc"
 x11vnc -storepasswd "$PASS" "$DIR/vncpass" >/dev/null 2>&1
+unset MYBOT_VNC_PASS
 start vnc x11vnc -display ":$D" -rfbport "$RFB" -rfbauth "$DIR/vncpass" -localhost -forever -shared -noxdamage -quiet
 start ws websockify --web /usr/share/novnc "$WS" "localhost:$RFB"
 

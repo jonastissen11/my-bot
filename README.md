@@ -74,9 +74,10 @@ Dort laufen `claude` und `codex` mit vollen Werkzeugen; der Container ist die Sa
 - Vom PC sind **nur** diese beiden Ordner eingebunden. Logins liegen im Docker-Volume `mybot-auth`.
 - Der Chat bleibt wie ein Gespräch mit einem Kollegen: Arbeitsschritte (Befehle, Dateien, Suche) erscheinen nicht im Chat, sondern nur im Reiter **Computer → Letzte Aktivität**. Im Chat siehst du Antworten, Freigabe-Karten und „Nachricht gesendet“-Zeilen. „Stopp“ beendet auch die Prozesse im Container.
 - Zeitlimit pro Antwort: 20 Minuten (`TURN_TIMEOUT_MS`).
+- **Jeder Bot hat seinen eigenen Benutzer** (`bot<Slot>`, seit Arbeitsrechner-Version 4, `server/src/isolation.ts`): Seinen Ordner, sein Browser-Profil, seinen Bildschirm, seinen Browser (Debug-Port) und die Gesprächsverläufe seiner KI-Programme erreicht nur er; `/shared` bleibt für alle. My Bot auf dem PC liest und schreibt in den Bot-Ordnern über ACLs mit. Die Anmeldungen der KI-Programme liegen weiter einmal in `mybot-auth`; jeder Bot bekommt vor dem Lauf eine Kopie, erneuerte Anmeldungen gehen danach zurück (die neueste gewinnt). Zugangsdaten von Apps stehen nicht mehr in Befehlszeilen, sondern nur während des Laufs in Dateien im privaten Home. Ohne ACLs (z. B. Windows-Ordner in Docker Desktop) oder mit `MYBOT_ISOLATION=0` laufen die Bots wie früher gemeinsam als `node`.
 
 **Sicherheit:** Bots können im Container alles tun, aber nicht auf deinen PC zugreifen, außer auf die zwei Ordner. Zwei Dinge bleiben:
-die Logins im Volume `mybot-auth` sind für Bots lesbar (deshalb eigene Logins statt deiner PC-Logins, jederzeit widerrufbar), und der Container hat Internet.
+jeder Bot bekommt eine Kopie der Logins aus `mybot-auth` (deshalb eigene Logins statt deiner PC-Logins, jederzeit widerrufbar), und der Container hat Internet.
 Die API von My Bot verlangt einen geheimen Schlüssel (`data/token`, als Cookie), den die Bots nicht kennen. `start.bat` meldet dich automatisch an.
 
 ## Tests
@@ -183,7 +184,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Gespräche zwischen Bots wie bei Grok Bot** (Jonas' Hinweis vom 2026-10-07): Im Chat stehen nur Zeilen „Nachricht gesendet / Nachricht von / Antwort gesendet / Antwort von ◉ Name“, der Inhalt steht im Gespräch „A ⇄ B“. Bots klären Rückfragen erst untereinander, geben Jonas' Antworten an den Teammate weiter und berichten in eigenen Worten statt wörtlich.
    - ✅ **Neue Regeln:** handeln statt ankündigen, ehrlich bei fehlendem Zugang, kurz bei Smalltalk; **Live-Zeile**, was der Bot gerade tut; **Fehler bleiben im Chat sichtbar**; Datei-Links öffnen die Datei.
    - ✅ **Bildschirme schlafen ein** nach 30 Minuten ohne Auftrag/Zuschauer (`SCREEN_IDLE_MINUTES`), sonst stößt der Arbeitsrechner mit vielen Bots an seine Prozessgrenze (jeder Chromium hat über 100 Prozesse); Grenze für neue Container 4096.
-   - Offen: Bots können im Arbeitsrechner die Ordner der anderen Bots lesen (eigener Benutzer pro Bot), Gemini ist im Test sehr langsam (Minuten für ein „Hey“), durchgehende Sitzungen statt Neuaufbau pro Nachricht.
+   - ✅ **Eigener Benutzer pro Bot** im Arbeitsrechner (2026-10-07): Ordner, Browser, Bildschirm, Gesprächsverläufe und App-Zugänge eines Bots sind für die anderen gesperrt; getestet mit zwei Test-Bots in einem Test-Arbeitsrechner (Dateien, Profil, Debug-Port, Bildschirm, VNC, Prozesse) und echten Läufen von Claude und ChatGPT samt Werkzeugen.
+   - Offen: Gemini ist im Test sehr langsam (Minuten für ein „Hey“), durchgehende Sitzungen statt Neuaufbau pro Nachricht.
 8. Apps und Nachrichten:
    - ✅ **Apps verbinden, für alle Anbieter** (Grundgerüst + Notion, 2026-10-06): My Bot hält die Anmeldung und gibt die Apps den Bots von Claude, ChatGPT und Google mit; pro App wählbar, welche Bots sie benutzen dürfen. Siehe [Apps](#apps-notion-gmail-kalender-).
    - ✅ **Marketplace wie bei Grok Bot** (2026-10-07): Suche, Bereiche, „Hinzufügen“/„✓ Hinzugefügt“, „N installiert ›“, rund 20 Apps im Katalog; der Server prüft selbst, welche sich verbinden lassen. Live getestet ist bisher nur Notion.

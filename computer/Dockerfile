@@ -3,6 +3,7 @@ FROM node:22-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git curl wget ca-certificates openssh-client \
+      acl iptables xauth \
       python3 python3-pip python3-venv python-is-python3 \
       ripgrep jq unzip zip less procps tree nano \
       build-essential \
@@ -11,7 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       chromium fonts-liberation fonts-noto-color-emoji fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code @openai/codex @playwright/mcp
+# Die Programme laden ihre Linux-Version als optionales Paket nach; fehlt es (Aussetzer beim Download), bricht der Bau hier ab.
+RUN npm install -g @anthropic-ai/claude-code @openai/codex @playwright/mcp \
+    && claude --version && codex --version
 
 # Spracherkennung für die Diktierfunktion: whisper.cpp läuft offline im Arbeitsrechner, ohne Abo und ohne Cloud.
 # Das Modell „small“ (quantisiert, ca. 190 MB) versteht Deutsch gut und ist auf normalen CPUs schnell genug.
@@ -29,6 +32,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake \
 COPY mybot-screen.sh /usr/local/bin/mybot-screen
 RUN chmod +x /usr/local/bin/mybot-screen
 
+# Getrennte Benutzer pro Bot (server/src/isolation.ts): acl für die Rechte in den Bot-Ordnern, iptables für die
+# Bildschirm-Ports, xauth für den X-Schlüssel jedes Bildschirms.
 # /auth: eigene Logins der CLIs (Docker-Volume), /workspaces: ein Ordner pro Bot (vom PC eingebunden), /shared: für alle Bots,
 # /home/node/profiles: Browser-Profil und Desktop-Einstellungen pro Bot (Docker-Volume), damit Anmeldungen erhalten bleiben
 RUN mkdir -p /auth/claude /auth/codex /auth/gemini /workspaces /shared /home/node/profiles \
@@ -49,7 +54,7 @@ WORKDIR /workspaces
 
 # Version des Arbeitsrechners; muss zu IMAGE_VERSION in server/src/computer.ts passen. Ist sie älter, bietet die App ein Update an.
 # Steht am Ende, damit ein Versionswechsel nicht alle Schichten neu baut.
-LABEL mybot.computer.version="3"
+LABEL mybot.computer.version="4"
 
 # Ein schon vorhandenes Volume /auth bekommt neue Unterordner nicht aus dem Image, deshalb beim Start anlegen.
 CMD ["sh", "-c", "mkdir -p /auth/gemini && exec sleep infinity"]

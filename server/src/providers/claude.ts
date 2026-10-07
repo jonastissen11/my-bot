@@ -1,7 +1,8 @@
 import type { Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
-import { allServers, claudeMcpArgs } from './mcp.js'
+import { randomUUID } from 'node:crypto'
+import { allServers, claudeMcpArgs, claudeMcpConfig } from './mcp.js'
 import { TOOL_SERVER, splitClaudeToolName } from '../tools.js'
 
 const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen im Nutzer-Prompt. Antworte immer in der Sprache des Nutzers.'
@@ -64,9 +65,17 @@ export const claudeProvider: Provider = {
 
   async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall }) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence']
+    const files: { path: string; content: string }[] = []
     if (exec.sandboxed) {
       // Im Container darf Claude alle Werkzeuge frei benutzen; der Container ist die Sandbox.
-      args.push('--permission-mode', 'bypassPermissions', '--max-turns', '40', '--append-system-prompt', SANDBOX_PROMPT, ...claudeMcpArgs(allServers(exec, apps)))
+      args.push('--permission-mode', 'bypassPermissions', '--max-turns', '40', '--append-system-prompt', SANDBOX_PROMPT)
+      const servers = allServers(exec, apps)
+      if (exec.home) {
+        // Die Konfiguration enthält Zugangstokens: als Datei im privaten Home statt in der Befehlszeile
+        const path = `.mybot/mcp-${randomUUID()}.json`
+        files.push({ path, content: claudeMcpConfig(servers) })
+        args.push('--strict-mcp-config', '--mcp-config', `${exec.home}/${path}`)
+      } else args.push(...claudeMcpArgs(servers))
     } else {
       args.push('--tools', '', '--system-prompt', CHAT_PROMPT) // reiner Chat ohne Tools
     }
@@ -83,6 +92,7 @@ export const claudeProvider: Provider = {
     const result = await exec.run({
       command: 'claude',
       args,
+      files,
       stdin: prompt,
       signal,
       onLine(line) {

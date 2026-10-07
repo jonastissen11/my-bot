@@ -47,9 +47,9 @@ export function googleClient(appId: string, redirectUri: string, env: NodeJS.Pro
   }
 }
 
-/** Der MCP-Server einer Google-App für den Arbeitsrechner. */
-export function googleServer(appId: string, accessToken: string): McpServer {
-  const env: Record<string, string> = { MYBOT_GOOGLE_APP: appId, GOOGLE_TOKEN: accessToken }
+/** Ein MCP-Server für alle Google-Apps eines Bots (das Skript steht nur einmal in der Konfiguration). */
+export function googleServer(tokens: Record<string, string>): McpServer {
+  const env: Record<string, string> = { MYBOT_GOOGLE_TOKENS: JSON.stringify(tokens) }
   if (apiBase()) env.GOOGLE_API_BASE = apiBase()!
   return { type: 'stdio', command: 'node', args: ['-e', script], env }
 }

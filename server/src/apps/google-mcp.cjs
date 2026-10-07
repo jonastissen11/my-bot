@@ -1,6 +1,6 @@
 // MCP-Server (stdio) für Gmail, Google Kalender und Google Drive. Läuft im Arbeitsrechner als `node -e <diese Datei>`
-// (keine Datei im Container, kein neues Image) und spricht direkt mit Google; das Zugangstoken kommt per Umgebung
-// (GOOGLE_TOKEN), welche App per MYBOT_GOOGLE_APP (gmail, gcal, gdrive).
+// (keine Datei im Container, kein neues Image) und spricht direkt mit Google. Ein Server für alle Google-Apps eines Bots:
+// MYBOT_GOOGLE_TOKENS = {"gmail": "<Zugangstoken>", "gcal": …} (per Umgebung, nicht in der Befehlszeile).
 // Mails senden und Termine löschen gibt es hier bewusst nicht: Das macht My Bot selbst, erst nach Jonas' Freigabe
 // (Werkzeuge mail_senden und termin_loeschen in tools.ts). Der Server benutzt aus dieser Datei buildMime und sendMail.
 'use strict'
@@ -556,14 +556,14 @@ function toolsFor(app, token, base) {
 
 // ---------- MCP über stdin/stdout ----------
 
-function serve(app) {
-  const tools = toolsFor(app, process.env.GOOGLE_TOKEN || '', process.env.GOOGLE_API_BASE)
+function serve(tokens) {
+  const tools = Object.entries(tokens).flatMap(([app, token]) => toolsFor(app, token, process.env.GOOGLE_API_BASE))
   const send = (m) => process.stdout.write(JSON.stringify(m) + '\n')
   const handle = async (m) => {
     const ok = (result) => send({ jsonrpc: '2.0', id: m.id, result })
     const text = (t, isError) => ok({ content: [{ type: 'text', text: t }], isError: !!isError })
     if (m.method === 'initialize')
-      return ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: app, version: '1' } })
+      return ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'google', version: '1' } })
     if (m.method === 'tools/list') return ok({ tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) })
     if (m.method === 'ping') return ok({})
     if (m.method !== 'tools/call') return send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'unbekannt' } })
@@ -605,4 +605,4 @@ function serve(app) {
 }
 
 if (typeof module !== 'undefined') module.exports = { buildMime, sendMail, toolsFor, parseLocal, googleApi }
-if (process.env.MYBOT_GOOGLE_APP) serve(process.env.MYBOT_GOOGLE_APP)
+if (process.env.MYBOT_GOOGLE_TOKENS) serve(JSON.parse(process.env.MYBOT_GOOGLE_TOKENS))

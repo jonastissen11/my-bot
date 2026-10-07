@@ -4,6 +4,7 @@ import { hostExecutor } from './providers/cli.js'
 import type { Executor } from './providers/types.js'
 import { workspaceDir } from './memory.js'
 import { vncPassword } from './auth.js'
+import { BOTS_GID, prepareBot, syncAuth, type BotAccount } from './isolation.js'
 
 /** Jeder Bot bekommt im Arbeitsrechner einen eigenen Bildschirm (Slot 1 bis 39). */
 export const MAX_SLOTS = 39
@@ -37,21 +38,30 @@ export function assignSlot(botId: string): number {
 const started = new Map<number, number>() // Slot → Zeitpunkt des letzten erfolgreichen Starts
 const STARTED_TTL_MS = 20_000
 
-/** Stellt sicher, dass der Bildschirm des Bots läuft (idempotent, nach einem Neustart des Containers startet er neu). */
-export async function ensureScreen(botId: string): Promise<{ slot: number; display: string }> {
+/**
+ * Stellt sicher, dass der Bildschirm des Bots läuft (idempotent, nach einem Neustart des Containers startet er neu).
+ * Er läuft unter dem eigenen Benutzer des Bots (siehe isolation.ts), sonst als „node“.
+ */
+export async function ensureScreen(botId: string): Promise<{ slot: number; display: string; account: BotAccount | null }> {
   const slot = assignSlot(botId)
+  if (!(await computerReady())) throw new Error('Der Arbeitsrechner läuft nicht')
+  const account = await prepareBot(botId, slot)
   if (Date.now() - (started.get(slot) ?? 0) > STARTED_TTL_MS) {
-    if (!(await computerReady())) throw new Error('Der Arbeitsrechner läuft nicht')
-    const result = await runInContainer(['mybot-screen', String(slot), vncPassword(botId), botId])
+    // Das VNC-Passwort über die Umgebung, nicht in der Befehlszeile (die sieht im Container jeder)
+    const result = await runInContainer(['mybot-screen', String(slot), botId], {
+      env: { MYBOT_VNC_PASS: vncPassword(botId), ...(account ? { HOME: account.home, USER: account.user } : {}) },
+      user: account ? `${account.uid}:${BOTS_GID}` : undefined,
+    })
     if (result.code !== 0) throw new Error(`Bildschirm konnte nicht gestartet werden: ${(result.stderr || result.stdout).trim().slice(-300)}`)
     started.set(slot, Date.now())
   }
   lastUse.set(slot, Date.now())
-  return { slot, display: displayOf(slot) }
+  return { slot, display: displayOf(slot), account }
 }
 
 /** Beendet den Bildschirm eines Bots samt Browser und löscht sein Browser-Profil (beim Löschen des Bots). */
 export async function releaseScreen(botId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/.test(botId)) return // landet in Shell-Befehlen
   const slot = slotOf(botId)
   started.delete(slot ?? -1)
   if (!(await computerReady())) return
@@ -66,20 +76,22 @@ export async function releaseScreen(botId: string): Promise<void> {
     slot ? `for f in ${pidFiles}; do [ -f "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; done` : 'true',
     slot ? `rm -rf /tmp/screen-${slot}` : 'true',
     `rm -rf /home/node/profiles/${botId}`,
+    // Der Ordner gehört dem Benutzer des Bots; der PC darf ihn über ACLs zwar löschen, als root klappt es aber immer
+    `rm -rf /workspaces/${botId}`,
     'true',
   ].join('; ')
-  await runInContainer(['sh', '-c', script])
+  await runInContainer(['sh', '-c', script], { user: 'root' })
 }
 
 /** Löscht Browser-Profile von Bots, die es nicht mehr gibt (z. B. nach einem Absturz beim Löschen). */
 export async function cleanupOrphanProfiles(): Promise<void> {
   if (!(await computerReady())) return
-  const listed = await runInContainer(['ls', '/home/node/profiles'])
+  const listed = await runInContainer(['ls', '/home/node/profiles'], { user: 'root' })
   if (listed.code !== 0) return
   const known = new Set((db.prepare('SELECT id FROM bots').all() as { id: string }[]).map((b) => b.id))
   for (const dir of listed.stdout.split('\n').map((d) => d.trim())) {
     // Nur echte Bot-IDs anfassen, nie etwas anderes.
-    if (/^[0-9a-f-]{36}$/.test(dir) && !known.has(dir)) await runInContainer(['rm', '-rf', `/home/node/profiles/${dir}`])
+    if (/^[0-9a-f-]{36}$/.test(dir) && !known.has(dir)) await runInContainer(['rm', '-rf', `/home/node/profiles/${dir}`], { user: 'root' })
   }
 }
 
@@ -131,7 +143,7 @@ export async function sleepIdleScreens(now = Date.now()): Promise<number[]> {
       '-c',
       `for f in /tmp/screen-${slot}/*.pid; do [ -f "$f" ] && kill -TERM "$(cat "$f")" 2>/dev/null; done; sleep 3; ` +
         `for f in /tmp/screen-${slot}/*.pid; do [ -f "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; rm -f "$f"; done; true`,
-    ]).catch(() => null)
+    ], { user: 'root' }).catch(() => null)
   }
   return idle
 }
@@ -142,10 +154,14 @@ export async function sleepIdleScreens(now = Date.now()): Promise<number[]> {
  */
 export async function executorFor(botId: string): Promise<Executor> {
   if (!(await computerReady())) return hostExecutor(workspaceDir(botId))
+  const slot = assignSlot(botId)
+  // Ohne eigenen Benutzer (Fehler beim Anlegen) nicht weiterarbeiten: sonst sähe der Bot wieder die Ordner der anderen
+  const account = await prepareBot(botId, slot)
+  const sync = account ? (direction: 'in' | 'out') => syncAuth(account, direction) : undefined
   try {
-    const { slot, display } = await ensureScreen(botId)
-    return containerExecutor(botId, display, slot)
+    const { display } = await ensureScreen(botId)
+    return containerExecutor(botId, display, slot, account, sync)
   } catch {
-    return containerExecutor(botId)
+    return containerExecutor(botId, undefined, undefined, account, sync)
   }
 }
