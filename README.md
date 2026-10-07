@@ -25,12 +25,16 @@ Ohne laufenden Arbeitsrechner antworten die Bots nur mit Text, über die CLIs au
 
 ## Apps (Notion, Gmail, Kalender …)
 
-Unten links **Apps verbinden** → bei der App **Verbinden**: Es öffnet sich die Anmeldeseite der App, danach kommst du auf eine Seite „… ist verbunden“ zurück. Anschließend wählst du im selben Dialog, **welche Bots** die App benutzen dürfen (ohne Auswahl darf es keiner).
+Unten links **Apps verbinden** öffnet den **Marketplace** (wie bei Grok Bot): Suche, Bereiche „Für dich“, „Empfohlen“ und nach Kategorie, oben rechts „N installiert ›“. Bei einer App **Hinzufügen**: Es öffnet sich die Anmeldeseite der App, danach kommst du auf eine Seite „… ist verbunden“ zurück, und der Marketplace zeigt die Details der App. Dort wählst du, **welche Bots** sie benutzen dürfen (ohne Auswahl darf es keiner). Ein Klick auf eine Karte öffnet jederzeit die Details (Bots ändern, *Entfernen*).
+
+- **Welche Apps gehen:** Der Server prüft einmal am Tag selbst, welche Apps die automatische Anmeldung erlauben (nur öffentliche Metadaten, registriert wird erst beim Hinzufügen). Apps, die das nicht erlauben (der Anbieter lässt nur eigens freigeschaltete Programme zu), stehen als „Nicht möglich“ da; Gmail, Google Kalender und Google Drive als „Bald“. „Für dich“ zeigt nur Apps, die sicher gehen.
+- **Symbole** holt der Server einmal über den Favicon-Dienst von Google und speichert sie in `data/app-icons`; ohne Internet erscheint der Anfangsbuchstabe.
+- Den Stand der **KI-Abos** (Claude, ChatGPT, Google im Arbeitsrechner) zeigen jetzt die **Einstellungen**.
 
 - My Bot hält die Anmeldung selbst (Tabelle `apps` in `data/mybot.db`, wird mitgesichert) und erneuert die Zugangstokens vor jedem Auftrag. Die Bots bekommen die App als MCP-Server mitgegeben, für alle drei CLIs (`server/src/providers/mcp.ts`): Claude per `--mcp-config` (mit `--strict-mcp-config`, die Connectors aus dem claude.ai-Konto bleiben also aus), Codex per `-c mcp_servers…`, Antigravity über eine Datei `.agents/mcp_config.json` im Ordner des Bots, die nach dem Auftrag wieder gelöscht wird.
 - Anmeldung nach dem MCP-Standard (`server/src/apps/oauth.ts`): My Bot findet die Anmeldeadressen selbst und registriert sich bei der App, es braucht keine Einrichtung beim Anbieter. Die Rückleitung geht an `PUBLIC_URL/api/apps/callback` (ohne `PUBLIC_URL` an `http://127.0.0.1:3001`), muss also in dem Browser erreichbar sein, in dem du dich anmeldest.
 - Apps gibt es nur im Arbeitsrechner; ohne ihn antworten die Bots nur mit Text.
-- Neue Apps mit Standard-Anmeldung kommen in den Katalog in `server/src/apps/store.ts`.
+- Neue Apps mit Standard-Anmeldung kommen in den Katalog in `server/src/apps/store.ts` (mit Kategorie und Internetadresse für das Symbol). Oberfläche: `web/src/Marketplace.tsx`.
 
 ## Modell wechseln
 
@@ -151,6 +155,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 6. ✅ Dateianhänge, einklappbare Bereiche
 7. Apps und Nachrichten:
    - ✅ **Apps verbinden, für alle Anbieter** (Grundgerüst + Notion, 2026-10-06): My Bot hält die Anmeldung und gibt die Apps den Bots von Claude, ChatGPT und Google mit; pro App wählbar, welche Bots sie benutzen dürfen. Siehe [Apps](#apps-notion-gmail-kalender-).
+   - ✅ **Marketplace wie bei Grok Bot** (2026-10-07): Suche, Bereiche, „Hinzufügen“/„✓ Hinzugefügt“, „N installiert ›“, rund 20 Apps im Katalog; der Server prüft selbst, welche sich verbinden lassen. Live getestet ist bisher nur Notion.
+   - ✅ **Schriftgrößen wie bei Grok Bot** (Seitenleiste, Chat, Eingabefeld; gemessen an Jonas' Screenshot) und schlichter Knopf „Apps verbinden“.
    - Offen: **Gmail, Google Kalender, Google Drive** (eigene Google-Anbindung, braucht einmalig ein OAuth-Projekt in der Google Cloud Console), weitere Apps, Antworten/Reaktionen auf Nachrichten
 8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.

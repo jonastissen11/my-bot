@@ -4,7 +4,8 @@ import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
 import { ChatView } from './ChatView'
 import { RightPanel } from './RightPanel'
-import { ConnectionsDialog, GroupDialog, NewBotDialog, PromptDialog, SettingsDialog } from './Dialogs'
+import { GroupDialog, NewBotDialog, PromptDialog, SettingsDialog } from './Dialogs'
+import { Marketplace } from './Marketplace'
 import { NewChatPalette } from './NewChatPalette'
 import { PairView } from './PairView'
 import { LoginScreen, useAuth } from './Login'
@@ -305,8 +306,8 @@ export function App() {
           }}
         />
       )}
-      {dialog?.type === 'settings' && <SettingsDialog onClose={close} />}
-      {dialog?.type === 'connections' && <ConnectionsDialog providers={providers} status={status} bots={bots} onClose={close} />}
+      {dialog?.type === 'settings' && <SettingsDialog providers={providers} status={status} onClose={close} />}
+      {dialog?.type === 'connections' && <Marketplace bots={bots} onClose={close} />}
     </div>
   )
 }

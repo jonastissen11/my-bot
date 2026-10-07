@@ -30,8 +30,17 @@ const getJson = async (url: string): Promise<any> => {
   return res.json()
 }
 
-/** Findet heraus, wo man sich für einen MCP-Server anmeldet, und registriert My Bot dort als App. */
-export async function registerClient(resource: string, redirectUri: string): Promise<OAuthClient> {
+interface Discovery {
+  /** Metadaten des MCP-Servers (RFC 9728) */
+  prm: any
+  /** Metadaten des Anmeldedienstes (RFC 8414) */
+  as: any
+  /** Berechtigungen aus der 401-Antwort, falls genannt */
+  scope?: string
+}
+
+/** Schritte 1 und 2: findet heraus, wo man sich für einen MCP-Server anmeldet. Registriert noch nichts. */
+async function discover(resource: string): Promise<Discovery> {
   // Schritt 1: Metadaten des Servers (Verweis aus der 401-Antwort, sonst der übliche Ort)
   const probe = await fetch(resource, {
     method: 'POST',
@@ -39,6 +48,7 @@ export async function registerClient(resource: string, redirectUri: string): Pro
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'My Bot', version: '1' } } }),
     signal: AbortSignal.timeout(15_000),
   })
+  await probe.body?.cancel().catch(() => {})
   const header = probe.headers.get('www-authenticate') ?? ''
   const url = new URL(resource)
   const metadataUrl = /resource_metadata="([^"]+)"/.exec(header)?.[1] ?? `${url.origin}/.well-known/oauth-protected-resource${url.pathname}`
@@ -52,6 +62,21 @@ export async function registerClient(resource: string, redirectUri: string): Pro
   const as =
     (await getJson(`${issuerUrl.origin}/.well-known/oauth-authorization-server${path}`).catch(() => null)) ??
     (await getJson(`${issuerUrl.origin}/.well-known/openid-configuration${path}`))
+  return { prm, as, scope }
+}
+
+/**
+ * Lässt sich My Bot bei dieser App selbst anmelden? Prüft nur die öffentlichen Metadaten (Schritte 1 und 2),
+ * registriert nichts. Nicht jede App erlaubt die automatische Registrierung (z. B. Slack, GitHub).
+ */
+export async function supportsSelfRegistration(resource: string): Promise<boolean> {
+  const { as } = await discover(resource)
+  return !!(as?.authorization_endpoint && as?.token_endpoint && as?.registration_endpoint)
+}
+
+/** Findet heraus, wo man sich für einen MCP-Server anmeldet, und registriert My Bot dort als App. */
+export async function registerClient(resource: string, redirectUri: string): Promise<OAuthClient> {
+  const { prm, as, scope } = await discover(resource)
   if (!as.authorization_endpoint || !as.token_endpoint) throw new Error('Der Anmeldedienst nennt keine Anmeldeadressen')
   if (!as.registration_endpoint) throw new Error('Diese App erlaubt keine automatische Registrierung')
 
