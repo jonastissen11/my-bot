@@ -128,7 +128,6 @@ export interface ComputerStatus {
   error: string
   log: string[]
 }
-export type Activity = Step & { at: number }
 export type Schedule = { type: 'interval'; minutes: number } | { type: 'daily'; time: string; days: number[] }
 export interface Routine {
   id: string
@@ -191,7 +190,6 @@ export const api = {
   deleteBot: (id: string) => request<unknown>(`/bots/${id}`, { method: 'DELETE' }),
   memory: (id: string) => request<{ content: string }>(`/bots/${id}/memory`),
   saveMemory: (id: string, content: string) => request<unknown>(`/bots/${id}/memory`, json('PUT', { content })),
-  activity: (id: string) => request<Activity[]>(`/bots/${id}/activity`),
   computer: () => request<ComputerStatus>('/computer'),
   setupComputer: (rebuild = false) => request<unknown>('/computer/setup', json('POST', { rebuild })),
   restartComputer: () => request<unknown>('/computer/restart', { method: 'POST' }),

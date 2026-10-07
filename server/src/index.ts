@@ -414,7 +414,6 @@ app.delete<{ Params: { id: string } }>('/api/bots/:id', async (req) => {
   return { ok: true }
 })
 
-/** Die letzten Arbeitsschritte eines Bots (für den Reiter „Computer"). */
 /** Das private Gespräch zweier Bots: alle Nachrichten, die sie sich gegenseitig geschickt haben, in zeitlicher Reihenfolge. */
 app.get<{ Params: { a: string; b: string } }>('/api/bots/:a/with/:b', async (req) => {
   const out: { id: string; from: string; to: string; content: string; priority: boolean; created_at: number }[] = []
@@ -435,16 +434,6 @@ app.get<{ Params: { a: string; b: string } }>('/api/bots/:a/with/:b', async (req
     }
   }
   return out.sort((x, y) => x.created_at - y.created_at)
-})
-
-app.get<{ Params: { id: string } }>('/api/bots/:id/activity', async (req) => {
-  const rows = all<{ steps: string; created_at: number }>(
-    "SELECT steps, created_at FROM messages WHERE bot_id = ? AND steps IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 15",
-    req.params.id,
-  )
-  return rows
-    .flatMap((r) => (JSON.parse(r.steps) as Step[]).filter((s) => s.kind !== 'note').map((s) => ({ ...s, at: r.created_at })))
-    .slice(0, 60)
 })
 
 app.get<{ Params: { id: string } }>('/api/bots/:id/memory', async (req) => ({

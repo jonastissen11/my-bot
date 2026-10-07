@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type RFB from '@novnc/novnc'
-import { api, type Activity, type Bot, type ComputerStatus } from './api'
+import { api, type Bot, type ComputerStatus } from './api'
 
 export const LOGIN_COMMANDS: Record<string, string> = {
   claude: 'docker exec -it mybot-computer claude auth login',
@@ -8,8 +8,8 @@ export const LOGIN_COMMANDS: Record<string, string> = {
   google: 'docker exec -it mybot-computer agy',
 }
 
-/** Der Reiter „Computer“: der Bildschirm des Bots (live, zum Übernehmen) und seine letzte Aktivität. */
-export function ComputerTab({ bot, revision }: { bot: Bot; revision: number }) {
+/** Der Reiter „Computer“: der Bildschirm des Bots (live, zum Übernehmen). */
+export function ComputerTab({ bot }: { bot: Bot }) {
   const [status, setStatus] = useState<ComputerStatus | null>(null)
   const [error, setError] = useState('')
 
@@ -40,7 +40,6 @@ export function ComputerTab({ bot, revision }: { bot: Bot; revision: number }) {
         </button>
       )}
       {error && <div className="banner">{error}</div>}
-      <ActivityLog botId={bot.id} revision={revision} />
     </div>
   )
 }
@@ -104,15 +103,16 @@ function UpdateCard({ status, onChanged }: { status: ComputerStatus; onChanged: 
 
 /**
  * Der Bildschirm eines Bots (noVNC über die geschützte Brücke des Servers). Standardmäßig nur zum Zuschauen;
- * „Übernehmen“ schaltet Maus und Tastatur frei, zum Beispiel für Anmeldungen, Codes oder CAPTCHAs.
+ * „Übernehmen“ schaltet Maus und Tastatur frei, zum Beispiel für Anmeldungen, Codes oder CAPTCHAs, und zeigt den Bildschirm
+ * groß im ganzen Fenster von My Bot (wie bei Grok Bot, kein Vollbild über den ganzen Monitor).
  */
 function ScreenView({ bot }: { bot: Bot }) {
   const host = useRef<HTMLDivElement>(null)
-  const frame = useRef<HTMLDivElement>(null)
   const rfbRef = useRef<InstanceType<typeof RFB> | null>(null)
   const [phase, setPhase] = useState<'starting' | 'live' | 'error'>('starting')
   const [error, setError] = useState('')
   const [control, setControl] = useState(false)
+  const [big, setBig] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -161,9 +161,26 @@ function ScreenView({ bot }: { bot: Bot }) {
     if (control) rfb.focus()
   }, [control, phase])
 
+  // Escape verkleinert wieder, solange du nicht steuerst (dann gehört Escape dem Bildschirm des Bots)
+  useEffect(() => {
+    if (!big || control) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setBig(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [big, control])
+
+  const takeOver = () => {
+    setControl(true)
+    setBig(true)
+  }
+  const giveBack = () => {
+    setControl(false)
+    setBig(false)
+  }
+
   return (
     <div className="screen-wrap">
-      <div ref={frame} className={`screen-frame ${control ? 'control' : ''}`}>
+      <div className={`screen-frame ${control ? 'control' : ''} ${big ? 'big' : ''}`}>
         <div ref={host} className="screen-host" />
         {phase !== 'live' && (
           <div className="screen-message">
@@ -183,41 +200,19 @@ function ScreenView({ bot }: { bot: Bot }) {
         )}
         {phase === 'live' && (
           <div className="screen-toolbar">
-            <button className={`pill-btn ${control ? '' : 'on'}`} onClick={() => setControl((c) => !c)}>
+            <button className={`pill-btn ${control ? '' : 'on'}`} onClick={control ? giveBack : takeOver}>
               {control ? 'Zurückgeben' : 'Übernehmen'}
             </button>
-            <button className="pill-btn" title="Vollbild" onClick={() => frame.current?.requestFullscreen?.()}>⛶</button>
+            {big ? (
+              <button className="pill-btn" title="Verkleinern" onClick={giveBack}>Verkleinern</button>
+            ) : (
+              <button className="pill-btn" title="Groß ansehen" onClick={() => setBig(true)}>⤢</button>
+            )}
           </div>
         )}
         {phase === 'live' && control && <div className="screen-badge">Du steuerst gerade</div>}
       </div>
       <span className="muted screen-caption">Bildschirm von {bot.name}</span>
-    </div>
-  )
-}
-
-const ICON: Record<string, string> = { command: '>_', edit: '✎', read: '▤', search: '⌕', web: '◍', tool: '⚙' }
-
-export function ActivityLog({ botId, revision }: { botId: string; revision: number }) {
-  const [items, setItems] = useState<Activity[] | null>(null)
-  useEffect(() => {
-    api.activity(botId).then(setItems).catch(() => setItems([]))
-  }, [botId, revision])
-
-  if (!items) return null
-  return (
-    <div className="activity">
-      <h4>Letzte Aktivität</h4>
-      {items.length === 0 ? (
-        <p className="muted">Noch keine Arbeitsschritte.</p>
-      ) : (
-        items.slice(0, 20).map((a, i) => (
-          <div key={`${a.id}-${i}`} className={`activity-row ${a.status}`}>
-            <span className="step-icon">{ICON[a.kind] ?? '•'}</span>
-            <span className={`step-title ${a.kind === 'command' ? 'mono' : ''}`} title={a.title}>{a.title}</span>
-          </div>
-        ))
-      )}
     </div>
   )
 }

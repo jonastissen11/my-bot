@@ -58,7 +58,7 @@ Im Chat **`/model`** eingeben und Enter drücken: Über dem Eingabefeld erschein
 
 ## Bildschirm der Bots (Cloud Computer)
 
-Jeder Bot hat im Arbeitsrechner einen **eigenen Desktop** (virtueller Bildschirm 1280×800): Startleiste unten mit **Browser** (Chromium), **Terminal**, **Dateimanager** (öffnet den Ordner des Bots, `/shared` als „Gemeinsam“) und **Texteditor**, dazu Desktop-Symbole und Fensterverwaltung. Das Terminal läuft im Ordner des Bots; Einstellungen des Desktops liegen pro Bot im Volume `mybot-profiles`. Im Reiter **Computer** siehst du ihn live; mit **Übernehmen** steuerst du Maus und Tastatur selbst (grüner Rahmen, „Zurückgeben“ gibt ihn wieder frei), zum Beispiel für Anmeldungen, Codes oder CAPTCHAs.
+Jeder Bot hat im Arbeitsrechner einen **eigenen Desktop** (virtueller Bildschirm 1280×800): Startleiste unten mit **Browser** (Chromium), **Terminal**, **Dateimanager** (öffnet den Ordner des Bots, `/shared` als „Gemeinsam“) und **Texteditor**, dazu Desktop-Symbole und Fensterverwaltung. Das Terminal läuft im Ordner des Bots; Einstellungen des Desktops liegen pro Bot im Volume `mybot-profiles`. Im Reiter **Computer** siehst du ihn live; mit **Übernehmen** steuerst du Maus und Tastatur selbst; der Bildschirm wird dann groß im Fenster von My Bot gezeigt (kein Vollbild über den ganzen Monitor, wie bei Grok Bot; „Zurückgeben“ gibt ihn wieder frei, ⤢ zeigt ihn groß nur zum Zuschauen), zum Beispiel für Anmeldungen, Codes oder CAPTCHAs.
 
 - Die Bots steuern denselben Browser über ein Playwright-Werkzeug (`browser_…`). Der Browser läuft dauerhaft mit eigenem Profil pro Bot (Docker-Volume `mybot-profiles`), Anmeldungen bleiben also zwischen Aufträgen erhalten.
 - Braucht ein Bot dich (Login, 2FA, CAPTCHA), bittet er per Freigabe-Karte darum, kurz zu übernehmen.
@@ -72,7 +72,7 @@ Dort laufen `claude` und `codex` mit vollen Werkzeugen; der Container ist die Sa
 
 - Jeder Bot arbeitet in `/workspaces/<id>` (= `data/workspaces/<id>` auf dem PC, erscheint in der **Bibliothek**). `/shared` (= `data/shared`) sehen alle Bots.
 - Vom PC sind **nur** diese beiden Ordner eingebunden. Logins liegen im Docker-Volume `mybot-auth`.
-- Der Chat bleibt wie ein Gespräch mit einem Kollegen: Arbeitsschritte (Befehle, Dateien, Suche) erscheinen nicht im Chat, sondern nur im Reiter **Computer → Letzte Aktivität**. Im Chat siehst du Antworten, Freigabe-Karten und „Nachricht gesendet“-Zeilen. „Stopp“ beendet auch die Prozesse im Container.
+- Der Chat bleibt wie ein Gespräch mit einem Kollegen: Arbeitsschritte (Befehle, Dateien, Suche) erscheinen nicht im Chat; während der Bot arbeitet, zeigt eine Live-Zeile, was er gerade tut. Im Chat siehst du Antworten, Freigabe-Karten und „Nachricht gesendet“-Zeilen. „Stopp“ beendet auch die Prozesse im Container.
 - Zeitlimit pro Antwort: 20 Minuten (`TURN_TIMEOUT_MS`).
 - **Jeder Bot hat seinen eigenen Benutzer** (`bot<Slot>`, seit Arbeitsrechner-Version 4, `server/src/isolation.ts`): Seinen Ordner, sein Browser-Profil, seinen Bildschirm, seinen Browser (Debug-Port) und die Gesprächsverläufe seiner KI-Programme erreicht nur er; `/shared` bleibt für alle. My Bot auf dem PC liest und schreibt in den Bot-Ordnern über ACLs mit. Die Anmeldungen der KI-Programme liegen weiter einmal in `mybot-auth`; jeder Bot bekommt vor dem Lauf eine Kopie, erneuerte Anmeldungen gehen danach zurück (die neueste gewinnt). Zugangsdaten von Apps stehen nicht mehr in Befehlszeilen, sondern nur während des Laufs in Dateien im privaten Home. Ohne ACLs (z. B. Windows-Ordner in Docker Desktop) oder mit `MYBOT_ISOLATION=0` laufen die Bots wie früher gemeinsam als `node`.
 
@@ -199,6 +199,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
    - ✅ **Mac-App als Client des Heimservers** (2026-10-07): GitHub baut `.dmg` für Apple-Chip und Intel, siehe [Mac](#mac). Ein Test auf einem echten Mac steht noch aus.
    - Offen: **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
+   - Offen, für die iOS-App (Jonas' Wunsch vom 2026-10-07): **Apple-Design als zweite Variante**, wie iMessage mit Liquid Glass (durchscheinende, verschwommene Flächen, iMessage-Sprechblasen). Das jetzige Design bleibt.
 10. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
    - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
