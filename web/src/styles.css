@@ -445,7 +445,7 @@ button.me:hover { filter: brightness(1.15); }
 .conv[draggable="true"] { cursor: pointer; }
 
 /* ---------- Handy-Ansicht (eine Spalte) ---------- */
-html { height: var(--vvh, 100%); }
+html { height: var(--vvh, 100dvh); }
 body, #root { height: 100%; }
 body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, a, .conv, .tile { touch-action: manipulation; }
@@ -471,7 +471,9 @@ button, a, .conv, .tile { touch-action: manipulation; }
 .app.mobile .messages { padding: calc(64px + env(safe-area-inset-top)) 10px 10px; }
 .app.mobile .msg, .app.mobile .msg.user { max-width: 92%; }
 .app.mobile .msg.bot.grouped { max-width: 96%; }
-.app.mobile .composer-wrap { padding: 6px 10px calc(10px + env(safe-area-inset-bottom)); }
+.app.mobile .composer-wrap { padding: 6px 10px max(8px, env(safe-area-inset-bottom)); }
+/* Mit offener Tastatur liegt das Eingabefeld direkt darüber, ohne Abstand für den Home-Balken */
+html.keyboard .app.mobile .composer-wrap { padding-bottom: 8px; }
 .app.mobile .pending-files { margin-bottom: 6px; }
 .app.mobile .right { position: fixed; inset: 0; z-index: 35; width: 100%; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .app.mobile .toasts { top: calc(10px + env(safe-area-inset-top)); bottom: auto; right: 10px; left: 10px; width: auto; }
