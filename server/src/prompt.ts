@@ -24,7 +24,7 @@ function attachedFiles(m: Message): string {
   }
 }
 
-export function buildPrompt(opts: {
+export interface PromptOptions {
   bot: Bot
   others: Bot[]
   /** Alle anderen Teammates, an die dieser Bot privat schreiben kann. */
@@ -40,12 +40,13 @@ export function buildPrompt(opts: {
   hasScreen?: boolean
   /** Verbundene Apps, die der Bot benutzen darf (z. B. „Notion“). */
   apps?: string[]
-}): string {
-  const { bot, others, team, history, botNames, userName, sandboxed, cwd, hasScreen, apps = [] } = opts
-  const memory = readMemory(bot.id).trim()
+}
 
+/** Nachrichten so, wie der Bot sie im Prompt sieht („[Name]: Text“, Aufträge, Antworten, private Nachrichten …). */
+export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'bot' | 'botNames' | 'userName'>): string[] {
+  const { bot, botNames, userName } = opts
   const nameOf = (id: string | null | undefined) => (id && botNames.get(id)) || 'Teammate'
-  const lines = history.filter((m) => m.source !== 'error').slice(-HISTORY_LIMIT).map((m) => {
+  return messages.filter((m) => m.source !== 'error').map((m) => {
     // Private Nachricht eines Teammates an diesen Bot.
     const inbound = /^from-bot:([^:]+):(\d)$/.exec(m.source ?? '')
     if (inbound) {
@@ -79,6 +80,19 @@ export function buildPrompt(opts: {
     }
     return `[${who}]: ${m.content}${sent}${attachedFiles(m)}`
   })
+}
+
+/**
+ * Der feste Teil des Prompts: wer der Bot ist, seine Regeln und Werkzeuge, ohne Gedächtnis und Gespräch.
+ * Ändert er sich (Rolle, Team, Apps …), beginnt ein durchgehendes Gespräch von vorn (siehe sessions.ts).
+ */
+export const promptHeader = (opts: Omit<PromptOptions, 'history'>): string => {
+  const { intro, body } = headerParts(opts)
+  return [...intro, ...body].join('\n\n')
+}
+
+function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; body: string[] } {
+  const { bot, others, team, userName, sandboxed, cwd, hasScreen, apps = [] } = opts
 
   const teamList = team.map((t) => `${t.name}${t.role ? ` (${t.role})` : ''}`).join('; ')
   const rules = sandboxed
@@ -100,7 +114,6 @@ export function buildPrompt(opts: {
               `- Brauchst du etwas, das nur ${userName} tun kann (Passwort, Anmelde-Code, CAPTCHA), sag es in einem Satz und frag mit dem Werkzeug freigabe_anfragen, ob er kurz deinen Bildschirm übernimmt.`,
             ]
           : []),
-        `- Jetzt ist ${now()}.`,
         ...(apps.length
           ? [
               `- Verbundene Apps von ${userName}: ${apps.join(', ')}. Du erreichst sie über ihre Werkzeuge (Namen enthalten den App-Namen) mit ${userName}s Konto; benutze sie statt des Browsers.`,
@@ -156,15 +169,41 @@ export function buildPrompt(opts: {
       ].join('\n')
     : ''
 
+  return {
+    intro: [`Du bist ${bot.name}, ein persönlicher KI-Teammate von ${userName}.`, bot.role && `Deine Rolle: ${bot.role}`, bot.instructions && `Zusätzliche Anweisungen:\n${bot.instructions}`].filter(
+      (x): x is string => !!x,
+    ),
+    body: [rules.join('\n'), group].filter(Boolean),
+  }
+}
+
+const memorySection = (botId: string) => `# Dein Gedächtnis\n${readMemory(botId).trim() || '(noch leer)'}`
+const closing = (bot: Bot) => `Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+
+/** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
+export function buildPrompt(opts: PromptOptions): string {
+  const { intro, body } = headerParts(opts)
+  const lines = formatMessages(opts.history.filter((m) => m.source !== 'error').slice(-HISTORY_LIMIT), opts)
   return [
-    `Du bist ${bot.name}, ein persönlicher KI-Teammate von ${userName}.`,
-    bot.role && `Deine Rolle: ${bot.role}`,
-    bot.instructions && `Zusätzliche Anweisungen:\n${bot.instructions}`,
-    `# Dein Gedächtnis\n${memory || '(noch leer)'}`,
-    rules.join('\n'),
-    group,
+    // Gedächtnis gleich nach Rolle und Anweisungen, vor den Regeln
+    ...intro,
+    memorySection(opts.bot.id),
+    ...body,
     `# Bisheriges Gespräch\n${lines.join('\n\n')}`,
-    `Antworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`,
+    closing(opts.bot),
+  ].join('\n\n')
+}
+
+/**
+ * Prompt für ein fortgesetztes Gespräch: Der Bot kennt Regeln und Verlauf schon, er bekommt nur, was seit seiner letzten
+ * Antwort dazugekommen ist (und sein Gedächtnis, falls es jemand anderes geändert hat).
+ */
+export function buildFollowUp(opts: Pick<PromptOptions, 'bot' | 'botNames' | 'userName'> & { messages: Message[]; memoryChanged: boolean }): string {
+  const lines = formatMessages(opts.messages, opts)
+  return [
+    opts.memoryChanged && `${memorySection(opts.bot.id)} (wurde geändert, gilt ab jetzt)`,
+    `# Neu seit deiner letzten Antwort\n${lines.join('\n\n') || '(keine neuen Nachrichten; mach weiter, falls noch etwas offen ist)'}`,
+    closing(opts.bot),
   ]
     .filter(Boolean)
     .join('\n\n')

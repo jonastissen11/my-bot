@@ -87,7 +87,9 @@ export const codexProvider: Provider = {
     ]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall }) {
+  resumable: true,
+
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall, session, onSession }) {
     // Codex meldet das Modell nicht im Ereignisstrom; deshalb vorher aus Auswahl bzw. Standard bestimmen.
     if (onModel) {
       const { list, standard } = await codexModels(exec)
@@ -95,7 +97,17 @@ export const codexProvider: Provider = {
       if (slug) onModel(list.find((m) => m.slug === slug)?.name ?? slug)
     }
     // -i nimmt mehrere Dateien; die folgende Option (--json) beendet die Liste.
-    const args = ['exec', ...(images?.length ? ['-i', ...images] : []), '--json', '--skip-git-repo-check', '-C', exec.cwd]
+    // Fortsetzen: `codex exec resume` kennt kein -C, der Ordner ist ohnehin das aktuelle Verzeichnis (und in der Sitzung gespeichert)
+    const resume = session?.resume
+    const args = [
+      'exec',
+      ...(resume ? ['resume'] : []),
+      ...(images?.length ? ['-i', ...images] : []),
+      '--json',
+      '--skip-git-repo-check',
+      ...(resume ? [] : ['-C', exec.cwd]),
+      ...(session ? [] : ['--ephemeral']),
+    ]
     // Im Container ist Codex frei (der Container ist die Sandbox); auf dem PC bleibt es beim Lesemodus.
     // Mit eigenem Benutzer hat der Bot sein eigenes CODEX_HOME: die Server (mit Zugangstokens) kommen dort in die config.toml
     // statt in die Befehlszeile. Ohne Trennung teilen sich alle Bots CODEX_HOME, dann bleibt es bei -c.
@@ -107,6 +119,7 @@ export const codexProvider: Provider = {
       assertSafeModel(model)
       args.push('-m', model)
     }
+    if (resume) args.push(resume)
     args.push('-') // Prompt von stdin lesen
 
     let segment: string[] = []
@@ -124,7 +137,9 @@ export const codexProvider: Provider = {
         } catch {
           return
         }
-        if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
+        if (ev.type === 'thread.started' && typeof ev.thread_id === 'string') {
+          if (session) onSession?.(ev.thread_id)
+        } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
           onDelta(segment.length ? `\n\n${ev.item.text}` : ev.item.text)
           segment.push(ev.item.text)
         } else if ((ev.type === 'item.started' || ev.type === 'item.completed') && ev.item?.type === 'mcp_tool_call' && ev.item.server === TOOL_SERVER) {

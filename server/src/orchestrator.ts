@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { db, type Bot, type Chat, type Message } from './db.js'
 import { providers } from './providers/index.js'
 import type { Step } from './providers/types.js'
-import { MarkerStreamFilter, appendMemory, extractMarkers } from './memory.js'
+import { MarkerStreamFilter, appendMemory, extractMarkers, readMemory } from './memory.js'
 import { executorFor, touchScreen } from './screens.js'
-import { buildPrompt } from './prompt.js'
+import { buildFollowUp, buildPrompt, promptHeader } from './prompt.js'
+import { dropSession, hash, latestMessage, newMessages, saveSession, usableSession } from './sessions.js'
 import { createRoutine } from './routines.js'
 import { describeSchedule, scheduleFromAttrs } from './schedule.js'
 import { changed, notify } from './events.js'
@@ -164,7 +165,7 @@ export async function runRound(opts: {
       const history = db
         .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
         .all(chat.id) as unknown as Message[]
-      const prompt = buildPrompt({
+      const promptOpts = {
         bot,
         others: bots.filter((b) => b.id !== bot.id),
         team: allBots().filter((b) => b.id !== bot.id),
@@ -175,21 +176,37 @@ export async function runRound(opts: {
         cwd: exec.cwd,
         hasScreen: !!exec.display,
         apps: apps.labels,
-      })
+      }
+
+      // Durchgehendes Gespräch (nur im Arbeitsrechner): Sitzung fortsetzen und nur das Neue schicken, sonst neu anfangen
+      const resumable = exec.sandboxed && !!provider.resumable
+      const headerHash = hash(promptHeader(promptOpts))
+      const cursor = latestMessage(chat.id)
+      let session = resumable ? usableSession(bot.id, chat.id, { provider: bot.provider, model: bot.model, headerHash }) : null
+      let sessionId = ''
+      const promptFor = (s: typeof session) =>
+        s
+          ? buildFollowUp({ bot, botNames, userName, messages: newMessages(chat.id, bot.id, s.cursor), memoryChanged: hash(readMemory(bot.id)) !== s.memory_hash })
+          : buildPrompt(promptOpts)
 
       const images = (opts.attachments ?? [])
         .filter((a) => isImage(a.mime))
         .map((a) => (exec.sandboxed ? `${exec.cwd}/${INBOX}/${a.saved}` : join(exec.cwd, INBOX, a.saved)))
 
-      const full = await provider.run({
-        prompt,
+      // Hat der Bot schon etwas gezeigt? Dann darf ein fehlgeschlagenes Fortsetzen nicht neu gestartet werden.
+      let streamed = false
+      const attempt = (s: typeof session) => provider.run({
+        prompt: promptFor(s),
         images,
         model: bot.model,
         exec,
         apps: { ...apps.servers, ...tools },
         onToolCall: (call) => toolCalls.push(call),
         signal: turnSignal,
+        session: resumable ? { resume: s?.session_id } : undefined,
+        onSession: (id) => (sessionId = id),
         onDelta: (text) => {
+          streamed = true
           raw += text
           const shown = filter.push(text)
           if (shown) {
@@ -198,6 +215,7 @@ export async function runRound(opts: {
           }
         },
         onSegmentEnd: () => {
+          streamed = true
           // Alles, was bisher als Text kam, war ein Zwischenkommentar vor der Tool-Arbeit.
           visible += filter.flush()
           notes.push(...extractMarkers(raw).notes)
@@ -207,10 +225,25 @@ export async function runRound(opts: {
           filter = new MarkerStreamFilter()
           emit({ type: 'segment_reset', botId: bot.id })
         },
-        onStep: upsert,
+        onStep: (step) => {
+          streamed = true
+          upsert(step)
+        },
         // Für die Modellauswahl: welches Modell steckt gerade hinter „sonnet“, „Standard“ …
         onModel: (name) => rememberModel(bot.provider, bot.model, name),
       })
+
+      let full: string
+      try {
+        full = await attempt(session)
+      } catch (e) {
+        // Sitzung nicht mehr da (z. B. Arbeitsrechner neu aufgesetzt) oder kaputt: einmal mit vollständigem Prompt neu anfangen
+        if (!session || streamed || turnSignal.aborted) throw e
+        dropSession(bot.id, chat.id)
+        session = null
+        sessionId = ''
+        full = await attempt(null)
+      }
 
       touchScreen(bot.id) // Bildschirm bleibt nach dem Auftrag noch eine Weile wach
       const tail = filter.flush()
@@ -220,6 +253,21 @@ export async function runRound(opts: {
       const actions = applyToolCalls(toolCalls, markers)
       notes.push(...markers.notes)
       for (const note of notes) appendMemory(bot.id, note)
+
+      // Sitzung für die nächste Nachricht merken (das Gedächtnis inklusive der eigenen neuen Notizen kennt der Bot)
+      if (resumable && sessionId) {
+        saveSession({
+          bot_id: bot.id,
+          chat_id: chat.id,
+          provider: bot.provider,
+          model: bot.model,
+          session_id: sessionId,
+          header_hash: headerHash,
+          memory_hash: hash(readMemory(bot.id)),
+          cursor,
+          turns: session && session.session_id === sessionId ? session.turns + 1 : 1,
+        })
+      } else if (resumable) dropSession(bot.id, chat.id)
 
       // Routinen, die der Bot per Nachricht angelegt hat.
       for (const [i, r] of markers.routines.entries()) {
@@ -296,6 +344,7 @@ export async function runRound(opts: {
       const timedOut = turnSignal.aborted && !signal.aborted
       const message = timedOut ? `Zeitlimit von ${Math.round(TURN_TIMEOUT_MS / 60000)} Minuten erreicht` : e instanceof Error ? e.message : String(e)
       emit({ type: 'error', botId: bot.id, message: `${bot.name}: ${message}` })
+      dropSession(bot.id, chat.id) // nach einem Fehler sauber neu anfangen
       for (const s of steps) if (s.status === 'running') s.status = 'error'
       // Im Chat festhalten, sonst sieht man später nicht, warum der Bot geschwiegen hat (nicht Teil des Prompts)
       if (!signal.aborted) saveMessage(chat.id, 'bot', bot.id, friendlyError(message), { steps, source: 'error' })
