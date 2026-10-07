@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Bot, type ProviderInfo, type ProviderStatus } from './api'
 import { Avatar } from './Avatar'
 import { BotForm } from './BotForm'
+import { AppsSection } from './AppsSection'
 import { LOGIN_COMMANDS } from './ComputerTab'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
@@ -242,7 +243,7 @@ function NotificationRow() {
   )
 }
 
-export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; onClose: () => void }) {
+export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; bots: Bot[]; onClose: () => void }) {
   const inComputer = props.status?.mode === 'computer'
   const loginHint: Record<string, string> = inComputer ? LOGIN_COMMANDS : { claude: 'claude auth login', codex: 'codex login' }
   return (
@@ -265,8 +266,8 @@ export function ConnectionsDialog(props: { providers: ProviderInfo[]; status: Pr
           </div>
         )
       })}
+      <AppsSection bots={props.bots} />
       <NotificationRow />
-      <p className="muted">Weitere Apps (E-Mail, Kalender, Notion …) folgen später.</p>
       <div className="actions">
         <span className="grow" />
         <button onClick={props.onClose}>Schließen</button>

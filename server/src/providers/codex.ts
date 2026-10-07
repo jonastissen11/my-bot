@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Executor, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
-import { codexMcpArgs } from './browser.js'
+import { allServers, codexMcpArgs } from './mcp.js'
 
 /** Entfernt den Shell-Wrapper (`bash -lc '…'`), den Codex um jeden Befehl legt. */
 function unwrapShell(command: string): string {
@@ -86,7 +86,7 @@ export const codexProvider: Provider = {
     ]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps }) {
     // Codex meldet das Modell nicht im Ereignisstrom; deshalb vorher aus Auswahl bzw. Standard bestimmen.
     if (onModel) {
       const { list, standard } = await codexModels(exec)
@@ -96,7 +96,7 @@ export const codexProvider: Provider = {
     // -i nimmt mehrere Dateien; die folgende Option (--json) beendet die Liste.
     const args = ['exec', ...(images?.length ? ['-i', ...images] : []), '--json', '--skip-git-repo-check', '-C', exec.cwd]
     // Im Container ist Codex frei (der Container ist die Sandbox); auf dem PC bleibt es beim Lesemodus.
-    args.push(...(exec.sandboxed ? ['--dangerously-bypass-approvals-and-sandbox', ...codexMcpArgs(exec)] : ['-s', 'read-only']))
+    args.push(...(exec.sandboxed ? ['--dangerously-bypass-approvals-and-sandbox', ...codexMcpArgs(allServers(exec, apps))] : ['-s', 'read-only']))
     if (model) {
       assertSafeModel(model)
       args.push('-m', model)

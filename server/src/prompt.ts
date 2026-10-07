@@ -31,8 +31,10 @@ export function buildPrompt(opts: {
   cwd: string
   /** true = der Bot hat einen eigenen Bildschirm mit Browser-Werkzeugen. */
   hasScreen?: boolean
+  /** Verbundene Apps, die der Bot benutzen darf (z. B. „Notion“). */
+  apps?: string[]
 }): string {
-  const { bot, others, team, history, botNames, userName, sandboxed, cwd, hasScreen } = opts
+  const { bot, others, team, history, botNames, userName, sandboxed, cwd, hasScreen, apps = [] } = opts
   const memory = readMemory(bot.id).trim()
 
   const lines = history.slice(-HISTORY_LIMIT).map((m) => {
@@ -77,6 +79,12 @@ export function buildPrompt(opts: {
           `- Du hast einen eigenen Desktop-Bildschirm mit Browser (Werkzeuge, deren Namen mit „browser_“ beginnen), Terminal, Dateimanager und Texteditor. ${userName} sieht ihn live und kann ihn jederzeit übernehmen. Dein Browser merkt sich Anmeldungen.`,
           `- Nutze den Browser für Webseiten, Recherche und Aufgaben in Online-Diensten. Brauchst du etwas, das nur ${userName} tun kann (Passwort, Anmelde-Code, CAPTCHA, Zwei-Faktor-Bestätigung), lass dich nicht blockieren: Sag in einem Satz, was fehlt, und beende deine Antwort mit ` +
             '<approve>Bitte übernimm kurz meinen Bildschirm und erledige … (z. B. die Anmeldung bei …)</approve>. Danach machst du weiter, sobald er zustimmt.',
+        ]
+      : []),
+    ...(sandboxed && apps.length
+      ? [
+          `- Verbundene Apps von ${userName}: ${apps.join(', ')}. Du erreichst sie über deine Werkzeuge (ihre Namen enthalten den App-Namen) und arbeitest dort mit ${userName}s Konto. ` +
+            'Benutze sie direkt statt über den Browser. Lesen und Suchen darfst du jederzeit; bevor du etwas an Dritte schickst oder löschst, frag per <approve>.',
         ]
       : []),
     '- Wenn du dir etwas dauerhaft merken sollst (Vorlieben, Fakten über den Nutzer, laufende Projekte, Entscheidungen), ' +

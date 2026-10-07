@@ -1,6 +1,7 @@
 import type { Executor, ModelOption, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
+import { agyMcpConfig, allServers } from './mcp.js'
 
 // Google-Modelle über die Antigravity CLI (`agy`), angemeldet mit deinem Google-Konto (Google AI Pro/Ultra).
 // Sie ersetzt seit Juni 2026 die Gemini CLI. Anders als claude/codex hat sie keinen eigenen System-Prompt-Schalter,
@@ -8,6 +9,9 @@ import { assertSafeModel } from './cli.js'
 
 const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen weiter unten. Antworte immer in der Sprache des Nutzers.'
 const CHAT_PROMPT = 'Du bist ein hilfsbereiter KI-Teammate. Die Rolle steht weiter unten.'
+/** App-Konfiguration pro Arbeitsordner (relativ zum Ordner des Bots). */
+const MCP_DIR = '.agents'
+const MCP_FILE = `${MCP_DIR}/mcp_config.json`
 
 /** „gemini-3.8-flash-medium“ → „Gemini 3.8 Flash (Medium)“; Unbekanntes bleibt, wie es ist. */
 export function googleModelName(id: string): string {
@@ -54,6 +58,8 @@ function toolStep(id: string, tool: any, status: Step['status']): Step {
   const str = (v: unknown) => (typeof v === 'string' ? v : '')
   const output = tool?.output !== undefined ? clip(typeof tool.output === 'string' ? tool.output : JSON.stringify(tool.output)) : undefined
   const base = { id, status, output }
+  // Werkzeug einer App (MCP), z. B. „notion notion-search“
+  if (name === 'call_mcp_tool') return { ...base, kind: 'tool', title: `${str(p.ServerName)} ${str(p.ToolName)}`.trim() || name }
   if (/command|shell|terminal/i.test(name)) return { ...base, kind: 'command', title: str(p.command || p.CommandLine || p.cmd) || name }
   if (/write|edit|replace|create_file/i.test(name)) return { ...base, kind: 'edit', title: str(p.path || p.file_path || p.TargetFile) || name }
   if (/read|view_file|list_dir/i.test(name)) return { ...base, kind: 'read', title: str(p.path || p.file_path || p.AbsolutePath) || name }
@@ -86,7 +92,7 @@ export const antigravityProvider: Provider = {
     return [{ id: '', label: 'Standard (laut Antigravity)' }, ...models]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps }) {
     // Prompt als NDJSON über stdin (keine Längenbegrenzung der Kommandozeile); stdin endet danach, die CLI beendet sich.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json']
     // Im Container darf Antigravity alles (der Container ist die Sandbox); auf dem PC nur planen, nichts ausführen.
@@ -103,7 +109,20 @@ export const antigravityProvider: Provider = {
     let failure = ''
     const steps = new Map<string, Step>()
 
-    const result = await exec.run({
+    // Browser und Apps: Antigravity liest sie nur aus einer Datei im Arbeitsordner, die nach dem Lauf wieder verschwindet
+    // (sie enthält die Zugangstokens der Apps).
+    const servers = exec.sandboxed ? allServers(exec, apps) : {}
+    const withConfig = Object.keys(servers).length > 0
+    if (withConfig) {
+      await exec.run({
+        command: 'sh',
+        args: ['-c', `umask 077 && mkdir -p ${MCP_DIR} && cat > ${MCP_FILE}`],
+        stdin: agyMcpConfig(servers),
+      })
+    }
+
+    const result = await exec
+      .run({
       command: 'agy',
       args,
       stdin,
@@ -145,6 +164,7 @@ export const antigravityProvider: Provider = {
         }
       },
     })
+      .finally(() => withConfig && exec.run({ command: 'rm', args: ['-f', MCP_FILE] }).catch(() => {}))
 
     if (signal.aborted) return segment
     if (failure && !segment) throw new Error(/auth/i.test(failure) ? 'Antigravity ist nicht eingeloggt (im Arbeitsrechner `agy` starten und anmelden)' : failure)
