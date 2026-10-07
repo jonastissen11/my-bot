@@ -445,7 +445,12 @@ button.me:hover { filter: brightness(1.15); }
 .conv[draggable="true"] { cursor: pointer; }
 
 /* ---------- Handy-Ansicht (eine Spalte) ---------- */
-html { height: var(--vvh, 100dvh); }
+/* Höhe der App: ohne Tastatur der ganze Bildschirm, mit Tastatur der sichtbare Teil (--vvh, siehe mobile.ts) */
+:root { --app-h: 100dvh; }
+html.standalone { --app-h: 100lvh; }
+html { height: var(--vvh, var(--app-h)); overflow: hidden; }
+/* Bildschirmfüllende Ebenen ebenso hoch, nicht nur so hoch wie der (bei iOS zu kleine) sichtbare Bereich */
+.overlay, .lightbox, .screen-frame.big, .app.mobile .right, .app.mobile .palette-layer { bottom: auto; height: var(--vvh, var(--app-h)); }
 body, #root { height: 100%; }
 body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, a, .conv, .tile { touch-action: manipulation; }
