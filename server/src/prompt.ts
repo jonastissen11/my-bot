@@ -47,11 +47,14 @@ export function buildPrompt(opts: {
     // Auftrag eines Teammates (Werkzeug teammate_beauftragen), liegt im Chat des Empfängers.
     const task = /^task:(.+)$/.exec(m.source ?? '')
     if (task) return `[Auftrag von ${nameOf(task[1])} an dich]: ${m.content}`
+    // Antwort dieses Bots auf einen Auftrag (ging an den Auftraggeber, nicht an den Nutzer)
+    const reply = /^reply:(.+)$/.exec(m.source ?? '')
+    if (reply) return `[${nameOf(m.bot_id)} an ${nameOf(reply[1])}, Antwort auf den Auftrag]: ${m.content}`
     // Ergebnis eines Auftrags, zurück im Chat des Auftraggebers.
     const result = /^result:(.+)$/.exec(m.source ?? '')
     if (result) {
-      const forWhom = result[1] === bot.id ? 'auf deinen Auftrag' : `auf den Auftrag von ${nameOf(result[1])}`
-      return `[Ergebnis von ${nameOf(m.bot_id)} ${forWhom}]: ${m.content}`
+      const forWhom = result[1] === bot.id ? 'auf deinen Auftrag, nur an dich' : `auf den Auftrag von ${nameOf(result[1])}`
+      return `[Antwort von ${nameOf(m.bot_id)} ${forWhom}]: ${m.content}`
     }
     const routine = m.source?.startsWith('routine:') ? ` (automatische Routine „${m.source.slice(8)}“)` : ''
     const who = m.author === 'user' ? `${userName}${routine}` : nameOf(m.bot_id)
@@ -100,7 +103,10 @@ export function buildPrompt(opts: {
               `- teammate_beauftragen: gibt einem Teammate eine Aufgabe; er fängt sofort an und sein Ergebnis kommt automatisch zu dir zurück (du wirst dann geweckt und berichtest ${userName}). Dein Team: ${teamList}. ` +
                 `Gehört eine Aufgabe in den Bereich eines Teammates oder bittet ${userName} dich darum, beauftrage ihn, statt sie selbst halb zu machen. Nach dem Auftrag sagst du ${userName} in einem Satz, wer dran ist, und beendest deine Antwort.`,
               '- teammate_informieren: reine Info an einen Teammate, ohne dass er sofort etwas tun muss.',
-              `- Bekommst du einen „Auftrag von …“, erledige ihn vollständig und schreib das Ergebnis als deine Antwort; es geht automatisch an den Auftraggeber zurück. Bekommst du ein „Ergebnis von …“ auf deinen Auftrag, sieht ${userName} es auch selbst (aufklappbar): wiederhole es nicht, sondern fass in wenigen Sätzen das Wichtigste zusammen, mit deiner Empfehlung und dem, was du noch von ihm brauchst. Kommen mehrere Ergebnisse, berichte einmal über alle zusammen.`,
+              `- Bekommst du einen „Auftrag von …“, erledige ihn vollständig. Deine Antwort geht nur an diesen Teammate (nicht an ${userName}): sprich ihn direkt an, kurz und sachlich, mit allem, was er braucht.`,
+              `- Bekommst du eine „Antwort von …“ auf deinen Auftrag, hat ${userName} sie nicht gelesen. Fehlt etwas oder ist etwas unklar, frag den Teammate direkt noch einmal (teammate_beauftragen), bevor du ${userName} fragst. ` +
+                `Danach berichtest du ${userName} in deinen eigenen Worten, kurz, mit deiner Einschätzung und dem, was du von ihm brauchst. Kopiere die Antwort nicht und gib sie nicht als Zitat weiter. Kommen mehrere Antworten, berichte einmal über alle zusammen.`,
+              `- Antwortet ${userName} auf eine Frage, die eigentlich ein Teammate gestellt hat, gib es ihm gleich weiter (teammate_informieren, oder teammate_beauftragen, wenn er dann weitermachen soll). Bedanken oder Bestätigen unter Teammates ist nicht nötig.`,
             ]
           : []),
         '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',

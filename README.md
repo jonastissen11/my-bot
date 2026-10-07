@@ -166,7 +166,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 6. ✅ Dateianhänge, einklappbare Bereiche
 7. **Bots als echte Teammates** (2026-10-07, nach gründlichem Verhaltenstest):
    - ✅ **My-Bot-Werkzeuge** für alle Anbieter statt Text-Markern: `teammate_beauftragen`, `teammate_informieren`, `merken`, `routine_anlegen`, `freigabe_anfragen` (`server/src/tools.ts`).
-   - ✅ **Aufträge mit Rückmeldung:** Der beauftragte Teammate fängt sofort an, sein Ergebnis kommt (eingeklappt) zum Auftraggeber zurück, der dann einmal zusammenfasst (`server/src/delegations.ts`).
+   - ✅ **Aufträge mit Rückmeldung:** Der beauftragte Teammate fängt sofort an, seine Antwort geht an den Auftraggeber zurück, der dann einmal zusammenfasst (`server/src/delegations.ts`).
+   - ✅ **Gespräche zwischen Bots wie bei Grok Bot** (Jonas' Hinweis vom 2026-10-07): Im Chat stehen nur Zeilen „Nachricht gesendet / Nachricht von / Antwort gesendet / Antwort von ◉ Name“, der Inhalt steht im Gespräch „A ⇄ B“. Bots klären Rückfragen erst untereinander, geben Jonas' Antworten an den Teammate weiter und berichten in eigenen Worten statt wörtlich.
    - ✅ **Neue Regeln:** handeln statt ankündigen, ehrlich bei fehlendem Zugang, kurz bei Smalltalk; **Live-Zeile**, was der Bot gerade tut; **Fehler bleiben im Chat sichtbar**; Datei-Links öffnen die Datei.
    - ✅ **Bildschirme schlafen ein** nach 30 Minuten ohne Auftrag/Zuschauer (`SCREEN_IDLE_MINUTES`), sonst stößt der Arbeitsrechner mit vielen Bots an seine Prozessgrenze (jeder Chromium hat über 100 Prozesse); Grenze für neue Container 4096.
    - Offen: Bots können im Arbeitsrechner die Ordner der anderen Bots lesen (eigener Benutzer pro Bot), Gemini ist im Test sehr langsam (Minuten für ein „Hey“), durchgehende Sitzungen statt Neuaufbau pro Nachricht.
