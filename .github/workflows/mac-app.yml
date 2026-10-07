@@ -35,6 +35,10 @@ jobs:
         # Ohne Apple-Zertifikat signiert electron-builder ad-hoc (mac.identity "-" in desktop/package.json);
         # ohne jede Signatur würde macOS die App auf Apple-Chips als „beschädigt“ ablehnen.
         run: npm run desktop:dist
+        env:
+          # Bei Pull Requests signiert electron-builder sonst gar nicht (Schutz geheimer Zertifikate vor fremden PRs).
+          # Hier gibt es keine Zertifikate, nur die ad-hoc-Signatur; so prüft der Probe-Bau dasselbe wie der echte.
+          CSC_FOR_PULL_REQUEST: 'true'
 
       - name: Signatur prüfen
         run: |
