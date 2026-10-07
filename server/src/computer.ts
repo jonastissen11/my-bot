@@ -31,6 +31,7 @@ export interface ComputerStatus {
 const docker = (args: string[], stdin?: string) => runCli({ command: 'docker', args, cwd: process.cwd(), stdin })
 
 let busy = false
+const restartHooks: (() => void)[] = []
 let lastError = ''
 let log: string[] = []
 const addLog = (line: string) => {
@@ -185,6 +186,8 @@ export async function setupComputer(rebuild = false): Promise<void> {
       const newImage = (await docker(['image', 'inspect', '-f', '{{.Id}}', IMAGE])).stdout.trim()
       if (newImage && newImage !== oldImage) await docker(['rmi', oldImage]).catch(() => {})
     }
+    // Ein neu erstellter Container hat keine Bildschirme und keine Bot-Benutzer mehr: wie nach einem Neustart neu anlegen
+    restartHooks.forEach((hook) => hook())
     addLog('Fertig.')
   } catch (e) {
     lastError = e instanceof Error ? e.message : String(e)
@@ -195,7 +198,6 @@ export async function setupComputer(rebuild = false): Promise<void> {
   }
 }
 
-const restartHooks: (() => void)[] = []
 /** Wird aufgerufen, wenn der Container neu gestartet wurde (alle Prozesse darin sind dann weg). */
 export const onContainerRestart = (hook: () => void) => void restartHooks.push(hook)
 
