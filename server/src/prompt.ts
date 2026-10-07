@@ -4,6 +4,13 @@ import { readMemory } from './memory.js'
 
 const HISTORY_LIMIT = 40
 
+/** Datum und Uhrzeit für den Bot (Termine, „morgen“, Fristen), z. B. „Mittwoch, 7. Oktober 2026, 14:05 Uhr (Europe/Berlin)“. */
+export function now(date = new Date()): string {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const text = date.toLocaleString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return `${text} Uhr (${tz})`
+}
+
 /** Hinweis auf Dateien, die der Nutzer mit einer Nachricht angehängt hat. */
 function attachedFiles(m: Message): string {
   if (!m.attachments) return ''
@@ -93,8 +100,14 @@ export function buildPrompt(opts: {
               `- Brauchst du etwas, das nur ${userName} tun kann (Passwort, Anmelde-Code, CAPTCHA), sag es in einem Satz und frag mit dem Werkzeug freigabe_anfragen, ob er kurz deinen Bildschirm übernimmt.`,
             ]
           : []),
+        `- Jetzt ist ${now()}.`,
         ...(apps.length
-          ? [`- Verbundene Apps von ${userName}: ${apps.join(', ')}. Du erreichst sie über ihre Werkzeuge (Namen enthalten den App-Namen) mit ${userName}s Konto; benutze sie statt des Browsers.`]
+          ? [
+              `- Verbundene Apps von ${userName}: ${apps.join(', ')}. Du erreichst sie über ihre Werkzeuge (Namen enthalten den App-Namen) mit ${userName}s Konto; benutze sie statt des Browsers.`,
+              ...(apps.includes('Gmail')
+                ? [`- Mails sendest du nur mit mail_senden: ${userName} sieht die fertige Mail und genehmigt sie, erst dann geht sie raus. Entwürfe (gmail_entwurf) nur, wenn ${userName} ausdrücklich einen Entwurf will.`]
+                : []),
+            ]
           : ['- Mit Apps wie Gmail, Kalender oder Notion bist du gerade nicht verbunden. Sag das ehrlich, statt dich im Browser anzumelden, außer ${userName} bittet ausdrücklich darum.'.replace('${userName}', userName)]),
         '',
         '# Deine My-Bot-Werkzeuge',

@@ -1,6 +1,6 @@
 // Bündelt den Server (TypeScript + alle Abhängigkeiten) zu einer einzigen Datei, die die Desktop-App im Hintergrund startet.
 import { build } from 'esbuild'
-import { mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
@@ -19,3 +19,6 @@ await build({
   // Manche Abhängigkeiten sind CommonJS und rufen require() für Node-Module auf.
   banner: { js: "import { createRequire as __mybotCreateRequire } from 'node:module';\nconst require = __mybotCreateRequire(import.meta.url);" },
 })
+
+// Der Google-MCP-Server läuft als eigenes Skript im Arbeitsrechner und wird zur Laufzeit gelesen (siehe server/src/apps/google.ts).
+copyFileSync(join(root, 'server', 'src', 'apps', 'google-mcp.cjs'), join(import.meta.dirname, 'dist', 'google-mcp.cjs'))

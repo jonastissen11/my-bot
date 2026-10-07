@@ -465,6 +465,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           <div className={`approval ${approval.status}`}>
             <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
             <div className="approval-text">{approval.text}</div>
+            {approval.result && <div className="approval-result">{approval.result}</div>}
             {approval.status === 'pending' && (
               <div className="approval-actions">
                 <button className="pill-btn on" disabled={busy} onClick={() => decide(m, 'approve')}>Genehmigen</button>

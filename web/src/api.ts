@@ -53,6 +53,8 @@ export interface Message {
 export interface Approval {
   text: string
   status: 'pending' | 'approved' | 'rejected'
+  /** Was My Bot nach der Freigabe selbst erledigt hat (z. B. „Mail an … ist gesendet.“) */
+  result?: string
 }
 export const parseApproval = (m: Message): Approval | null => {
   try {

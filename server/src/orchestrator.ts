@@ -13,7 +13,8 @@ import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
 import { rememberModel } from './settings.js'
-import { appServersFor } from './apps/store.js'
+import { appServersFor, appToken } from './apps/store.js'
+import { describeAction, eventTitle, type ApprovalAction } from './apps/google.js'
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
@@ -68,7 +69,7 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string; attachments?: Attachment[] } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[] } = {},
 ): string {
   const id = randomUUID()
   db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
@@ -79,7 +80,7 @@ function saveMessage(
     content,
     extra.steps?.length ? JSON.stringify(extra.steps) : null,
     extra.source ?? null,
-    extra.approval ? JSON.stringify({ text: extra.approval, status: 'pending' }) : null,
+    extra.approval ? JSON.stringify({ text: extra.approval, status: 'pending', ...(extra.actions?.length ? { actions: extra.actions } : {}) }) : null,
     extra.attachments?.length ? JSON.stringify(extra.attachments) : null,
     Date.now(),
   )
@@ -153,9 +154,12 @@ export async function runRound(opts: {
 
     try {
       // Apps nur im Arbeitsrechner: dort laufen die Werkzeuge, auf dem PC antworten die Bots nur mit Text
-      const apps = exec.sandboxed ? await appServersFor(bot.id) : { servers: {}, labels: [] }
-      // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge
-      const tools: McpServers = exec.sandboxed ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id)) } : {}
+      const apps = exec.sandboxed ? await appServersFor(bot.id) : { servers: {}, labels: [], ids: [] as string[] }
+      // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
+      // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
+      const tools: McpServers = exec.sandboxed
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal') }) }
+        : {}
       const toolCalls: ToolCall[] = []
       const history = db
         .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
@@ -260,12 +264,20 @@ export async function runRound(opts: {
         upsert({ id: `task-${i}`, kind: 'send', title: recipient.name, botId: recipient.id, output: d.task, status: 'done' })
       }
 
+      // Termine zum Löschen mit ihrem echten Titel zeigen, nicht mit dem, was der Bot angibt
+      for (const a of actions.approvals) {
+        if (a.type !== 'termin_loeschen') continue
+        const token = await appToken('gcal')
+        a.titel = (token && (await eventTitle(token, a.id, a.kalender))) || a.titel
+      }
+
       // Läuft ein Schritt beim Abbruch noch, als abgebrochen kennzeichnen.
       for (const s of steps) if (s.status === 'running') s.status = 'error'
-      const approval = markers.approvals.length ? markers.approvals.join('\n') : null
+      const approvalTexts = [...markers.approvals, ...actions.approvals.map(describeAction)]
+      const approval = approvalTexts.length ? approvalTexts.join('\n\n') : null
       const messageId =
         markers.text || steps.length || approval
-          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined })
+          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals })
           : null
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.

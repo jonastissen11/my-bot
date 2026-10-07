@@ -27,7 +27,8 @@ Ohne laufenden Arbeitsrechner antworten die Bots nur mit Text, über die CLIs au
 
 Unten links **Apps verbinden** öffnet den **Marketplace** (wie bei Grok Bot): Suche, Bereiche „Für dich“, „Empfohlen“ und nach Kategorie, oben rechts „N installiert ›“. Bei einer App **Hinzufügen**: Es öffnet sich die Anmeldeseite der App, danach kommst du auf eine Seite „… ist verbunden“ zurück, und der Marketplace zeigt die Details der App. Dort wählst du, **welche Bots** sie benutzen dürfen (ohne Auswahl darf es keiner). Ein Klick auf eine Karte öffnet jederzeit die Details (Bots ändern, *Entfernen*).
 
-- **Welche Apps gehen:** Der Server prüft einmal am Tag selbst, welche Apps die automatische Anmeldung erlauben (nur öffentliche Metadaten, registriert wird erst beim Hinzufügen). Apps, die das nicht erlauben (der Anbieter lässt nur eigens freigeschaltete Programme zu), stehen als „Nicht möglich“ da; Gmail, Google Kalender und Google Drive als „Bald“. „Für dich“ zeigt nur Apps, die sicher gehen.
+- **Welche Apps gehen:** Der Server prüft einmal am Tag selbst, welche Apps die automatische Anmeldung erlauben (nur öffentliche Metadaten, registriert wird erst beim Hinzufügen). Apps, die das nicht erlauben (der Anbieter lässt nur eigens freigeschaltete Programme zu), stehen als „Nicht möglich“ da. „Für dich“ zeigt nur Apps, die sicher gehen.
+- **Gmail, Google Kalender, Google Drive** brauchen einmalig ein eigenes Google-Cloud-Projekt (Anleitung: [docs/google.md](docs/google.md)); bis dahin stehen sie als „Bald“ da. Mails senden und Termine löschen geht nur über eine Freigabe-Karte, die genau zeigt, was passiert; erst beim **Genehmigen** führt My Bot es selbst aus.
 - **Symbole** holt der Server einmal über den Favicon-Dienst von Google und speichert sie in `data/app-icons`; ohne Internet erscheint der Anfangsbuchstabe.
 - Den Stand der **KI-Abos** (Claude, ChatGPT, Google im Arbeitsrechner) zeigen jetzt die **Einstellungen**.
 
@@ -175,7 +176,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Apps verbinden, für alle Anbieter** (Grundgerüst + Notion, 2026-10-06): My Bot hält die Anmeldung und gibt die Apps den Bots von Claude, ChatGPT und Google mit; pro App wählbar, welche Bots sie benutzen dürfen. Siehe [Apps](#apps-notion-gmail-kalender-).
    - ✅ **Marketplace wie bei Grok Bot** (2026-10-07): Suche, Bereiche, „Hinzufügen“/„✓ Hinzugefügt“, „N installiert ›“, rund 20 Apps im Katalog; der Server prüft selbst, welche sich verbinden lassen. Live getestet ist bisher nur Notion.
    - ✅ **Schriftgrößen wie bei Grok Bot** (Seitenleiste, Chat, Eingabefeld; gemessen an Jonas' Screenshot) und schlichter Knopf „Apps verbinden“.
-   - Offen: **Gmail, Google Kalender, Google Drive** (eigene Google-Anbindung, braucht einmalig ein OAuth-Projekt in der Google Cloud Console), weitere Apps, Antworten/Reaktionen auf Nachrichten
+   - ✅ **Gmail, Google Kalender, Google Drive** (2026-10-07): eigene Google-Anbindung für alle Anbieter, Mails senden und Termine löschen nur nach Freigabe. Einrichtung: [docs/google.md](docs/google.md). Getestet gegen ein nachgebautes Google und im Arbeitsrechner; der Durchlauf mit Jonas' echtem Konto steht noch aus.
+   - Offen: weitere Apps, Antworten/Reaktionen auf Nachrichten
 9. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.

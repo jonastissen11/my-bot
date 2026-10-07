@@ -1,6 +1,7 @@
 import type { Bot } from './db.js'
 import type { Markers } from './memory.js'
 import type { McpServer } from './providers/mcp.js'
+import type { ApprovalAction } from './apps/google.js'
 
 // Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
 // Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
@@ -17,8 +18,14 @@ interface ToolSpec {
   reply: string
 }
 
+/** Verbundene Apps, deren Aktionen erst nach Jonas' Freigabe laufen (Mails senden, Termine löschen). */
+export interface ToolOptions {
+  gmail?: boolean
+  gcal?: boolean
+}
+
 /** Die Werkzeuge für einen Bot; `team` sind die Teammates, die er erreichen kann. */
-export function toolSpecs(team: Bot[]): ToolSpec[] {
+export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
   const names = team.map((b) => b.name)
   const who = names.length
     ? { type: 'string', enum: names, description: `Name des Teammates: ${team.map((b) => `${b.name}${b.role ? ` (${b.role})` : ''}`).join(', ')}` }
@@ -83,6 +90,42 @@ export function toolSpecs(team: Bot[]): ToolSpec[] {
       inputSchema: { type: 'object', properties: { was: { type: 'string', description: 'Was genau du tun willst, in einem Satz.' } }, required: ['was'] },
       reply: 'Freigabe ist angefragt. Beende jetzt deine Antwort, du wirst mit der Entscheidung geweckt.',
     },
+    ...(opts.gmail
+      ? [
+          {
+            name: 'mail_senden',
+            description:
+              'Sendet eine Mail aus Jonas\' Gmail. Jonas sieht die Mail genau so und klickt Genehmigen; erst dann geht sie raus und du wirst mit dem Ergebnis geweckt. ' +
+              'Kein extra freigabe_anfragen nötig. Für eine Antwort im selben Verlauf gib antwort_auf an (id der Mail aus gmail_suchen). Danach beende deine Antwort.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: {
+                an: { type: 'string', description: 'Empfänger, mehrere mit Komma' },
+                betreff: { type: 'string', description: 'Bei Antworten leer lassen = „Re: …“' },
+                text: { type: 'string', description: 'Der fertige Mailtext mit Anrede und Gruß' },
+                cc: { type: 'string' },
+                antwort_auf: { type: 'string' },
+              },
+              required: ['an', 'text'],
+            },
+            reply: 'Die Mail an {an} liegt Jonas zur Freigabe vor. Sag ihm in einem Satz, dass sie bereitliegt, und beende jetzt deine Antwort.',
+          },
+        ]
+      : []),
+    ...(opts.gcal
+      ? [
+          {
+            name: 'termin_loeschen',
+            description: 'Löscht einen Termin aus Jonas\' Kalender, erst nachdem er es genehmigt hat (id und kalender aus kalender_termine). Danach beende deine Antwort.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { id: { type: 'string' }, kalender: { type: 'string', description: 'Leer = Hauptkalender' } },
+              required: ['id'],
+            },
+            reply: 'Jonas muss das Löschen noch genehmigen. Sag es ihm in einem Satz und beende jetzt deine Antwort.',
+          },
+        ]
+      : []),
   ]
 }
 
@@ -125,8 +168,8 @@ process.stdin.on('data', (d) => {
 });
 `
 
-export function toolServer(team: Bot[]): McpServer {
-  return { type: 'stdio', command: 'node', args: ['-e', SERVER_SCRIPT], env: { MYBOT_TOOLS: JSON.stringify(toolSpecs(team)) } }
+export function toolServer(team: Bot[], opts: ToolOptions = {}): McpServer {
+  return { type: 'stdio', command: 'node', args: ['-e', SERVER_SCRIPT], env: { MYBOT_TOOLS: JSON.stringify(toolSpecs(team, opts)) } }
 }
 
 /** Ein Werkzeugaufruf, wie ihn ein Anbieter im Ereignisstrom meldet. */
@@ -140,6 +183,8 @@ export interface ToolCall {
 /** Aufträge an Teammates (mit Ergebnis zurück), zusätzlich zu den leisen Infos in Markers.sends. */
 export interface ToolActions {
   delegations: { to: string; task: string }[]
+  /** Aktionen, die erst nach Jonas' Freigabe laufen (Mail senden, Termin löschen). */
+  approvals: ApprovalAction[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -149,7 +194,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [] }
+  const actions: ToolActions = { delegations: [], approvals: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -175,6 +220,15 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       }
       case 'freigabe_anfragen':
         if (str(a.was)) markers.approvals.push(str(a.was))
+        break
+      case 'mail_senden':
+        if (str(a.an) && str(a.text)) {
+          const mail = { an: str(a.an), text: String(a.text).trim(), betreff: str(a.betreff) || undefined, cc: str(a.cc) || undefined, antwort_auf: str(a.antwort_auf) || undefined }
+          actions.approvals.push({ type: 'mail', mail })
+        }
+        break
+      case 'termin_loeschen':
+        if (str(a.id)) actions.approvals.push({ type: 'termin_loeschen', id: str(a.id), kalender: str(a.kalender) || undefined, titel: str(a.id) })
         break
     }
   }

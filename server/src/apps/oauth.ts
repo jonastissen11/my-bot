@@ -12,9 +12,11 @@ export interface OAuthClient {
   redirectUri: string
   authorizationEndpoint: string
   tokenEndpoint: string
-  /** Adresse des MCP-Servers, für die das Token gilt (RFC 8707). */
+  /** Adresse des MCP-Servers, für die das Token gilt (RFC 8707). Leer bei Diensten ohne MCP-Anmeldung (Google). */
   resource: string
   scope?: string
+  /** Zusätzliche Angaben für die Anmeldeseite (Google: access_type=offline, damit es ein Erneuerungstoken gibt). */
+  authParams?: Record<string, string>
 }
 
 export interface OAuthTokens {
@@ -123,13 +125,15 @@ export function authorizationUrl(client: OAuthClient): PendingLogin {
   url.searchParams.set('code_challenge', createHash('sha256').update(verifier).digest('base64url'))
   url.searchParams.set('code_challenge_method', 'S256')
   url.searchParams.set('state', state)
-  url.searchParams.set('resource', client.resource)
+  if (client.resource) url.searchParams.set('resource', client.resource)
   if (client.scope) url.searchParams.set('scope', client.scope)
+  for (const [k, v] of Object.entries(client.authParams ?? {})) url.searchParams.set(k, v)
   return { verifier, state, url: url.toString() }
 }
 
 async function tokenRequest(client: OAuthClient, params: Record<string, string>): Promise<OAuthTokens & { refreshToken?: string }> {
-  const body = new URLSearchParams({ ...params, client_id: client.clientId, resource: client.resource })
+  const body = new URLSearchParams({ ...params, client_id: client.clientId })
+  if (client.resource) body.set('resource', client.resource)
   if (client.clientSecret) body.set('client_secret', client.clientSecret)
   const res = await fetch(client.tokenEndpoint, {
     method: 'POST',

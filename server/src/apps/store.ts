@@ -1,5 +1,6 @@
 import { db } from '../db.js'
 import type { McpServers } from '../providers/mcp.js'
+import { googleClient, googleConfigured, googleServer, revokeGoogle } from './google.js'
 import { authorizationUrl, exchangeCode, needsRefresh, refreshTokens, registerClient, supportsSelfRegistration, type OAuthClient, type OAuthTokens } from './oauth.js'
 
 // Apps, die My Bot selbst verbindet und den Bots aller Anbieter (Claude, ChatGPT, Google) als MCP-Server mitgibt.
@@ -19,16 +20,20 @@ export interface AppDef {
   category: AppCategory
   /** Erscheint unter „Empfohlen“. */
   featured?: boolean
-  /** Noch nicht verfügbar (z. B. Google-Apps: brauchen ein eigenes Google-Cloud-Projekt). */
+  /** Noch nicht verfügbar. */
   soon?: string
+  /** Google-App: Anmeldung über Jonas' Google-Cloud-Projekt, Werkzeuge aus google-mcp.cjs (siehe google.ts). */
+  google?: boolean
 }
+
+const GOOGLE_SETUP = 'Braucht einmalig ein eigenes Google-Cloud-Projekt (Anleitung: docs/google.md)'
 
 // Ob eine App die automatische Anmeldung erlaubt, prüft der Server selbst (siehe availability unten): steht hier eine App,
 // die es nicht erlaubt, erscheint sie im Marketplace als „Nicht möglich“ statt mit einem Knopf, der nur einen Fehler bringt.
 export const CATALOG: AppDef[] = [
-  { id: 'gmail', label: 'Gmail', description: 'E-Mails suchen, lesen, Entwürfe schreiben und verwalten', domain: 'mail.google.com', category: 'google', featured: true, soon: 'Braucht einmalig ein eigenes Google-Cloud-Projekt, kommt bald' },
-  { id: 'gcal', label: 'Google Kalender', description: 'Termine suchen, anlegen und planen', domain: 'calendar.google.com', category: 'google', featured: true, soon: 'Braucht einmalig ein eigenes Google-Cloud-Projekt, kommt bald' },
-  { id: 'gdrive', label: 'Google Drive', description: 'Dateien suchen, lesen, anlegen und teilen', domain: 'drive.google.com', category: 'google', featured: true, soon: 'Braucht einmalig ein eigenes Google-Cloud-Projekt, kommt bald' },
+  { id: 'gmail', label: 'Gmail', description: 'E-Mails suchen, lesen, Entwürfe schreiben, sortieren und nach deiner Freigabe senden', domain: 'mail.google.com', category: 'google', featured: true, google: true },
+  { id: 'gcal', label: 'Google Kalender', description: 'Termine ansehen, eintragen und verschieben; löschen nach deiner Freigabe', domain: 'calendar.google.com', category: 'google', featured: true, google: true },
+  { id: 'gdrive', label: 'Google Drive', description: 'Dateien suchen, lesen und hochladen', domain: 'drive.google.com', category: 'google', featured: true, google: true },
   { id: 'notion', label: 'Notion', description: 'Seiten und Datenbanken suchen, lesen, anlegen und ändern', url: 'https://mcp.notion.com/mcp', domain: 'notion.so', category: 'produktivitaet', featured: true },
   { id: 'todoist', label: 'Todoist', description: 'Aufgaben und Projekte anlegen, erledigen und planen', url: 'https://ai.todoist.net/mcp', domain: 'todoist.com', category: 'produktivitaet' },
   { id: 'granola', label: 'Granola', description: 'Deine Meeting-Notizen durchsuchen und zusammenfassen', url: 'https://mcp.granola.ai/mcp', domain: 'granola.ai', category: 'produktivitaet' },
@@ -135,8 +140,13 @@ export function listApps(): AppView[] {
   return CATALOG.map(({ url, ...d }) => {
     const r = row(d.id)
     const connected = !!r?.tokens
-    const available: Availability = connected ? 'yes' : !url || d.soon ? 'no' : (availability.get(d.id)?.value ?? 'unknown')
-    return { ...d, available, connected, connectedAt: r?.connected_at ?? null, error: r?.error ?? '', botIds: botIdsOf(d.id) }
+    const soon = d.google && !googleConfigured() ? GOOGLE_SETUP : d.soon
+    const available: Availability = connected
+      ? 'yes'
+      : d.google
+        ? soon ? 'no' : 'yes'
+        : !url || soon ? 'no' : (availability.get(d.id)?.value ?? 'unknown')
+    return { ...d, soon, available, connected, connectedAt: r?.connected_at ?? null, error: r?.error ?? '', botIds: botIdsOf(d.id) }
   })
 }
 
@@ -147,12 +157,18 @@ const pending = new Map<string, { appId: string; verifier: string; expires: numb
 export async function startConnect(appId: string, redirectUri: string): Promise<string> {
   const app = def(appId)
   if (!app) throw new Error('Unbekannte App')
-  if (!app.url || app.soon) throw new Error(app.soon ?? `${app.label} lässt sich noch nicht verbinden`)
   let client = parse<OAuthClient>(row(appId)?.client ?? null)
-  // Neu registrieren, wenn sich die Rücksprungadresse geändert hat (z. B. andere PUBLIC_URL)
-  if (!client || client.redirectUri !== redirectUri || client.resource.replace(/\/+$/, '') !== app.url.replace(/\/+$/, '')) {
-    client = await registerClient(app.url, redirectUri)
+  if (app.google) {
+    // Google: kein automatisches Registrieren, sondern Jonas' eigenes Google-Cloud-Projekt
+    client = googleClient(appId, redirectUri)
     save(appId, { client: JSON.stringify(client) })
+  } else {
+    if (!app.url || app.soon) throw new Error(app.soon ?? `${app.label} lässt sich noch nicht verbinden`)
+    // Neu registrieren, wenn sich die Rücksprungadresse geändert hat (z. B. andere PUBLIC_URL)
+    if (!client || client.redirectUri !== redirectUri || client.resource.replace(/\/+$/, '') !== app.url.replace(/\/+$/, '')) {
+      client = await registerClient(app.url, redirectUri)
+      save(appId, { client: JSON.stringify(client) })
+    }
   }
   const login = authorizationUrl(client)
   const now = Date.now()
@@ -174,6 +190,9 @@ export async function finishConnect(state: string, code: string): Promise<AppDef
 }
 
 export function disconnect(appId: string): void {
+  // Bei Google auch dort abmelden, damit My Bot nicht mehr in der Liste der Apps mit Zugriff steht
+  const tokens = parse<OAuthTokens>(row(appId)?.tokens ?? null)
+  if (def(appId)?.google && tokens) void revokeGoogle(tokens.refreshToken ?? tokens.accessToken)
   db.prepare('UPDATE apps SET tokens = NULL, connected_at = NULL, error = ? WHERE id = ?').run('', appId)
 }
 
@@ -213,16 +232,21 @@ async function freshTokens(appId: string): Promise<OAuthTokens | null> {
   }
 }
 
+/** Ein gültiges Zugangstoken einer verbundenen App (z. B. für das Senden einer freigegebenen Mail). */
+export const appToken = async (appId: string): Promise<string | null> => (await freshTokens(appId))?.accessToken ?? null
+
 /** Die Apps, die ein Bot benutzen darf und die verbunden sind, als MCP-Server mit frischem Token. */
-export async function appServersFor(botId: string): Promise<{ servers: McpServers; labels: string[] }> {
-  const ids = (db.prepare('SELECT app_id FROM bot_apps WHERE bot_id = ?').all(botId) as { app_id: string }[]).map((r) => r.app_id)
+export async function appServersFor(botId: string): Promise<{ servers: McpServers; labels: string[]; ids: string[] }> {
+  const allowed = (db.prepare('SELECT app_id FROM bot_apps WHERE bot_id = ?').all(botId) as { app_id: string }[]).map((r) => r.app_id)
   const servers: McpServers = {}
   const labels: string[] = []
-  for (const app of CATALOG.filter((a) => a.url && ids.includes(a.id))) {
+  const ids: string[] = []
+  for (const app of CATALOG.filter((a) => (a.url || a.google) && allowed.includes(a.id))) {
     const tokens = await freshTokens(app.id)
     if (!tokens) continue
-    servers[app.id] = { type: 'http', url: app.url!, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
+    servers[app.id] = app.google ? googleServer(app.id, tokens.accessToken) : { type: 'http', url: app.url!, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
     labels.push(app.label)
+    ids.push(app.id)
   }
-  return { servers, labels }
+  return { servers, labels, ids }
 }
