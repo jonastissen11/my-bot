@@ -63,8 +63,13 @@ export const claudeProvider: Provider = {
     ]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall }) {
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence']
+  resumable: true,
+
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, session, onSession }) {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
+    // Durchgehendes Gespräch: Sitzung speichern (im eigenen Claude-Ordner des Bots) und ggf. fortsetzen
+    if (!session) args.push('--no-session-persistence')
+    else if (session.resume) args.push('--resume', session.resume)
     const files: { path: string; content: string }[] = []
     if (exec.sandboxed) {
       // Im Container darf Claude alle Werkzeuge frei benutzen; der Container ist die Sandbox.
@@ -104,6 +109,7 @@ export const claudeProvider: Provider = {
         }
         if (ev.type === 'system' && ev.subtype === 'init' && typeof ev.model === 'string') {
           onModel?.(claudeModelName(ev.model))
+          if (session && typeof ev.session_id === 'string') onSession?.(ev.session_id)
         } else if (ev.type === 'stream_event' && ev.event?.type === 'content_block_delta') {
           const text = ev.event.delta?.type === 'text_delta' ? ev.event.delta.text : ''
           if (text) {

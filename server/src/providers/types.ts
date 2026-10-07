@@ -72,6 +72,10 @@ export interface RunOptions {
   apps?: McpServers
   /** Aufruf eines My-Bot-Werkzeugs (Server „mybot“), ausgeführt von My Bot nach der Antwort. Erscheint nicht als Schritt. */
   onToolCall?: (call: ToolCall) => void
+  /** Durchgehendes Gespräch (nur bei `resumable`): Sitzung speichern und, mit `resume`, diese Sitzung fortsetzen. */
+  session?: { resume?: string }
+  /** Meldet die Kennung der Sitzung, um sie beim nächsten Mal fortzusetzen. */
+  onSession?: (id: string) => void
 }
 
 export interface Provider {
@@ -81,6 +85,8 @@ export interface Provider {
   models(exec: Executor): Promise<ModelOption[]>
   /** Gibt den Text der Schlussantwort zurück (alles nach dem letzten Tool-Schritt). */
   run(opts: RunOptions): Promise<string>
+  /** Kann Sitzungen fortsetzen (RunOptions.session). */
+  resumable?: boolean
   /** Prüft, ob die CLI dort installiert und eingeloggt ist. */
   status(exec: Executor): Promise<{ ok: boolean; detail: string }>
 }

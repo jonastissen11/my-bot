@@ -442,3 +442,58 @@ describe('Getrennte Benutzer pro Bot', async () => {
     assert.equal(own.home, '/home/node/profiles/b1/home')
   })
 })
+
+describe('Durchgehende Gespräche', async () => {
+  const { db } = await import('../src/db.js')
+  const sessions = await import('../src/sessions.js')
+  const { buildFollowUp, buildPrompt, promptHeader } = await import('../src/prompt.js')
+  db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('s-bot', 'Sina', 'codex', 0), ('s-other', 'Olaf', 'codex', 0)").run()
+  db.prepare("INSERT INTO chats (id, kind, title, created_at) VALUES ('s-chat', 'group', 'Team', 0)").run()
+  const msg = (id: string, author: string, botId: string | null, content: string) =>
+    db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, created_at) VALUES (?,?,?,?,?,?)').run(id, 's-chat', author, botId, content, Date.now())
+  const bot = db.prepare("SELECT * FROM bots WHERE id = 's-bot'").get() as any
+  const base = { bot_id: 's-bot', chat_id: 's-chat', provider: 'codex', model: '', session_id: 'sess-1', header_hash: 'h1', memory_hash: 'm', cursor: 0, turns: 3 }
+
+  it('setzt nur fort, wenn Anbieter, Modell und fester Prompt gleich sind und es nicht zu lang oder zu alt ist', () => {
+    const want = { provider: 'codex', model: '', headerHash: 'h1' }
+    sessions.saveSession(base, 1000)
+    assert.equal(sessions.usableSession('s-bot', 's-chat', want, 2000)?.session_id, 'sess-1')
+    assert.equal(sessions.usableSession('s-bot', 's-chat', { ...want, model: 'gpt-x' }, 2000), null)
+    assert.equal(sessions.usableSession('s-bot', 's-chat', { ...want, headerHash: 'h2' }, 2000), null)
+    assert.equal(sessions.usableSession('s-bot', 's-chat', want, 1000 + sessions.SESSION_IDLE_MS + 1), null)
+    sessions.saveSession({ ...base, turns: sessions.MAX_SESSION_TURNS }, 1000)
+    assert.equal(sessions.usableSession('s-bot', 's-chat', want, 2000), null)
+    sessions.dropSession('s-bot', 's-chat')
+    assert.equal(sessions.usableSession('s-bot', 's-chat', want, 2000), null)
+  })
+
+  it('neu sind nur Nachrichten nach dem Stand, ohne die eigenen Antworten', () => {
+    msg('a', 'user', null, 'Hallo')
+    const cursor = sessions.latestMessage('s-chat')
+    msg('b', 'bot', 's-bot', 'Eigene Antwort')
+    msg('c', 'bot', 's-other', 'Olaf sagt was')
+    msg('d', 'user', null, 'Und jetzt?')
+    assert.deepEqual(sessions.newMessages('s-chat', 's-bot', cursor).map((m) => m.id), ['c', 'd'])
+  })
+
+  it('die Fortsetzung enthält nur das Neue, Uhrzeit und Gedächtnis nur bei Änderung', () => {
+    const botNames = new Map([['s-bot', 'Sina'], ['s-other', 'Olaf']])
+    const messages = sessions.newMessages('s-chat', 's-bot', 0)
+    const text = buildFollowUp({ bot, botNames, userName: 'Jonas', messages, memoryChanged: false })
+    assert.match(text, /^# Neu seit deiner letzten Antwort\n\[Jonas\]: Hallo\n\n\[Olaf\]: Olaf sagt was\n\n\[Jonas\]: Und jetzt\?/)
+    assert.match(text, /Jetzt ist .*\n\nAntworte jetzt als Sina\./)
+    assert.doesNotMatch(text, /So arbeitest du|Gedächtnis/)
+    assert.match(buildFollowUp({ bot, botNames, userName: 'Jonas', messages: [], memoryChanged: true }), /^# Dein Gedächtnis\n\(noch leer\) \(wurde geändert, gilt ab jetzt\)\n\n# Neu seit deiner letzten Antwort\n\(keine neuen Nachrichten/)
+  })
+
+  it('der feste Teil ändert sich nicht mit Uhrzeit, Gedächtnis oder Gespräch', () => {
+    const opts = { bot, others: [], team: [], history: [], botNames: new Map(), userName: 'Jonas', sandboxed: true, cwd: '/w', apps: [] as string[] }
+    const header = promptHeader(opts)
+    assert.doesNotMatch(header, /Jetzt ist|Gedächtnis|Bisheriges Gespräch/)
+    assert.equal(sessions.hash(header), sessions.hash(promptHeader({ ...opts })))
+    assert.notEqual(sessions.hash(header), sessions.hash(promptHeader({ ...opts, apps: ['Gmail'] })))
+    const full = buildPrompt(opts)
+    assert.ok(full.indexOf('# Dein Gedächtnis') < full.indexOf('# So arbeitest du'))
+    assert.ok(full.indexOf('# Bisheriges Gespräch') < full.indexOf('Jetzt ist'))
+  })
+})
