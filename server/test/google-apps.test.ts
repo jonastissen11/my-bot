@@ -64,8 +64,10 @@ before(async () => {
     if (p === '/gmail/v1/users/me/drafts') return json(200, { id: 'd1' })
     if (p === '/gmail/v1/users/me/messages/send') return json(200, { id: 's1' })
     if (p === '/gmail/v1/users/me/messages/batchModify') return json(204, {})
-    if (p === '/calendar/v3/calendars/primary' && req.method === 'GET') return json(200, { timeZone: 'Europe/Berlin' })
-    if (p === '/calendar/v3/users/me/calendarList') return json(200, { items: [{ id: 'jonas@example.de', primary: true, summary: 'Jonas' }, { id: 'familie', selected: true, summary: 'Familie' }] })
+    // Wie bei Google: calendars/primary braucht eine Berechtigung, die My Bot nicht anfragt
+    if (p === '/calendar/v3/calendars/primary' && req.method === 'GET') return json(403, { error: { message: 'Request had insufficient authentication scopes.' } })
+    if (p === '/calendar/v3/users/me/calendarList')
+      return json(200, { items: [{ id: 'jonas@example.de', primary: true, summary: 'Jonas', timeZone: 'Europe/Berlin' }, { id: 'familie', selected: true, summary: 'Familie', timeZone: 'Europe/Berlin' }] })
     if (p === '/calendar/v3/calendars/jonas%40example.de/events')
       return json(200, { items: [{ id: 'e2', summary: 'Volleyball', start: { dateTime: '2026-10-12T19:00:00+02:00' }, end: { dateTime: '2026-10-12T21:00:00+02:00' } }] })
     if (p === '/calendar/v3/calendars/familie/events') return json(200, { items: [{ id: 'e1', summary: 'Oma Geburtstag', start: { date: '2026-10-10' }, end: { date: '2026-10-11' } }] })
