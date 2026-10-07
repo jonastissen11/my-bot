@@ -405,6 +405,8 @@ button.me:hover { filter: brightness(1.15); }
 .desktop .palette-bar { padding-right: 152px; }
 .desktop .right-top { padding-top: 8px; }
 .desktop .top-banner { top: 52px; }
+.desktop.mac .panel-toggle { right: 16px; }
+.desktop.mac .palette-bar { padding-right: 16px; }
 
 /* ---------- Dateianhänge ---------- */
 .pending-files { max-width: 960px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px; }

@@ -5,6 +5,8 @@ import { trackVisualViewport } from './mobile'
 
 // In der Desktop-App gibt es eine eigene Titelleiste (Fensterknöpfe oben rechts), dafür braucht die Oberfläche Platz und Ziehbereiche.
 if (window.mybotDesktop) document.documentElement.classList.add('desktop')
+// Mac: Fensterknöpfe oben links statt rechts, dort braucht es keinen Platz
+if (window.mybotDesktop?.platform === 'darwin') document.documentElement.classList.add('mac')
 
 trackVisualViewport()
 

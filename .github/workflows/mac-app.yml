@@ -1,0 +1,63 @@
+# Baut die Mac-App (.dmg für Apple-Chip und Intel) auf einem Mac von GitHub.
+# - Bei Pull Requests, die die App betreffen: nur bauen (Probe), Dateien unter "Artifacts" im Lauf.
+# - Von Hand (Actions → "Mac-App bauen" → "Run workflow"): bauen und als Release veröffentlichen,
+#   die .dmg-Dateien liegen dann unter "Releases" zum Herunterladen.
+# Die App ist nur ad-hoc signiert (kein Apple-Entwicklerkonto), macOS warnt deshalb beim ersten Öffnen.
+name: Mac-App bauen
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'web/**'
+      - 'server/src/**'
+      - 'package-lock.json'
+      - '.github/workflows/mac-app.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - name: App bauen
+        # Ohne Apple-Zertifikat signiert electron-builder ad-hoc (mac.identity "-" in desktop/package.json);
+        # ohne jede Signatur würde macOS die App auf Apple-Chips als „beschädigt“ ablehnen.
+        run: npm run desktop:dist
+
+      - name: Signatur prüfen
+        run: |
+          for app in desktop/release/mac*/*.app; do
+            echo "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+          done
+
+      - name: Als Artifact ablegen
+        uses: actions/upload-artifact@v7
+        with:
+          name: My-Bot-Mac
+          path: desktop/release/*.dmg
+          if-no-files-found: error
+
+      - name: Als Release veröffentlichen
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          tag="mac-v${version}-build${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" desktop/release/*.dmg \
+            --target "$GITHUB_SHA" \
+            --title "My Bot für Mac ${version} (Build ${GITHUB_RUN_NUMBER})" \
+            --notes "Mac-App. Apple-Chip (M1 bis M4): My-Bot-…-arm64.dmg, Intel: My-Bot-…-x64.dmg. Öffnen, My Bot in den Ordner Programme ziehen. Beim ersten Start warnt macOS, weil die App nicht bei Apple registriert ist: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“. Danach fragt die App nach der Adresse deines Heimservers."
