@@ -100,6 +100,8 @@ export const codexProvider: Provider = {
     // Mit eigenem Benutzer hat der Bot sein eigenes CODEX_HOME: die Server (mit Zugangstokens) kommen dort in die config.toml
     // statt in die Befehlszeile. Ohne Trennung teilen sich alle Bots CODEX_HOME, dann bleibt es bei -c.
     const files = exec.sandboxed && exec.isolated ? [{ path: '.codex/config.toml', content: codexMcpToml(allServers(exec, apps)) }] : []
+    // Die Apps aus dem ChatGPT-Konto (codex_apps) bleiben aus: welcher Bot welche App darf, bestimmt My Bot (wie bei Claude)
+    args.push('-c', 'features.apps=false')
     args.push(...(exec.sandboxed ? ['--dangerously-bypass-approvals-and-sandbox', ...(exec.isolated ? [] : codexMcpArgs(allServers(exec, apps)))] : ['-s', 'read-only']))
     if (model) {
       assertSafeModel(model)

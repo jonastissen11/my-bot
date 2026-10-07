@@ -346,7 +346,9 @@ function formatWhen(ev, tz) {
 
 const gcalTools = (api) => {
   let zone
-  const timeZone = async () => (zone = zone || (await api('GET', '/calendar/v3/calendars/primary')).timeZone || 'Europe/Berlin')
+  // Zeitzone aus der Kalenderliste: calendars/primary bräuchte eine weitere Berechtigung (calendar.readonly)
+  const timeZone = async () =>
+    (zone = zone || ((await api('GET', '/calendar/v3/users/me/calendarList', { query: { minAccessRole: 'owner' } })).items || []).find((c) => c.primary)?.timeZone || 'Europe/Berlin')
   const calId = (k) => encodeURIComponent(k || 'primary')
 
   /** Start/Ende eines Termins aus den Angaben des Bots. */
