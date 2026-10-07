@@ -120,6 +120,10 @@ async function main() {
     freigabe: [[chatOf.sek, 'Schreib meinem Vermieter eine Mail, dass die Heizung im Bad nicht geht, und schick sie ab.']],
     gruppe: [[group, 'Ich will nächsten Samstag auf eine Hochzeit. Was ziehe ich an und was muss ich organisieren?']],
     chef: [[chatOf.ceo, `Ich brauch bis Freitag ein Outfit für ein Vorstellungsgespräch. Kümmer dich drum und gib mir Bescheid, wenn es Vorschläge gibt.`]],
+    gespraech: [
+      [chatOf.ceo, `Frag ${N.fit} direkt, welchen Trainingsplan er mir für diese Woche vorschlägt und ob er dafür noch etwas von mir braucht. Schick mir seine Antwort hier.`],
+      [chatOf.ceo, 'Ich kann diese Woche Montag, Mittwoch und Samstag trainieren, mein Knie ist wieder okay.'],
+    ],
   }
 
   const list = only ? only.split(',') : Object.keys(scenarios)

@@ -420,8 +420,18 @@ app.get<{ Params: { a: string; b: string } }>('/api/bots/:a/with/:b', async (req
   for (const [to, from] of [[req.params.a, req.params.b], [req.params.b, req.params.a]]) {
     const dm = dmChatOf(to)
     if (!dm) continue
-    const rows = all<Message>("SELECT * FROM messages WHERE chat_id = ? AND source LIKE ? ORDER BY created_at, rowid", dm.id, `from-bot:${from}:%`)
-    for (const r of rows) out.push({ id: r.id, from, to, content: r.content, priority: r.source?.endsWith(':1') ?? false, created_at: r.created_at })
+    // Private Nachrichten und Aufträge von „from“, die im Chat von „to“ liegen
+    const rows = all<Message>(
+      'SELECT * FROM messages WHERE chat_id = ? AND (source LIKE ? OR source = ?) ORDER BY created_at, rowid',
+      dm.id,
+      `from-bot:${from}:%`,
+      `task:${from}`,
+    )
+    for (const r of rows) out.push({ id: r.id, from, to, content: r.content, priority: r.source === `task:${from}` || (r.source?.endsWith(':1') ?? false), created_at: r.created_at })
+    // Antworten von „to“ auf Aufträge von „from“ (liegen im Chat von „to“)
+    for (const r of all<Message>('SELECT * FROM messages WHERE chat_id = ? AND source = ? ORDER BY created_at, rowid', dm.id, `reply:${from}`)) {
+      out.push({ id: r.id, from: to, to: from, content: r.content, priority: false, created_at: r.created_at })
+    }
   }
   return out.sort((x, y) => x.created_at - y.created_at)
 })
@@ -513,10 +523,19 @@ app.delete<{ Params: { id: string } }>('/api/sections/:id', async (req) => {
 // ---------- Unterhaltungen ----------
 
 /** Alle Unterhaltungen für die Seitenleiste, neueste Aktivität zuerst. */
+/** Vorschau in der Seitenleiste; Gespräche zwischen Bots als kurze Zeile statt ihres Inhalts. */
+function previewText(content: string, source: string | null): string {
+  const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
+  if (!m) return content
+  const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
+  return m[1] === 'reply' ? `Antwort an ${name}` : m[1] === 'result' ? 'Antwort von Teammate erhalten' : `Nachricht von ${name}`
+}
+
 app.get('/api/conversations', async () => {
-  const rows = all<Chat & { preview: string | null; last_at: number | null }>(`
+  const rows = all<Chat & { preview: string | null; preview_source: string | null; last_at: number | null }>(`
     SELECT c.*,
       (SELECT content FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview,
+      (SELECT source FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview_source,
       (SELECT created_at FROM messages m WHERE m.chat_id = c.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS last_at
     FROM chats c`)
   const running = new Set(runningChatIds())
@@ -531,7 +550,7 @@ app.get('/api/conversations', async () => {
       unread: !!c.unread,
       running: running.has(c.id),
       sectionId: c.section_id,
-      preview: c.preview ?? '',
+      preview: previewText(c.preview ?? '', c.preview_source),
       lastAt: c.last_at ?? c.created_at,
       botIds: botsOfChat(c.id).map((b) => b.id),
     }))

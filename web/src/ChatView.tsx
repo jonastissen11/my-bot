@@ -200,8 +200,6 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [copied, setCopied] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [picker, setPicker] = useState(false)
-  /** Aufgeklappte Ergebnisse von Teammates (sonst nur der Anfang) */
-  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [files, setFiles] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
@@ -424,19 +422,15 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       )
       return
     }
-    // Auftrag eines Teammates an den Bot dieses Chats: Zeile „Auftrag von …“ und der Auftrag als Zitat
+    // Gespräch zwischen Bots (Auftrag, Antwort): im Chat nur eine Zeile wie bei Grok Bot, der Inhalt steht im Gespräch „A ⇄ B“
+    const pairLine = (label: string, other: Bot | undefined, a: string | null | undefined, b: string | undefined) =>
+      rows.push(<BotLinkLine key={m.id} label={label} bot={other} onClick={a && b ? () => onOpenPair(a, b) : undefined} />)
     const task = /^task:(.+)$/.exec(m.source ?? '')
-    if (task) {
-      const sender = allBots.find((b) => b.id === task[1])
-      const recipient = bots[0]
-      rows.push(
-        <div key={m.id} className="task-block">
-          <BotLinkLine label="Auftrag von" bot={sender} onClick={sender && recipient ? () => onOpenPair(sender.id, recipient.id) : undefined} />
-          <div className="task-text"><Rich text={m.content} bots={bots} /></div>
-        </div>,
-      )
-      return
-    }
+    if (task) return void pairLine('Nachricht von', allBots.find((b) => b.id === task[1]), task[1], bots[0]?.id)
+    const reply = /^reply:(.+)$/.exec(m.source ?? '')
+    if (reply) return void pairLine('Antwort gesendet', allBots.find((b) => b.id === reply[1]), m.bot_id, reply[1])
+    const result = /^result:(.+)$/.exec(m.source ?? '')
+    if (result) return void pairLine('Antwort von', allBots.find((b) => b.id === m.bot_id), m.bot_id, result[1])
     const inbound = /^from-bot:([^:]+):(\d)$/.exec(m.source ?? '')
     if (inbound) {
       const sender = allBots.find((b) => b.id === inbound[1])
@@ -455,24 +449,13 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const sends = parseSteps(m).filter((s) => s.kind === 'send')
     const approval = parseApproval(m)
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
-    // Ergebnis eines Auftrags, zurück beim Auftraggeber
-    const resultFor = /^result:(.+)$/.exec(m.source ?? '')
-    const resultTarget = resultFor ? allBots.find((b) => b.id === resultFor[1]) : undefined
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
     const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
     const body = (
       <>
-        {resultFor && <div className="source-tag">↩ Ergebnis für {resultTarget?.name ?? 'Teammate'}</div>}
         {m.content && (
           <div className="bubble-row">
-            <div className={`bubble ${resultFor && !expanded.has(m.id) ? 'collapsed' : ''}`}>
-              <Rich text={m.content} bots={bots} fileBot={m.author === 'bot' ? m.bot_id : null} />
-              {resultFor && (
-                <button className="link expand" onClick={() => setExpanded((e) => new Set(e).add(m.id))} hidden={expanded.has(m.id)}>
-                  Ganzes Ergebnis anzeigen
-                </button>
-              )}
-            </div>
+            <div className="bubble"><Rich text={m.content} bots={bots} fileBot={m.author === 'bot' ? m.bot_id : null} /></div>
             <div className="hover-actions">
               <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
             </div>

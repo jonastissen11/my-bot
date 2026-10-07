@@ -89,6 +89,9 @@ function deliverResult(item: Extract<Item, { kind: 'task' }>, chatId: string, si
   const failure = db
     .prepare("SELECT content FROM messages WHERE chat_id = ? AND bot_id = ? AND source = 'error' AND created_at >= ? ORDER BY created_at DESC LIMIT 1")
     .get(chatId, item.toId, since) as { content: string } | undefined
+  // Die Antwort war an den Auftraggeber gerichtet, nicht an Jonas: im Chat des Empfängers als „Antwort gesendet“ kennzeichnen
+  const mark = db.prepare('UPDATE messages SET source = ? WHERE id = ?')
+  for (const m of replies) mark.run(`reply:${item.fromId}`, m.id)
   const result =
     replies.map((m) => m.content).join('\n\n').trim() ||
     (failure ? `(Konnte den Auftrag nicht erledigen: ${failure.content})` : '(Keine Antwort, der Auftrag wurde nicht erledigt.)')
