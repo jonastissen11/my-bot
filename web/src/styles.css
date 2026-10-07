@@ -235,7 +235,8 @@ textarea { resize: vertical; }
 .approval-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #e0c36a; font-weight: 600; }
 .approval.approved .approval-title { color: var(--ok); }
 .approval.rejected .approval-title { color: #ff8a8f; }
-.approval-text { font-size: 14.5px; }
+.approval-text { font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
+.approval-result { font-size: 13px; color: var(--muted); }
 .approval-actions { display: flex; gap: 8px; margin-top: 4px; }
 .pill-btn.danger { color: #ff7b80; }
 

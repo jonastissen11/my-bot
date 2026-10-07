@@ -38,6 +38,10 @@
         "to": "server/server.mjs"
       },
       {
+        "from": "dist/google-mcp.cjs",
+        "to": "server/google-mcp.cjs"
+      },
+      {
         "from": "../web/dist",
         "to": "web"
       },

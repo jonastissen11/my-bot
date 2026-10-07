@@ -12,7 +12,8 @@ import { createRoutine, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler } from './scheduler.js'
 import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
-import { checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
+import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
+import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import {
@@ -660,18 +661,31 @@ app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approv
     const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
     const message = one<Message>('SELECT * FROM messages WHERE id = ? AND chat_id = ?', req.params.messageId, req.params.id)
     if (!chat || !message?.approval) return reply.code(404).send({ error: 'Freigabe nicht gefunden' })
-    const approval = JSON.parse(message.approval) as { text: string; status: string }
+    const approval = JSON.parse(message.approval) as { text: string; status: string; actions?: ApprovalAction[]; result?: string }
     if (approval.status !== 'pending') return reply.code(409).send({ error: 'Über diese Freigabe wurde schon entschieden' })
     const decision = req.body?.decision
     if (decision !== 'approve' && decision !== 'reject') return reply.code(400).send({ error: 'Entscheidung fehlt' })
     if (isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch' })
 
+    // Gleich als entschieden markieren, damit ein zweiter Klick nichts doppelt sendet
     run('UPDATE messages SET approval = ? WHERE id = ?', JSON.stringify({ ...approval, status: decision === 'approve' ? 'approved' : 'rejected' }), message.id)
     // Hinweise zu dieser Freigabe (in der App und in Windows) sind damit erledigt und sollen sofort verschwinden.
     bus.emit('dismiss', { approvalMessageId: message.id })
+    // Freigegebene Mails und Löschungen führt My Bot selbst aus; der Bot erfährt danach das Ergebnis.
+    let results = ''
+    if (decision === 'approve' && approval.actions?.length) {
+      const done = []
+      for (const action of approval.actions) done.push(await runAction(action, appToken))
+      results = done.map((r) => r.text).join('\n')
+      const result = done.every((r) => r.ok) ? (done.length === 1 ? done[0].text : 'Alles erledigt') : results
+      run('UPDATE messages SET approval = ? WHERE id = ?', JSON.stringify({ ...approval, status: 'approved', result }), message.id)
+      changed()
+    }
     const content =
       decision === 'approve'
-        ? `Freigabe erteilt: ${approval.text}\nBitte mach jetzt weiter.`
+        ? results
+          ? `Freigabe erteilt: ${approval.text}\n\nErgebnis (von My Bot ausgeführt): ${results}\nBestätige es kurz oder mach mit dem Rest weiter.`
+          : `Freigabe erteilt: ${approval.text}\nBitte mach jetzt weiter.`
         : `Freigabe abgelehnt: ${approval.text}\nFühre das nicht aus. Schlage bei Bedarf eine Alternative vor.`
     startRound({ chat, bots: botsOfChat(chat.id), content, userName: userName(), to: message.bot_id ?? undefined })
     return { ok: true }
