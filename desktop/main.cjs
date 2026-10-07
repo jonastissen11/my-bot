@@ -1,6 +1,6 @@
 // My Bot als Windows-App: startet den Server im Hintergrund, zeigt die Oberfläche in einem eigenen Fenster,
 // bleibt im Infobereich aktiv (Bots arbeiten weiter) und meldet sich per Windows-Hinweis, wenn du gebraucht wirst.
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, net, session, shell, systemPreferences } = require('electron')
 const { fork, spawn } = require('node:child_process')
 const fs = require('node:fs')
 const http = require('node:http')
@@ -16,6 +16,7 @@ if (!app.requestSingleInstanceLock()) {
 app.setAppUserModelId('de.mybot.desktop') // nötig, damit Windows-Hinweise unter dem App-Namen erscheinen
 
 const packaged = app.isPackaged
+const isMac = process.platform === 'darwin'
 const startHidden = process.argv.includes('--hidden')
 const projectRoot = path.join(__dirname, '..')
 const iconPath = path.join(__dirname, 'assets', 'icon.png')
@@ -43,6 +44,9 @@ let connectWin = null
 // Entfernter Server (z. B. Heimserver): dann startet die App keinen eigenen Server und zeigt nur die Oberfläche dieses Servers.
 const remoteUrl = remote.loadRemoteUrl({ userDataDir: userData })
 const baseUrl = () => remoteUrl || `http://127.0.0.1:${port}`
+// Auf dem Mac ist My Bot nur Client des Heimservers: kein eigener Server, kein Docker. Ohne Server-Adresse fragt die App danach.
+const clientOnly = isMac
+const needsServer = clientOnly && !remoteUrl
 
 // ---------- kleine Helfer ----------
 
@@ -196,6 +200,7 @@ function saveWindowState() {
 }
 
 function showWindow() {
+  if (needsServer) return openConnectWindow()
   if (!win || win.isDestroyed()) return createWindow()
   if (win.isMinimized()) win.restore()
   win.show()
@@ -216,7 +221,8 @@ function createWindow() {
     backgroundColor: '#101011',
     icon: iconPath,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#101011', symbolColor: '#e6e6e8', height: 44 },
+    // Windows: Fensterknöpfe oben rechts über der Oberfläche; Mac: die drei Ampelknöpfe oben links
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: '#101011', symbolColor: '#e6e6e8', height: 44 } }),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
   })
   if (state.maximized) win.maximize()
@@ -241,7 +247,8 @@ function createWindow() {
     }
   })
   win.webContents.on('before-input-event', (_event, input) => {
-    const devtools = input.key === 'F12' || (input.control && input.shift && input.key.toLowerCase() === 'i')
+    const key = input.key.toLowerCase()
+    const devtools = input.key === 'F12' || (input.control && input.shift && key === 'i') || (input.meta && input.alt && key === 'i')
     if (devtools && input.type === 'keyDown') win.webContents.toggleDevTools()
   })
 
@@ -285,12 +292,12 @@ function createTray() {
           ? [
               { label: `Verbunden mit ${new URL(remoteUrl).host}`, enabled: false },
               { label: 'Anderen Server verbinden…', click: openConnectWindow },
-              { label: 'Eigenen lokalen Server verwenden', click: () => switchServer(null) },
+              ...(clientOnly ? [] : [{ label: 'Eigenen lokalen Server verwenden', click: () => switchServer(null) }]),
             ]
           : [{ label: 'Mit entferntem Server verbinden…', click: openConnectWindow }]),
         { type: 'separator' },
         {
-          label: 'Mit Windows starten',
+          label: isMac ? 'Bei der Anmeldung öffnen' : 'Mit Windows starten',
           type: 'checkbox',
           checked: app.getLoginItemSettings().openAtLogin,
           click: (item) => {
@@ -493,6 +500,10 @@ async function checkDocker() {
 // ---------- Start ----------
 
 app.on('second-instance', showWindow)
+// Mac: Klick auf das Symbol im Dock öffnet das Fenster wieder
+app.on('activate', () => {
+  if (app.isReady()) showWindow()
+})
 app.on('before-quit', () => {
   quitting = true
 })
@@ -536,16 +547,69 @@ function askMicrophone() {
   return micAsking
 }
 
+/** Mac: ohne Menü gehen Kopieren/Einfügen (⌘C/⌘V), ⌘Q und ⌘W nicht. Windows braucht keins (eigene Titelleiste). */
+function macMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: 'My Bot',
+      submenu: [
+        { role: 'about', label: 'Über My Bot' },
+        { type: 'separator' },
+        { label: 'Anderen Server verbinden…', click: openConnectWindow },
+        { type: 'separator' },
+        { role: 'hide', label: 'My Bot ausblenden' },
+        { role: 'hideOthers', label: 'Andere ausblenden' },
+        { role: 'unhide', label: 'Alle einblenden' },
+        { type: 'separator' },
+        { role: 'quit', label: 'My Bot beenden' },
+      ],
+    },
+    {
+      label: 'Bearbeiten',
+      submenu: [
+        { role: 'undo', label: 'Widerrufen' },
+        { role: 'redo', label: 'Wiederholen' },
+        { type: 'separator' },
+        { role: 'cut', label: 'Ausschneiden' },
+        { role: 'copy', label: 'Kopieren' },
+        { role: 'paste', label: 'Einsetzen' },
+        { role: 'selectAll', label: 'Alles auswählen' },
+      ],
+    },
+    {
+      label: 'Darstellung',
+      submenu: [
+        { role: 'reload', label: 'Neu laden' },
+        { type: 'separator' },
+        { role: 'resetZoom', label: 'Originalgröße' },
+        { role: 'zoomIn', label: 'Vergrößern' },
+        { role: 'zoomOut', label: 'Verkleinern' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: 'Vollbild' },
+      ],
+    },
+    { role: 'windowMenu', label: 'Fenster' },
+  ])
+}
+
 app.whenReady().then(async () => {
-  Menu.setApplicationMenu(null)
+  Menu.setApplicationMenu(isMac ? macMenu() : null)
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
     if (permission === 'media') {
       // nur Ton (Mikrofon), keine Kamera
       if (details.mediaTypes?.some((t) => t !== 'audio')) return callback(false)
-      return void askMicrophone().then(callback, () => callback(false))
+      // Auf dem Mac fragt danach zusätzlich macOS selbst (Systemeinstellungen → Datenschutz → Mikrofon)
+      const ask = isMac ? () => askMicrophone().then((ok) => ok && systemPreferences.askForMediaAccess('microphone')) : askMicrophone
+      return void ask().then(callback, () => callback(false))
     }
     callback(['fullscreen', 'clipboard-sanitized-write', 'notifications'].includes(permission))
   })
+  if (needsServer) {
+    // Mac ohne Server-Adresse: nur nach der Adresse fragen; nach dem Verbinden startet die App neu
+    createTray()
+    openConnectWindow()
+    return
+  }
   try {
     if (!remoteUrl) {
       await maybeImportLegacyData()

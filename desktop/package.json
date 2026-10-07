@@ -2,7 +2,7 @@
   "name": "my-bot-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "My Bot als Windows-App",
+  "description": "My Bot als Desktop-App (Windows und Mac)",
   "author": "Jonas",
   "main": "main.cjs",
   "scripts": {
@@ -74,7 +74,30 @@
       "shortcutName": "My Bot",
       "language": "1031"
     },
-    "electronVersion": "44.5.1"
+    "electronVersion": "44.5.1",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "My Bot braucht das Mikrofon nur zum Diktieren, solange du die Aufnahme laufen lässt."
+      }
+    },
+    "dmg": {
+      "title": "My Bot ${version}",
+      "artifactName": "My-Bot-${version}-${arch}.${ext}"
+    }
   },
   "productName": "My Bot"
 }

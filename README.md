@@ -90,9 +90,21 @@ Die API von My Bot verlangt einen geheimen Schlüssel (`data/token`, als Cookie)
 - `web/` – React-Oberfläche (Vite)
 - `data/` – Datenbank und pro Bot `memory.md` und `workspace/` (nicht im Git)
 
-## Desktop-App (Windows)
+## Desktop-App (Windows und Mac)
 
-My Bot gibt es als eigene App mit Fenster, Symbol im Infobereich und Installer.
+My Bot gibt es als eigene App mit Fenster, Symbol im Infobereich (Mac: Menüleiste) und Installer.
+
+### Mac
+
+Die Mac-App ist **nur Client** des Heimservers: Sie startet keinen eigenen Server und kein Docker, sondern fragt beim ersten Start nach der Adresse des Servers (z. B. `https://<rechner>.<tailnet>.ts.net:8443`). Tailscale muss auf dem Mac laufen.
+
+- **Herunterladen:** Auf GitHub *Actions → Mac-App bauen → Run workflow*. Nach einigen Minuten liegen unter *Releases* zwei Dateien: `My-Bot-<Version>-arm64.dmg` für Macs mit Apple-Chip (M1 bis M4, alle Macs ab Ende 2020) und `…-x64.dmg` für ältere Intel-Macs. Welcher Chip: Apple-Menü  → *Über diesen Mac*.
+- **Installieren:** `.dmg` öffnen, *My Bot* in den Ordner *Programme* ziehen.
+- **Erster Start:** Die App ist nicht bei Apple registriert (das kostet 99 $ im Jahr), macOS blockiert sie deshalb beim ersten Öffnen. Dann *Systemeinstellungen → Datenschutz & Sicherheit* → ganz unten bei „My Bot wurde blockiert“ auf **Dennoch öffnen**. Das ist nur einmal nötig.
+- **Bedienung:** Ampelknöpfe oben links, Symbol in der Menüleiste oben rechts (*Anderen Server verbinden…*, *Bei der Anmeldung öffnen*, *Beenden*), ⌘Q beendet, ⌘W schließt das Fenster (die App bleibt in der Menüleiste). Beim ersten Diktieren fragt erst My Bot und dann macOS nach dem Mikrofon.
+- **Technik:** Build-Einstellungen unter `mac` in `desktop/package.json` (ad-hoc signiert, `.dmg` für arm64 und x64), Workflow `.github/workflows/mac-app.yml` (prüft auch die Signatur). Mac-Besonderheiten in `desktop/main.cjs` unter `isMac`/`clientOnly`.
+
+### Windows
 
 - **Entwickeln/Ausprobieren:** `npm run desktop` baut die Oberfläche, bündelt den Server und startet die App. Sie dockt an einen schon laufenden Server mit denselben Daten an (z. B. `start.bat`), sonst startet sie ihren eigenen.
 - **Installer von GitHub (ohne eigenes Bauen):** Auf GitHub *Actions → Windows-App bauen → Run workflow*. Nach ca. 10 Minuten liegt `My Bot Setup <Version>.exe` unter *Releases* zum Herunterladen (`.github/workflows/windows-app.yml`). Bei Pull Requests, die die App betreffen, baut GitHub sie zur Probe mit.
@@ -182,6 +194,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
+   - ✅ **Mac-App als Client des Heimservers** (2026-10-07): GitHub baut `.dmg` für Apple-Chip und Intel, siehe [Mac](#mac). Ein Test auf einem echten Mac steht noch aus.
    - Offen: **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
 10. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
    - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
