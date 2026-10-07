@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message } from './api'
+import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Step } from './api'
 import { Avatar, GroupAvatar, botColor } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { ModelPicker } from './ModelPicker'
@@ -40,7 +40,26 @@ const MicIcon = () => (
   </svg>
 )
 
-const safeUrl = (url: string) => (url.startsWith('mention:') || /^(https?:|mailto:|#|\/)/i.test(url) ? url : '')
+/** Link auf eine Datei im Ordner eines Bots (z. B. „file:///workspaces/<id>/Liste.txt“) → Download über die App. */
+const botFileUrl = (url: string) => {
+  const m = /^(?:file:\/\/)?\/workspaces\/([0-9a-f-]{36})\/(.+)$/i.exec(url)
+  if (!m) return null
+  let path = m[2]
+  try {
+    path = decodeURIComponent(path)
+  } catch {
+    // schon unkodiert
+  }
+  return `/api/bots/${m[1]}/file?path=${encodeURIComponent(path)}`
+}
+/** Erlaubte Links; ein kurzer Dateiname ohne Pfad (z. B. „Liste.txt“) zeigt auf den Ordner des Bots, der die Nachricht schrieb. */
+const safeUrl = (url: string, fileBot?: string) => {
+  const file = botFileUrl(url)
+  if (file) return file
+  if (url.startsWith('mention:') || /^(https?:|mailto:|#|\/(?!\/))/i.test(url)) return url
+  if (fileBot && url && !/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith('..')) return botFileUrl(`/workspaces/${fileBot}/${url.replace(/^\.\//, '')}`) ?? ''
+  return ''
+}
 
 /**
  * Zentrierte Zeile zwischen den Blasen, wie bei Grok Bot: „Nachricht gesendet ◉ Name“ bzw. „Nachricht erhalten ◉ Name“.
@@ -96,11 +115,11 @@ function AttachmentList({ items, onImage }: { items: Attachment[]; onImage: (a: 
 }
 
 /** Markdown mit @-Erwähnungen als farbige Chips mit Avatar. */
-function Rich({ text, bots }: { text: string; bots: Bot[] }) {
+function Rich({ text, bots, fileBot }: { text: string; bots: Bot[]; fileBot?: string | null }) {
   const prepared = useMemo(() => (bots.length > 1 ? withMentions(text, bots) : text), [text, bots])
   return (
     <Markdown
-      urlTransform={safeUrl}
+      urlTransform={(url) => safeUrl(url, fileBot ?? undefined)}
       components={{
         a: ({ href, children }) => {
           if (href?.startsWith('mention:')) {
@@ -139,6 +158,36 @@ interface Props {
 interface Speaker {
   botId: string
   text: string
+  /** Was der Bot gerade tut (letzter Arbeitsschritt), für die Live-Zeile unter der Blase. */
+  activity?: string
+}
+
+const basename = (path: string) => path.split('/').filter(Boolean).pop() ?? path
+const short = (text: string, n = 70) => (text.length > n ? `${text.slice(0, n)}…` : text)
+
+/** Ein Arbeitsschritt in Alltagssprache, z. B. „sucht im Web: Öffnungszeiten …“. */
+export function activityText(step: Step): string {
+  const t = step.title.replace(/\s+/g, ' ').trim()
+  switch (step.kind) {
+    case 'web':
+      return /^https?:/i.test(t) ? `liest ${short(t.replace(/^https?:\/\/(www\.)?/i, ''), 50)}` : `sucht im Web: ${short(t)}`
+    case 'edit':
+      return `schreibt ${basename(t) || 'eine Datei'}`
+    case 'read':
+      return `liest ${basename(t) || 'eine Datei'}`
+    case 'search':
+      return 'durchsucht Dateien'
+    case 'command':
+      return 'arbeitet im Terminal'
+    case 'send':
+      return `schreibt ${t}`
+    case 'note':
+      return short(t, 90)
+    default:
+      if (/^browser|browser_/.test(t)) return 'arbeitet im Browser'
+      if (/notion/i.test(t)) return 'arbeitet in Notion'
+      return 'arbeitet'
+  }
 }
 
 export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged }: Props) {
@@ -151,6 +200,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [copied, setCopied] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [picker, setPicker] = useState(false)
+  /** Aufgeklappte Ergebnisse von Teammates (sonst nur der Anfang) */
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [files, setFiles] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
@@ -212,7 +263,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       switch (e.type) {
         case 'snapshot':
           setRunning(e.running)
-          setSpeaker(e.speaker)
+          setSpeaker(e.speaker && { botId: e.speaker.botId, text: e.speaker.text, activity: e.speaker.steps.length ? activityText(e.speaker.steps[e.speaker.steps.length - 1]) : undefined })
           load()
           break
         case 'start':
@@ -229,7 +280,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           setSpeaker((s) => (s ? { ...s, text: '' } : s))
           break
         case 'step':
-          // Arbeitsschritte sind technisch: Sie erscheinen nicht im Chat, sondern im Reiter „Computer“.
+          // Arbeitsschritte selbst stehen im Reiter „Computer“; im Chat nur eine Zeile, was der Bot gerade tut.
+          setSpeaker((sp) => (sp ? { ...sp, activity: activityText(e.step) } : { botId: e.botId, text: '', activity: activityText(e.step) }))
           break
         case 'turn_done':
           setSpeaker(null)
@@ -363,6 +415,28 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const newBlock = !prev || m.created_at - prev.created_at > GAP || new Date(m.created_at).toDateString() !== new Date(prev.created_at).toDateString()
     if (newBlock) rows.push(<div key={`sep-${m.id}`} className="separator">{separatorLabel(m.created_at)}</div>)
 
+    // Ein Bot ist gescheitert (Absturz, Limit …): bleibt sichtbar, damit klar ist, warum er geschwiegen hat
+    if (m.source === 'error') {
+      rows.push(
+        <div key={m.id} className="error-line">
+          ⚠ {bot?.name ?? allBots.find((b) => b.id === m.bot_id)?.name ?? 'Bot'} konnte nicht antworten: {m.content}
+        </div>,
+      )
+      return
+    }
+    // Auftrag eines Teammates an den Bot dieses Chats: Zeile „Auftrag von …“ und der Auftrag als Zitat
+    const task = /^task:(.+)$/.exec(m.source ?? '')
+    if (task) {
+      const sender = allBots.find((b) => b.id === task[1])
+      const recipient = bots[0]
+      rows.push(
+        <div key={m.id} className="task-block">
+          <BotLinkLine label="Auftrag von" bot={sender} onClick={sender && recipient ? () => onOpenPair(sender.id, recipient.id) : undefined} />
+          <div className="task-text"><Rich text={m.content} bots={bots} /></div>
+        </div>,
+      )
+      return
+    }
     const inbound = /^from-bot:([^:]+):(\d)$/.exec(m.source ?? '')
     if (inbound) {
       const sender = allBots.find((b) => b.id === inbound[1])
@@ -381,13 +455,24 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const sends = parseSteps(m).filter((s) => s.kind === 'send')
     const approval = parseApproval(m)
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
+    // Ergebnis eines Auftrags, zurück beim Auftraggeber
+    const resultFor = /^result:(.+)$/.exec(m.source ?? '')
+    const resultTarget = resultFor ? allBots.find((b) => b.id === resultFor[1]) : undefined
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
     const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
     const body = (
       <>
+        {resultFor && <div className="source-tag">↩ Ergebnis für {resultTarget?.name ?? 'Teammate'}</div>}
         {m.content && (
           <div className="bubble-row">
-            <div className="bubble"><Rich text={m.content} bots={bots} /></div>
+            <div className={`bubble ${resultFor && !expanded.has(m.id) ? 'collapsed' : ''}`}>
+              <Rich text={m.content} bots={bots} fileBot={m.author === 'bot' ? m.bot_id : null} />
+              {resultFor && (
+                <button className="link expand" onClick={() => setExpanded((e) => new Set(e).add(m.id))} hidden={expanded.has(m.id)}>
+                  Ganzes Ergebnis anzeigen
+                </button>
+              )}
+            </div>
             <div className="hover-actions">
               <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
             </div>
@@ -492,6 +577,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                     {speaker?.text ? <Rich text={speaker.text} bots={bots} /> : <span className="typing"><i /><i /><i /></span>}
                   </div>
                 </div>
+                {speaker?.activity && (
+                  <div className="activity-line">
+                    <span className="spinner" /> {speakerBot?.name ?? 'Bot'} {speaker.activity}
+                  </div>
+                )}
               </>,
             )}
           {notes.map((n, i) => <div key={i} className="status-line">{n}</div>)}

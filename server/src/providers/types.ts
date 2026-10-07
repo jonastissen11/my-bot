@@ -1,4 +1,5 @@
 import type { McpServers } from './mcp.js'
+import type { ToolCall } from '../tools.js'
 
 export interface ModelOption {
   id: string
@@ -61,8 +62,10 @@ export interface RunOptions {
   images?: string[]
   /** Meldet das Modell, das tatsächlich antwortet, als lesbaren Namen (z. B. „Claude Sonnet 5.5“). */
   onModel?: (label: string) => void
-  /** Verbundene Apps, die dieser Bot benutzen darf (nur im Arbeitsrechner). */
+  /** Verbundene Apps und My-Bot-Werkzeuge, die dieser Bot benutzen darf (nur im Arbeitsrechner). */
   apps?: McpServers
+  /** Aufruf eines My-Bot-Werkzeugs (Server „mybot“), ausgeführt von My Bot nach der Antwort. Erscheint nicht als Schritt. */
+  onToolCall?: (call: ToolCall) => void
 }
 
 export interface Provider {

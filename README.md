@@ -32,6 +32,17 @@ Unten links **Apps verbinden** → bei der App **Verbinden**: Es öffnet sich di
 - Apps gibt es nur im Arbeitsrechner; ohne ihn antworten die Bots nur mit Text.
 - Neue Apps mit Standard-Anmeldung kommen in den Katalog in `server/src/apps/store.ts`.
 
+## Verhaltenstest
+
+`scripts/behave.mjs` spielt mit eigenen Test-Bots typische Situationen durch und schreibt je Szenario eine Mitschrift (was Jonas schreibt, was die Bots antworten und tun). Immer gegen einen **eigenen Test-Server** mit eigenem Datenordner und `MYBOT_NO_CLEANUP=1`, sonst räumt der Test-Server beim Start Dinge der echten Bots auf:
+
+```bash
+PORT=3099 MYBOT_DATA_DIR=/tmp/mybot-test MYBOT_NO_CLEANUP=1 npx tsx server/src/index.ts &
+TEST_DB=/tmp/mybot-test/mybot.db node scripts/behave.mjs http://127.0.0.1:3099 /tmp/mybot-test/token /tmp/mybot-test/out claude
+```
+
+Danach den Test-Server beenden, die Bildschirme der Test-Bots schließen (Plätze 26–37) und ihre Ordner in `data/workspaces` löschen. Verbraucht Abo-Kontingent, deshalb sparsam einsetzen.
+
 ## Modell wechseln
 
 Im Chat **`/model`** eingeben und Enter drücken: Über dem Eingabefeld erscheint die Liste aller Modelle (nach Anbieter sortiert), das aktuelle ist mit ✓ markiert und steht oben unter „Aktuell“. Auswählen mit Maus oder ↑ ↓ Enter, Esc schließt. Im Gruppenchat kommt vorher die Frage, für welchen Bot. Im Bot-Formular gibt es keine Modellauswahl mehr; neue Bots starten mit Claude Sonnet 5.5.
@@ -149,18 +160,24 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 4. ✅ Hintergrundläufe, Routinen, Freigaben, Benachrichtigungen
 5. ✅ Private Bot-zu-Bot-Nachrichten (Weckruf mit priority, Gespräch-Ansicht „A ⇄ B“)
 6. ✅ Dateianhänge, einklappbare Bereiche
-7. Apps und Nachrichten:
+7. **Bots als echte Teammates** (2026-10-07, nach gründlichem Verhaltenstest):
+   - ✅ **My-Bot-Werkzeuge** für alle Anbieter statt Text-Markern: `teammate_beauftragen`, `teammate_informieren`, `merken`, `routine_anlegen`, `freigabe_anfragen` (`server/src/tools.ts`).
+   - ✅ **Aufträge mit Rückmeldung:** Der beauftragte Teammate fängt sofort an, sein Ergebnis kommt (eingeklappt) zum Auftraggeber zurück, der dann einmal zusammenfasst (`server/src/delegations.ts`).
+   - ✅ **Neue Regeln:** handeln statt ankündigen, ehrlich bei fehlendem Zugang, kurz bei Smalltalk; **Live-Zeile**, was der Bot gerade tut; **Fehler bleiben im Chat sichtbar**; Datei-Links öffnen die Datei.
+   - ✅ **Bildschirme schlafen ein** nach 30 Minuten ohne Auftrag/Zuschauer (`SCREEN_IDLE_MINUTES`), sonst stößt der Arbeitsrechner mit vielen Bots an seine Prozessgrenze (jeder Chromium hat über 100 Prozesse); Grenze für neue Container 4096.
+   - Offen: Bots können im Arbeitsrechner die Ordner der anderen Bots lesen (eigener Benutzer pro Bot), Gemini ist im Test sehr langsam (Minuten für ein „Hey“), durchgehende Sitzungen statt Neuaufbau pro Nachricht.
+8. Apps und Nachrichten:
    - ✅ **Apps verbinden, für alle Anbieter** (Grundgerüst + Notion, 2026-10-06): My Bot hält die Anmeldung und gibt die Apps den Bots von Claude, ChatGPT und Google mit; pro App wählbar, welche Bots sie benutzen dürfen. Siehe [Apps](#apps-notion-gmail-kalender-).
    - Offen: **Gmail, Google Kalender, Google Drive** (eigene Google-Anbindung, braucht einmalig ein OAuth-Projekt in der Google Cloud Console), weitere Apps, Antworten/Reaktionen auf Nachrichten
-8. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
+9. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
    - Offen: **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
-9. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
+10. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
    - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
-10. Modelle (von Jonas am 2026-10-06 gewünscht):
+11. Modelle (von Jonas am 2026-10-06 gewünscht):
    - ✅ **Genaue Modellnamen** statt „Sonnet (Alias)“ und **Wechsel per `/model`** im Chat statt Auswahlliste, siehe [Modell wechseln](#modell-wechseln).
    - ✅ **Google-Modelle** über die Antigravity CLI im Arbeitsrechner, seit 2026-10-06 mit Jonas' Google-Konto eingeloggt (Antworten, Werkzeug-Schritte und Modellliste getestet). Den Browser auf ihrem Bildschirm bekommen Google-Bots seit dem App-Umbau über dieselbe Datei wie die Apps (noch nicht live getestet).
    - ✅ **Automatisch neu laden:** Hat der Server eine neue Oberfläche (nach einem Update), lädt die App sich innerhalb einer Minute selbst neu; tippst du gerade, erscheint oben der Knopf „Neue Version · neu laden“.

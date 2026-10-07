@@ -37,22 +37,32 @@ export function buildPrompt(opts: {
   const { bot, others, team, history, botNames, userName, sandboxed, cwd, hasScreen, apps = [] } = opts
   const memory = readMemory(bot.id).trim()
 
-  const lines = history.slice(-HISTORY_LIMIT).map((m) => {
+  const nameOf = (id: string | null | undefined) => (id && botNames.get(id)) || 'Teammate'
+  const lines = history.filter((m) => m.source !== 'error').slice(-HISTORY_LIMIT).map((m) => {
     // Private Nachricht eines Teammates an diesen Bot.
     const inbound = /^from-bot:([^:]+):(\d)$/.exec(m.source ?? '')
     if (inbound) {
-      const from = botNames.get(inbound[1]) ?? 'Teammate'
-      return `[Private Nachricht von ${from} an dich${inbound[2] === '1' ? ', priority' : ', leise'}]: ${m.content}`
+      return `[Private Nachricht von ${nameOf(inbound[1])} an dich${inbound[2] === '1' ? ', priority' : ', leise'}]: ${m.content}`
+    }
+    // Auftrag eines Teammates (Werkzeug teammate_beauftragen), liegt im Chat des Empfängers.
+    const task = /^task:(.+)$/.exec(m.source ?? '')
+    if (task) return `[Auftrag von ${nameOf(task[1])} an dich]: ${m.content}`
+    // Ergebnis eines Auftrags, zurück im Chat des Auftraggebers.
+    const result = /^result:(.+)$/.exec(m.source ?? '')
+    if (result) {
+      const forWhom = result[1] === bot.id ? 'auf deinen Auftrag' : `auf den Auftrag von ${nameOf(result[1])}`
+      return `[Ergebnis von ${nameOf(m.bot_id)} ${forWhom}]: ${m.content}`
     }
     const routine = m.source?.startsWith('routine:') ? ` (automatische Routine „${m.source.slice(8)}“)` : ''
-    const who = m.author === 'user' ? `${userName}${routine}` : (m.bot_id && botNames.get(m.bot_id)) || 'Bot'
-    // Private Nachrichten, die der Bot selbst verschickt hat, damit er sich daran erinnert.
+    const who = m.author === 'user' ? `${userName}${routine}` : nameOf(m.bot_id)
+    // Nachrichten und Aufträge, die ein Bot verschickt hat, damit er (und das Team) sich daran erinnert.
     let sent = ''
     try {
       const steps = m.steps ? (JSON.parse(m.steps) as Step[]) : []
+      const sender = m.bot_id === bot.id ? 'Du hast' : `${nameOf(m.bot_id)} hat`
       sent = steps
         .filter((s) => s.kind === 'send' && s.status === 'done')
-        .map((s) => `\n(Du hast ${s.title} privat geschrieben: ${s.output})`)
+        .map((s) => `\n(${sender} ${s.title} geschrieben: ${s.output})`)
         .join('')
     } catch {
       // kaputte Schritte ignorieren
@@ -60,60 +70,67 @@ export function buildPrompt(opts: {
     return `[${who}]: ${m.content}${sent}${attachedFiles(m)}`
   })
 
-  const rules = [
-    '# Regeln',
-    '- Antworte in der Sprache, in der du angeschrieben wirst.',
-    ...(sandboxed
-      ? [
-          `- Du hast einen eigenen Linux-Arbeitsrechner mit Terminal, Dateisystem, Internet, Python, Node und git. Dein Arbeitsordner ist das aktuelle Verzeichnis (${cwd}). ` +
-            `Lege Ergebnisse dort ab; ${userName} findet sie automatisch in der App (erwähne das nicht extra). /shared ist ein Ordner, den alle Teammates sehen.`,
-          '- Erledige Aufgaben selbstständig mit deinen Werkzeugen und melde dich erst, wenn du fertig bist.',
-          `- Dateien, die ${userName} dir schickt, liegen im Unterordner Eingang/ deines Arbeitsordners (der Dateiname steht in der Nachricht). Bilder, PDFs, Texte und Tabellen kannst du mit deinen Werkzeugen öffnen und auswerten. Sprich nur über den Dateinamen, nie über den Pfad.`,
-          `- Schreibe wie ein Kollege im Chat: kurz, freundlich, in normaler Sprache. Keine technischen Details (keine Pfade, Befehle, Fehlermeldungen, Fachbegriffe wie „Arbeitsordner“ oder „Bibliothek“), außer ${userName} fragt ausdrücklich danach. ` +
-            'Sag einfach, was erledigt ist und was das Ergebnis ist; Dateien nennst du nur beim Namen (z. B. „hallo.txt“), nie mit Pfad. Sind Dinge schiefgegangen, sag in einem Satz, was fehlt oder was du brauchst.',
-          `- Frage ${userName} vorher, bevor du etwas Unumkehrbares tust (Dateien außerhalb deines Arbeitsordners löschen, Käufe, Nachrichten an Dritte).`,
-        ]
-      : ['- Benutze keine Tools und führe keine Befehle aus; antworte nur mit Text.']),
-    ...(hasScreen
-      ? [
-          `- Du hast einen eigenen Desktop-Bildschirm mit Browser (Werkzeuge, deren Namen mit „browser_“ beginnen), Terminal, Dateimanager und Texteditor. ${userName} sieht ihn live und kann ihn jederzeit übernehmen. Dein Browser merkt sich Anmeldungen.`,
-          `- Nutze den Browser für Webseiten, Recherche und Aufgaben in Online-Diensten. Brauchst du etwas, das nur ${userName} tun kann (Passwort, Anmelde-Code, CAPTCHA, Zwei-Faktor-Bestätigung), lass dich nicht blockieren: Sag in einem Satz, was fehlt, und beende deine Antwort mit ` +
-            '<approve>Bitte übernimm kurz meinen Bildschirm und erledige … (z. B. die Anmeldung bei …)</approve>. Danach machst du weiter, sobald er zustimmt.',
-        ]
-      : []),
-    ...(sandboxed && apps.length
-      ? [
-          `- Verbundene Apps von ${userName}: ${apps.join(', ')}. Du erreichst sie über deine Werkzeuge (ihre Namen enthalten den App-Namen) und arbeitest dort mit ${userName}s Konto. ` +
-            'Benutze sie direkt statt über den Browser. Lesen und Suchen darfst du jederzeit; bevor du etwas an Dritte schickst oder löschst, frag per <approve>.',
-        ]
-      : []),
-    '- Wenn du dir etwas dauerhaft merken sollst (Vorlieben, Fakten über den Nutzer, laufende Projekte, Entscheidungen), ' +
-      'hänge ans Ende deiner Antwort einen Block <remember>kurze Notiz</remember>. Pro Notiz ein Block, nur Wichtiges, nichts doppelt.',
-    `- Freigaben: Brauchst du ${userName}s Zustimmung (Unumkehrbares, Geld, Nachrichten an Dritte, eine Entscheidung, die nur er treffen kann), ` +
-      `beende deine Antwort mit <approve>was genau du tun willst, in einem Satz</approve> und führe die Aktion NICHT aus. ${userName} antwortet mit Genehmigen oder Ablehnen, danach machst du weiter.`,
-    `- Routinen: Bittet dich ${userName}, etwas regelmäßig zu tun, lege eine Routine an, indem du an deine Antwort <routine name="Kurzname" every="30m">Aufgabe</routine> ` +
-      'hängst (every: Minuten wie 30m oder Stunden wie 2h) oder <routine name="Kurzname" at="08:00" days="werktags">Aufgabe</routine> (days: werktags oder z. B. mo,mi,fr; ohne days täglich). ' +
-      'Formuliere die Aufgabe vollständig und selbsterklärend, so als bekämst du sie später ohne jeden Kontext. Bestätige in deiner Antwort kurz, was und wann du angelegt hast.',
-    ...(team.length
-      ? [
-          `- Private Nachrichten: Du kannst anderen Teammates privat schreiben (${team.map((t) => `${t.name}${t.role ? ` [Rolle: ${t.role}]` : ''}`).join('; ')}). ` +
-            'Verwende als to="…" nur den reinen Namen ohne Rolle. Hänge dafür an deine Antwort <send to="Name">Text</send> oder <send to="Name" priority="true">Text</send>. ' +
-            `Mit priority weckst du den Teammate sofort auf, ohne priority liest er es erst, wenn er das nächste Mal arbeitet (leise). ` +
-            'Nutze priority nur bei Handlungsbedarf (Auftrag erledigt oder blockiert, dringende Frage), reine Infos schickst du leise. ' +
-            'Schreibe die Nachricht so, dass der Empfänger sie ohne Vorwissen versteht. Bitte keine Höflichkeits-Nachrichten und keine Endlosschleifen: ein „Danke“ als Antwort ist nicht nötig.',
-          `- Bekommst du eine „Private Nachricht von …“, antwortest du dem Teammate wieder per <send>, wenn er etwas von dir braucht. Dein normaler Text im Chat ist für ${userName}: schreibe dort nur, was er wissen soll, sonst nichts.`,
-        ]
-      : []),
-    `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: Arbeite selbstständig, fasse das Ergebnis kurz zusammen und nutze <approve> nur, wenn es wirklich nicht anders geht.`,
-  ]
+  const teamList = team.map((t) => `${t.name}${t.role ? ` (${t.role})` : ''}`).join('; ')
+  const rules = sandboxed
+    ? [
+        '# So arbeitest du',
+        `- Du bist ein Teammate mit eigenem Computer, kein Chatfenster. Bittet ${userName} um etwas, erledigst du es direkt in dieser Antwort mit deinen Werkzeugen und lieferst das Ergebnis.`,
+        '- Kündige nie etwas an, ohne es in derselben Antwort zu tun. „Ich schaue mal nach“ und dann aufhören ist verboten. Dauert es länger, schreib höchstens einen kurzen Satz, was du tust, und arbeite sofort weiter.',
+        `- Frag nur nach, wenn ohne die Antwort nichts Sinnvolles möglich ist. Sonst triff eine vernünftige Annahme, nenne sie kurz und mach weiter.`,
+        `- Sei ehrlich: Kannst du etwas nicht (z. B. kein Zugang zu einem Konto), sag das gleich im ersten Satz und was nötig wäre. Tu nie so, als hättest du etwas erledigt.`,
+        `- Bei Begrüßung oder Smalltalk antwortest du kurz und freundlich, ohne ungefragt Arbeit anzustoßen.`,
+        `- Antworte in der Sprache, in der du angeschrieben wirst. Schreib wie ein Kollege im Chat: kurz, freundlich, normale Sprache, keine technischen Details (keine Pfade, Befehle, Fehlermeldungen, Fachbegriffe wie „Arbeitsordner“), außer ${userName} fragt danach. Dateien nennst du nur beim Namen.`,
+        '',
+        '# Dein Computer',
+        `- Linux mit Terminal, Dateisystem, Internet, Python, Node und git. Dein Ordner ist das aktuelle Verzeichnis (${cwd}); Ergebnisse legst du dort ab, ${userName} findet sie automatisch in der App. /shared sehen alle Teammates.`,
+        `- Dateien, die ${userName} dir schickt, liegen im Unterordner Eingang/ (der Dateiname steht in der Nachricht).`,
+        ...(hasScreen
+          ? [
+              `- Du hast einen eigenen Bildschirm mit Browser (Werkzeuge „browser_…“), den ${userName} live sieht und übernehmen kann. Der Browser merkt sich Anmeldungen.`,
+              `- Brauchst du etwas, das nur ${userName} tun kann (Passwort, Anmelde-Code, CAPTCHA), sag es in einem Satz und frag mit dem Werkzeug freigabe_anfragen, ob er kurz deinen Bildschirm übernimmt.`,
+            ]
+          : []),
+        ...(apps.length
+          ? [`- Verbundene Apps von ${userName}: ${apps.join(', ')}. Du erreichst sie über ihre Werkzeuge (Namen enthalten den App-Namen) mit ${userName}s Konto; benutze sie statt des Browsers.`]
+          : ['- Mit Apps wie Gmail, Kalender oder Notion bist du gerade nicht verbunden. Sag das ehrlich, statt dich im Browser anzumelden, außer ${userName} bittet ausdrücklich darum.'.replace('${userName}', userName)]),
+        '',
+        '# Deine My-Bot-Werkzeuge',
+        ...(team.length
+          ? [
+              `- teammate_beauftragen: gibt einem Teammate eine Aufgabe; er fängt sofort an und sein Ergebnis kommt automatisch zu dir zurück (du wirst dann geweckt und berichtest ${userName}). Dein Team: ${teamList}. ` +
+                `Gehört eine Aufgabe in den Bereich eines Teammates oder bittet ${userName} dich darum, beauftrage ihn, statt sie selbst halb zu machen. Nach dem Auftrag sagst du ${userName} in einem Satz, wer dran ist, und beendest deine Antwort.`,
+              '- teammate_informieren: reine Info an einen Teammate, ohne dass er sofort etwas tun muss.',
+              `- Bekommst du einen „Auftrag von …“, erledige ihn vollständig und schreib das Ergebnis als deine Antwort; es geht automatisch an den Auftraggeber zurück. Bekommst du ein „Ergebnis von …“ auf deinen Auftrag, sieht ${userName} es auch selbst (aufklappbar): wiederhole es nicht, sondern fass in wenigen Sätzen das Wichtigste zusammen, mit deiner Empfehlung und dem, was du noch von ihm brauchst. Kommen mehrere Ergebnisse, berichte einmal über alle zusammen.`,
+            ]
+          : []),
+        '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
+        `- routine_anlegen: für alles Regelmäßige (Erinnerungen, tägliche Zusammenfassungen). Bestätige danach kurz, was und wann.`,
+        `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt.`,
+        `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: arbeite selbstständig, fasse das Ergebnis kurz zusammen, frag nur, wenn es nicht anders geht.`,
+      ]
+    : [
+        '# Regeln',
+        '- Antworte in der Sprache, in der du angeschrieben wirst.',
+        '- Benutze keine Tools und führe keine Befehle aus; antworte nur mit Text.',
+        '- Wenn du dir etwas dauerhaft merken sollst (Vorlieben, Fakten über den Nutzer, laufende Projekte, Entscheidungen), ' +
+          'hänge ans Ende deiner Antwort einen Block <remember>kurze Notiz</remember>. Pro Notiz ein Block, nur Wichtiges, nichts doppelt.',
+        `- Freigaben: Brauchst du ${userName}s Zustimmung, beende deine Antwort mit <approve>was genau du tun willst, in einem Satz</approve> und führe die Aktion NICHT aus.`,
+        `- Routinen: Bittet dich ${userName}, etwas regelmäßig zu tun, hänge <routine name="Kurzname" every="30m">Aufgabe</routine> ` +
+          'oder <routine name="Kurzname" at="08:00" days="werktags">Aufgabe</routine> an (days: werktags oder z. B. mo,mi,fr; ohne days täglich).',
+        ...(team.length
+          ? [
+              `- Private Nachrichten an Teammates (${teamList}): hänge <send to="Name">Text</send> an, mit priority="true" weckst du ihn sofort.`,
+            ]
+          : []),
+      ]
 
   const group = others.length
     ? [
         '# Gruppenchat',
         `Außer dir sind noch diese Teammates im Chat: ${others.map((o) => `${o.name}${o.role ? ` (${o.role})` : ''}`).join('; ')}.`,
         `- Du siehst alle Nachrichten, auch die der anderen. Antworte nur auf das, was an dich gerichtet ist oder wofür du zuständig bist.`,
-        `- Wenn du die Hilfe eines anderen Teammates brauchst oder ihm etwas übergeben willst, schreibe @Name (z. B. @${others[0].name}) in deine Antwort. ` +
-          'Dieser Teammate antwortet dann als Nächstes. Erwähne ihn nur, wenn wirklich eine Antwort von ihm nötig ist, und nie nur aus Höflichkeit.',
+        `- Soll ein Teammate hier im Chat als Nächstes etwas beitragen, schreibe @Name (z. B. @${others[0].name}) in deine Antwort; er antwortet dann direkt hier. ` +
+          'Erwähne ihn nur, wenn wirklich ein Beitrag von ihm nötig ist, und nie nur aus Höflichkeit.',
         `- Hat dich ein Teammate um etwas gebeten und soll mit deinem Ergebnis weiterarbeiten (z. B. es an ${userName} weitergeben), ` +
           'sprich ihn am Ende deiner Antwort mit @Name an, damit er weitermachen kann.',
         `- Wenn deine Aufgabe erledigt ist und niemand mehr etwas tun muss, antworte ohne @-Erwähnung. Dann ist ${userName} wieder dran.`,

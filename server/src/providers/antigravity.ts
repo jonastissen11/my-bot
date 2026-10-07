@@ -2,6 +2,7 @@ import type { Executor, ModelOption, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
 import { agyMcpConfig, allServers } from './mcp.js'
+import { TOOL_SERVER } from '../tools.js'
 
 // Google-Modelle über die Antigravity CLI (`agy`), angemeldet mit deinem Google-Konto (Google AI Pro/Ultra).
 // Sie ersetzt seit Juni 2026 die Gemini CLI. Anders als claude/codex hat sie keinen eigenen System-Prompt-Schalter,
@@ -92,7 +93,7 @@ export const antigravityProvider: Provider = {
     return [{ id: '', label: 'Standard (laut Antigravity)' }, ...models]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall }) {
     // Prompt als NDJSON über stdin (keine Längenbegrenzung der Kommandozeile); stdin endet danach, die CLI beendet sich.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json']
     // Im Container darf Antigravity alles (der Container ist die Sandbox); auf dem PC nur planen, nichts ausführen.
@@ -145,6 +146,18 @@ export const antigravityProvider: Provider = {
           if (type === 'agent_response' && typeof step.text_delta === 'string' && step.text_delta) {
             segment += step.text_delta
             onDelta(step.text_delta)
+          } else if (type === 'tool' && step.tool_info?.name === 'call_mcp_tool' && step.tool_info.parameters?.ServerName === TOOL_SERVER) {
+            // My-Bot-Werkzeuge führt My Bot selbst aus; sie sind kein Arbeitsschritt
+            const p = step.tool_info.parameters
+            let args = p.Arguments ?? {}
+            if (typeof args === 'string') {
+              try {
+                args = JSON.parse(args)
+              } catch {
+                args = {}
+              }
+            }
+            onToolCall?.({ id: `agy-${step.step_index}`, server: TOOL_SERVER, tool: String(p.ToolName ?? ''), args })
           } else if (type === 'tool' && step.tool_info) {
             // step_index bleibt zwischen ACTIVE und DONE gleich, so wird der Schritt aktualisiert statt doppelt angezeigt
             const key = `agy-${step.step_index ?? step.tool_info.name}`

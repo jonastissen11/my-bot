@@ -56,6 +56,10 @@ export function stopRun(chatId: string): boolean {
 
 const snippet = (text: string, n = 140) => (text.length > n ? `${text.slice(0, n)}…` : text)
 
+const idleHooks: ((chatId: string) => void)[] = []
+/** Wird aufgerufen, sobald in einem Chat keine Antwort mehr läuft (z. B. für wartende Aufträge an Teammates). */
+export const onChatIdle = (hook: (chatId: string) => void) => void idleHooks.push(hook)
+
 /** Chats, deren Bot eine Weck-Nachricht bekommen hat, während er noch arbeitete. Sie laufen danach an. */
 const pendingWake = new Set<string>()
 
@@ -175,6 +179,7 @@ export function startRound(opts: {
       const botId = botsOfChat(chat.id)[0]?.id
       if (botId) wakeBot(botId)
     }
+    if (!runs.has(chat.id)) for (const hook of idleHooks) hook(chat.id)
     if (watched) return
     const prefix = opts.label ? `⏰ ${opts.label} · ` : ''
     if (approval) {

@@ -3,7 +3,7 @@ import { db, type Bot, type Chat, type Message } from './db.js'
 import { providers } from './providers/index.js'
 import type { Step } from './providers/types.js'
 import { MarkerStreamFilter, appendMemory, extractMarkers } from './memory.js'
-import { executorFor } from './screens.js'
+import { executorFor, touchScreen } from './screens.js'
 import { buildPrompt } from './prompt.js'
 import { createRoutine } from './routines.js'
 import { describeSchedule, scheduleFromAttrs } from './schedule.js'
@@ -14,6 +14,9 @@ import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
 import { rememberModel } from './settings.js'
 import { appServersFor } from './apps/store.js'
+import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
+import { delegate } from './delegations.js'
+import type { McpServers } from './providers/mcp.js'
 
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
@@ -29,6 +32,15 @@ export type RoundEvent =
   | { type: 'turn_done'; botId: string; messageId: string | null; remembered: number; approval: string | null }
   | { type: 'done'; truncated: boolean; pending: string[] }
   | { type: 'error'; botId?: string; message: string }
+
+/** Fehlermeldungen der CLIs in Alltagssprache. */
+export function friendlyError(message: string): string {
+  if (/Code 13[47]|Code 139|ENOMEM|Resource temporarily unavailable/i.test(message))
+    return 'Das KI-Programm ist abgestürzt, vermutlich war der Arbeitsrechner überlastet. Bitte gleich noch einmal versuchen.'
+  if (/usage limit|rate limit|limit reached|quota|429/i.test(message)) return `Das Nutzungslimit des Abos ist erreicht. Später noch einmal versuchen. (${message.slice(0, 160)})`
+  if (/not logged in|nicht eingeloggt|authentication|401/i.test(message)) return `Das KI-Programm ist nicht angemeldet. (${message.slice(0, 160)})`
+  return message.slice(0, 400)
+}
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -142,6 +154,9 @@ export async function runRound(opts: {
     try {
       // Apps nur im Arbeitsrechner: dort laufen die Werkzeuge, auf dem PC antworten die Bots nur mit Text
       const apps = exec.sandboxed ? await appServersFor(bot.id) : { servers: {}, labels: [] }
+      // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge
+      const tools: McpServers = exec.sandboxed ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id)) } : {}
+      const toolCalls: ToolCall[] = []
       const history = db
         .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
         .all(chat.id) as unknown as Message[]
@@ -167,7 +182,8 @@ export async function runRound(opts: {
         images,
         model: bot.model,
         exec,
-        apps: apps.servers,
+        apps: { ...apps.servers, ...tools },
+        onToolCall: (call) => toolCalls.push(call),
         signal: turnSignal,
         onDelta: (text) => {
           raw += text
@@ -192,10 +208,12 @@ export async function runRound(opts: {
         onModel: (name) => rememberModel(bot.provider, bot.model, name),
       })
 
+      touchScreen(bot.id) // Bildschirm bleibt nach dem Auftrag noch eine Weile wach
       const tail = filter.flush()
       if (tail) emit({ type: 'delta', botId: bot.id, text: tail })
 
       const markers = extractMarkers(full)
+      const actions = applyToolCalls(toolCalls, markers)
       notes.push(...markers.notes)
       for (const note of notes) appendMemory(bot.id, note)
 
@@ -232,6 +250,16 @@ export async function runRound(opts: {
         if (priority) toWake.push(recipient.id)
       }
 
+      // Aufträge an Teammates: Der Empfänger fängt sofort an, sein Ergebnis kommt hierher zurück.
+      for (const [i, d] of actions.delegations.entries()) {
+        const recipient = findBotByName(d.to, bot.id)
+        if (!recipient || !allowWake(bot.id, recipient.id) || !delegate({ fromId: bot.id, toId: recipient.id, task: d.task, originChatId: chat.id })) {
+          upsert({ id: `task-${i}`, kind: 'send', title: d.to, output: `Nicht beauftragt: ${recipient ? 'zu viele Aufträge in kurzer Zeit' : `Es gibt keinen Teammate „${d.to}“.`}`, status: 'error' })
+          continue
+        }
+        upsert({ id: `task-${i}`, kind: 'send', title: recipient.name, botId: recipient.id, output: d.task, status: 'done' })
+      }
+
       // Läuft ein Schritt beim Abbruch noch, als abgebrochen kennzeichnen.
       for (const s of steps) if (s.status === 'running') s.status = 'error'
       const approval = markers.approvals.length ? markers.approvals.join('\n') : null
@@ -256,10 +284,10 @@ export async function runRound(opts: {
       const timedOut = turnSignal.aborted && !signal.aborted
       const message = timedOut ? `Zeitlimit von ${Math.round(TURN_TIMEOUT_MS / 60000)} Minuten erreicht` : e instanceof Error ? e.message : String(e)
       emit({ type: 'error', botId: bot.id, message: `${bot.name}: ${message}` })
-      if (steps.length) {
-        for (const s of steps) if (s.status === 'running') s.status = 'error'
-        saveMessage(chat.id, 'bot', bot.id, '', { steps })
-      }
+      for (const s of steps) if (s.status === 'running') s.status = 'error'
+      // Im Chat festhalten, sonst sieht man später nicht, warum der Bot geschwiegen hat (nicht Teil des Prompts)
+      if (!signal.aborted) saveMessage(chat.id, 'bot', bot.id, friendlyError(message), { steps, source: 'error' })
+      else if (steps.length) saveMessage(chat.id, 'bot', bot.id, '', { steps })
       return
     }
   }

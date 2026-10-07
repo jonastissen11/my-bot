@@ -335,3 +335,69 @@ describe('Modellnamen', async () => {
     assert.deepEqual(parseAgyModels('[{"slug":"gemini-3.5-pro","display_name":"Gemini 3.5 Pro"}]'), [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }])
   })
 })
+
+describe('My-Bot-Werkzeuge', async () => {
+  const { spawn } = await import('node:child_process')
+  const { applyToolCalls, splitClaudeToolName, toolServer, toolSpecs } = await import('../src/tools.js')
+  const { extractMarkers } = await import('../src/memory.js')
+  const team = [{ id: 'm', name: 'Mila', role: 'Style' }] as any
+
+  /** Startet den MCP-Server wie die CLIs und schickt ihm Anfragen. */
+  async function talk(requests: object[]): Promise<any[]> {
+    const server = toolServer(team)
+    if (server.type !== 'stdio') throw new Error('stdio erwartet')
+    const child = spawn(process.execPath, server.args, { env: { ...process.env, ...server.env } })
+    let out = ''
+    child.stdout.on('data', (d) => (out += d))
+    for (const r of requests) child.stdin.write(JSON.stringify(r) + '\n')
+    child.stdin.end()
+    await new Promise((resolve) => child.on('close', resolve))
+    return out.trim().split('\n').map((l) => JSON.parse(l))
+  }
+
+  it('der MCP-Server meldet die Werkzeuge und bestätigt Aufrufe', async () => {
+    const [init, list, ok, bad, missing] = await talk([
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'teammate_beauftragen', arguments: { an: 'Mila', auftrag: 'Sneaker suchen' } } },
+      { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'teammate_beauftragen', arguments: { an: 'Gibtsnicht', auftrag: 'x' } } },
+      { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merken', arguments: {} } },
+    ])
+    assert.equal(init.result.serverInfo.name, 'mybot')
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'freigabe_anfragen'])
+    assert.match(ok.result.content[0].text, /Auftrag an Mila ist unterwegs/)
+    assert.equal(bad.result.isError, true)
+    assert.match(bad.result.content[0].text, /Möglich: Mila/)
+    assert.equal(missing.result.isError, true)
+  })
+
+  it('ohne Teammates gibt es keine Teammate-Werkzeuge', () => {
+    assert.ok(!toolSpecs([]).some((t) => t.name.startsWith('teammate_')))
+  })
+
+  it('Aufrufe werden wie Marker verarbeitet, doppelte Meldungen zählen einmal', () => {
+    const markers = extractMarkers('Fertig.')
+    const actions = applyToolCalls(
+      [
+        { id: '1', server: 'mybot', tool: 'teammate_beauftragen', args: { an: 'Mila', auftrag: 'Sneaker suchen' } },
+        { id: '1', server: 'mybot', tool: 'teammate_beauftragen', args: { an: 'Mila', auftrag: 'Sneaker suchen' } },
+        { id: '2', server: 'mybot', tool: 'merken', args: { notiz: 'Schuhgröße 44' } },
+        { id: '3', server: 'mybot', tool: 'routine_anlegen', args: { name: 'Einkauf', aufgabe: 'Erinnern', uhrzeit: '08:00', tage: 'mo' } },
+        { id: '4', server: 'mybot', tool: 'freigabe_anfragen', args: { was: 'Mail senden' } },
+        { id: '5', server: 'mybot', tool: 'teammate_informieren', args: { an: 'Mila', text: 'Info' } },
+        { id: '6', server: 'notion', tool: 'merken', args: { notiz: 'fremd' } },
+      ],
+      markers,
+    )
+    assert.deepEqual(actions.delegations, [{ to: 'Mila', task: 'Sneaker suchen' }])
+    assert.deepEqual(markers.notes, ['Schuhgröße 44'])
+    assert.deepEqual(markers.routines, [{ attrs: { name: 'Einkauf', at: '08:00', days: 'mo' }, prompt: 'Erinnern' }])
+    assert.deepEqual(markers.approvals, ['Mail senden'])
+    assert.deepEqual(markers.sends, [{ to: 'Mila', priority: false, text: 'Info' }])
+  })
+
+  it('erkennt MCP-Werkzeugnamen von Claude', () => {
+    assert.deepEqual(splitClaudeToolName('mcp__mybot__merken'), { server: 'mybot', tool: 'merken' })
+    assert.equal(splitClaudeToolName('Bash'), null)
+  })
+})
