@@ -105,6 +105,12 @@ export interface AppInfo {
   id: string
   label: string
   description: string
+  category: 'produktivitaet' | 'projekte' | 'entwicklung' | 'design' | 'finanzen' | 'google'
+  featured?: boolean
+  /** Grund, warum die App noch nicht geht (z. B. Google-Apps) */
+  soon?: string
+  /** Lässt sie sich verbinden? „unknown“: der Server konnte es noch nicht prüfen, versuchen geht trotzdem. */
+  available: 'yes' | 'no' | 'unknown'
   connected: boolean
   connectedAt: number | null
   error: string
@@ -173,6 +179,7 @@ export const api = {
   providers: () => request<ProviderInfo[]>('/providers'),
   providerStatus: () => request<ProviderStatus>('/providers/status'),
   apps: () => request<AppInfo[]>('/apps'),
+  appIconUrl: (id: string) => `/api/apps/${encodeURIComponent(id)}/icon`,
   connectApp: (id: string) => request<{ url: string }>(`/apps/${id}/connect`, { method: 'POST' }),
   disconnectApp: (id: string) => request<unknown>(`/apps/${id}`, { method: 'DELETE' }),
   setAppBots: (id: string, botIds: string[]) => request<unknown>(`/apps/${id}/bots`, json('PUT', { botIds })),

@@ -12,7 +12,8 @@ import { createRoutine, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler } from './scheduler.js'
 import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
-import { disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
+import { checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
+import { appIcon } from './apps/icons.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
@@ -202,7 +203,17 @@ app.get('/api/providers/status', async () => {
 /** Adresse, an die eine App nach der Anmeldung zurückleitet; muss im Browser erreichbar sein, in dem du dich anmeldest. */
 const appsRedirectUri = () => `${(process.env.PUBLIC_URL?.trim() || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '')}/api/apps/callback`
 
-app.get('/api/apps', async () => listApps())
+app.get('/api/apps', async () => {
+  // Beim ersten Mal kurz auf die Prüfung warten, welche Apps sich verbinden lassen; danach läuft sie im Hintergrund weiter.
+  await Promise.race([checkAvailability(), new Promise((r) => setTimeout(r, 4000))])
+  return listApps()
+})
+
+app.get<{ Params: { id: string } }>('/api/apps/:id/icon', async (req, reply) => {
+  const icon = await appIcon(req.params.id)
+  if (!icon) return reply.code(404).send({ error: 'Kein Symbol' })
+  return reply.type('image/png').header('Cache-Control', 'private, max-age=604800').send(icon)
+})
 
 app.post<{ Params: { id: string } }>('/api/apps/:id/connect', async (req, reply) => {
   try {
