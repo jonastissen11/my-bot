@@ -2,6 +2,7 @@ import type { Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
 import { allServers, claudeMcpArgs } from './mcp.js'
+import { TOOL_SERVER, splitClaudeToolName } from '../tools.js'
 
 const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen im Nutzer-Prompt. Antworte immer in der Sprache des Nutzers.'
 const CHAT_PROMPT = 'Du bist ein hilfsbereiter KI-Teammate. Die Rolle steht im Nutzer-Prompt.'
@@ -61,7 +62,7 @@ export const claudeProvider: Provider = {
     ]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall }) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--no-session-persistence']
     if (exec.sandboxed) {
       // Im Container darf Claude alle Werkzeuge frei benutzen; der Container ist die Sandbox.
@@ -101,10 +102,22 @@ export const claudeProvider: Provider = {
           }
         } else if (ev.type === 'assistant') {
           const tools = (ev.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
-          if (tools.length > 0) {
+          // My-Bot-Werkzeuge führt My Bot selbst aus; sie sind kein Arbeitsschritt, und der Text davor bleibt Teil der Antwort
+          const work = tools.filter((t: any) => {
+            const mcp = splitClaudeToolName(t.name)
+            if (mcp?.server !== TOOL_SERVER) return true
+            onToolCall?.({ id: t.id, server: mcp.server, tool: mcp.tool, args: t.input ?? {} })
+            return false
+          })
+          if (work.length === 0 && tools.length > 0 && segment.trim()) {
+            // Absatz zwischen dem Text vor und nach dem Werkzeug, sonst kleben die Sätze aneinander
+            segment += '\n\n'
+            onDelta('\n\n')
+          }
+          if (work.length > 0) {
             onSegmentEnd()
             segment = ''
-            for (const t of tools) {
+            for (const t of work) {
               const step = toolStep(t.id, t.name, t.input)
               steps.set(t.id, step)
               onStep(step)

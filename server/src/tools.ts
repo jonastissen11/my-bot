@@ -1,0 +1,188 @@
+import type { Bot } from './db.js'
+import type { Markers } from './memory.js'
+import type { McpServer } from './providers/mcp.js'
+
+// Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
+// Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
+// deshalb läuft im Container nur ein kleiner MCP-Server, der die Aufrufe prüft und bestätigt. Ausgeführt werden sie
+// von My Bot selbst: Die Anbieter melden jeden Werkzeugaufruf samt Argumenten im Ereignisstrom (onToolCall).
+
+export const TOOL_SERVER = 'mybot'
+
+interface ToolSpec {
+  name: string
+  description: string
+  inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
+  /** Antwort an den Bot; {feld} wird durch das Argument ersetzt. */
+  reply: string
+}
+
+/** Die Werkzeuge für einen Bot; `team` sind die Teammates, die er erreichen kann. */
+export function toolSpecs(team: Bot[]): ToolSpec[] {
+  const names = team.map((b) => b.name)
+  const who = names.length
+    ? { type: 'string', enum: names, description: `Name des Teammates: ${team.map((b) => `${b.name}${b.role ? ` (${b.role})` : ''}`).join(', ')}` }
+    : null
+  return [
+    ...(who
+      ? [
+          {
+            name: 'teammate_beauftragen',
+            description:
+              'Gib einem Teammate eine Aufgabe oder Frage. Er fängt sofort an; sein Ergebnis kommt automatisch zu dir zurück und du wirst dafür geweckt. ' +
+              'Schreib den Auftrag vollständig und ohne Vorwissen verständlich (was, wofür, bis wann, was zurückkommen soll). ' +
+              'Danach: sag Jonas in einem Satz, wer jetzt dran ist, und beende deine Antwort. Nicht warten, nicht nachfragen.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { an: who, auftrag: { type: 'string', description: 'Der vollständige Auftrag.' } },
+              required: ['an', 'auftrag'],
+            },
+            reply: 'Auftrag an {an} ist unterwegs. Das Ergebnis kommt automatisch zu dir zurück. Sag Jonas kurz Bescheid und beende jetzt deine Antwort.',
+          },
+          {
+            name: 'teammate_informieren',
+            description: 'Schick einem Teammate eine reine Info, ohne dass er sofort etwas tun muss. Er liest sie, wenn er das nächste Mal arbeitet.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { an: who, text: { type: 'string', description: 'Die Info, ohne Vorwissen verständlich.' } },
+              required: ['an', 'text'],
+            },
+            reply: 'Info an {an} zugestellt.',
+          },
+        ]
+      : []),
+    {
+      name: 'merken',
+      description: 'Merk dir etwas dauerhaft (Vorlieben, Fakten über Jonas, laufende Projekte, Entscheidungen). Eine Notiz pro Aufruf, kurz, nur Wichtiges.',
+      inputSchema: { type: 'object', properties: { notiz: { type: 'string' } }, required: ['notiz'] },
+      reply: 'Gemerkt.',
+    },
+    {
+      name: 'routine_anlegen',
+      description:
+        'Lege eine regelmäßige Aufgabe an, die du dann automatisch erledigst (z. B. Erinnerungen, tägliche Zusammenfassungen). ' +
+        'Gib entweder uhrzeit (mit optional tage) oder alle an. Die Aufgabe muss für sich allein verständlich sein.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Kurzer Name, z. B. „Wocheneinkauf“.' },
+          aufgabe: { type: 'string', description: 'Was du jedes Mal tun sollst, vollständig formuliert.' },
+          uhrzeit: { type: 'string', description: 'Uhrzeit HH:MM, z. B. 08:00.' },
+          tage: { type: 'string', description: 'Leer = täglich; „werktags“ oder Kürzel wie „mo“ oder „mo,mi,fr“.' },
+          alle: { type: 'string', description: 'Stattdessen fester Abstand, z. B. 30m oder 2h.' },
+        },
+        required: ['name', 'aufgabe'],
+      },
+      reply: 'Routine „{name}“ ist angelegt. Bestätige Jonas kurz, was und wann.',
+    },
+    {
+      name: 'freigabe_anfragen',
+      description:
+        'Frag Jonas um Erlaubnis, bevor du etwas Unumkehrbares tust (Nachrichten oder Mails an Dritte senden, Käufe, Löschen, Termine für andere). ' +
+        'Er bekommt einen Knopf Genehmigen/Ablehnen; danach wirst du mit seiner Entscheidung geweckt. Führe die Aktion vorher NICHT aus und beende nach dem Aufruf deine Antwort.',
+      inputSchema: { type: 'object', properties: { was: { type: 'string', description: 'Was genau du tun willst, in einem Satz.' } }, required: ['was'] },
+      reply: 'Freigabe ist angefragt. Beende jetzt deine Antwort, du wirst mit der Entscheidung geweckt.',
+    },
+  ]
+}
+
+/**
+ * Minimaler MCP-Server (stdio) für den Container, als `node -e` übergeben: keine Datei, kein neues Image.
+ * Prüft Pflichtfelder und Auswahllisten und antwortet mit dem festen Text des Werkzeugs.
+ */
+const SERVER_SCRIPT = `
+const tools = JSON.parse(process.env.MYBOT_TOOLS || '[]');
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
+let buf = '';
+process.stdin.on('data', (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\\n')) >= 0) {
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (!line) continue;
+    let m;
+    try { m = JSON.parse(line); } catch { continue; }
+    if (m.id === undefined) continue;
+    const ok = (result) => send({ jsonrpc: '2.0', id: m.id, result });
+    if (m.method === 'initialize') ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'mybot', version: '1' } });
+    else if (m.method === 'tools/list') ok({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+    else if (m.method === 'tools/call') {
+      const tool = tools.find((t) => t.name === (m.params && m.params.name));
+      let args = (m.params && m.params.arguments) || {};
+      if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+      const text = (t, isError) => ok({ content: [{ type: 'text', text: t }], isError: !!isError });
+      if (!tool) { text('Unbekanntes Werkzeug.', true); continue; }
+      const missing = (tool.inputSchema.required || []).filter((k) => !String(args[k] == null ? '' : args[k]).trim());
+      if (missing.length) { text('Es fehlt: ' + missing.join(', '), true); continue; }
+      const bad = Object.entries(tool.inputSchema.properties).find(([k, p]) => p.enum && args[k] != null && !p.enum.includes(args[k]));
+      if (bad) { text('Ungültig: ' + bad[0] + ' = ' + args[bad[0]] + '. Möglich: ' + bad[1].enum.join(', '), true); continue; }
+      text(tool.reply.replace(/\\{(\\w+)\\}/g, (_, k) => String(args[k] == null ? '' : args[k])));
+    }
+    else if (m.method === 'ping') ok({});
+    else send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'unbekannt' } });
+  }
+});
+`
+
+export function toolServer(team: Bot[]): McpServer {
+  return { type: 'stdio', command: 'node', args: ['-e', SERVER_SCRIPT], env: { MYBOT_TOOLS: JSON.stringify(toolSpecs(team)) } }
+}
+
+/** Ein Werkzeugaufruf, wie ihn ein Anbieter im Ereignisstrom meldet. */
+export interface ToolCall {
+  id: string
+  server: string
+  tool: string
+  args: Record<string, unknown>
+}
+
+/** Aufträge an Teammates (mit Ergebnis zurück), zusätzlich zu den leisen Infos in Markers.sends. */
+export interface ToolActions {
+  delegations: { to: string; task: string }[]
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
+
+/**
+ * Übersetzt die Aufrufe der My-Bot-Werkzeuge in dieselben Strukturen wie die Text-Marker,
+ * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
+ */
+export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
+  const actions: ToolActions = { delegations: [] }
+  const seen = new Set<string>()
+  for (const call of calls) {
+    if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
+    seen.add(call.id)
+    const a = call.args
+    switch (call.tool) {
+      case 'teammate_beauftragen':
+        if (str(a.an) && str(a.auftrag)) actions.delegations.push({ to: str(a.an), task: str(a.auftrag) })
+        break
+      case 'teammate_informieren':
+        if (str(a.an) && str(a.text)) markers.sends.push({ to: str(a.an), priority: false, text: str(a.text) })
+        break
+      case 'merken':
+        if (str(a.notiz)) markers.notes.push(str(a.notiz))
+        break
+      case 'routine_anlegen': {
+        const attrs: Record<string, string> = { name: str(a.name) }
+        if (str(a.alle)) attrs.every = str(a.alle)
+        if (str(a.uhrzeit)) attrs.at = str(a.uhrzeit)
+        if (str(a.tage)) attrs.days = str(a.tage)
+        if (str(a.aufgabe)) markers.routines.push({ attrs, prompt: str(a.aufgabe) })
+        break
+      }
+      case 'freigabe_anfragen':
+        if (str(a.was)) markers.approvals.push(str(a.was))
+        break
+    }
+  }
+  return actions
+}
+
+/** Erkennt den Namen eines MCP-Werkzeugs der CLIs: Claude „mcp__server__tool“. */
+export function splitClaudeToolName(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name)
+  return m ? { server: m[1], tool: m[2] } : null
+}

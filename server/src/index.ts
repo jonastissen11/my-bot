@@ -27,7 +27,7 @@ import { TOKEN, cookieToken, tokenOk, vncPassword } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
-import { cleanupOrphanProfiles, ensureScreen, releaseScreen, slotOf, wsPortOf } from './screens.js'
+import { cleanupOrphanProfiles, ensureScreen, releaseScreen, sleepIdleScreens, slotOf, watchScreen, wsPortOf } from './screens.js'
 
 const PORT = Number(process.env.PORT || 3001)
 
@@ -744,7 +744,9 @@ app.server.on('upgrade', (req, socket, head) => {
 
   const port = wsPortOf(slot)
   const upstream = net.connect(port, '127.0.0.1')
+  const unwatch = watchScreen(slot)
   const close = () => {
+    unwatch()
     socket.destroy()
     upstream.destroy()
   }
@@ -765,6 +767,8 @@ app.server.on('upgrade', (req, socket, head) => {
 
 await app.listen({ port: PORT, host: '127.0.0.1' })
 startScheduler(userName)
+// Unbenutzte Bildschirme schlafen legen (siehe screens.ts)
+setInterval(() => void sleepIdleScreens().catch(() => {}), 5 * 60_000).unref()
 // Aufräumen nach einem Absturz. Für Tests mit fremdem Datenordner abschaltbar (MYBOT_NO_CLEANUP=1), damit nichts gelöscht wird,
 // was zu den echten Daten gehört.
 if (process.env.MYBOT_NO_CLEANUP !== '1') {

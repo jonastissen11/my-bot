@@ -113,10 +113,12 @@ const samePath = (a: string, b: string) => a.replace(/[\\/]+/g, '/').replace(/\/
  * Datenordner zeigt (z. B. nach dem Wechsel zur Desktop-App), muss neu erstellt werden.
  */
 async function containerOutdated(): Promise<boolean> {
-  const r = await docker(['inspect', '-f', '{{json .HostConfig.PortBindings}} {{.HostConfig.Init}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}', CONTAINER])
+  const r = await docker(['inspect', '-f', '{{json .HostConfig.PortBindings}} {{.HostConfig.Init}} pids={{.HostConfig.PidsLimit}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}', CONTAINER])
   if (r.code !== 0) return false
   const [flags, mounts = ''] = r.stdout.trim().split('|')
   if (!flags.includes('6101/tcp') || !flags.includes('true')) return true
+  // Ältere Container hatten nur 2048 Prozesse; mit mehreren Bildschirmen (je ein Chromium) reicht das nicht
+  if (Number(/pids=(\d+)/.exec(flags)?.[1] ?? 0) < 4096) return true
   const source = (dest: string) => mounts.split(';').find((m) => m.startsWith(`${dest}=`))?.slice(dest.length + 1)
   const workspaces = source('/workspaces')
   const shared = source('/shared')
@@ -141,7 +143,7 @@ async function startContainer(): Promise<void> {
   mkdirSync(SHARED_DIR, { recursive: true })
   const code = await dockerLogged([
     'run', '-d', '--name', CONTAINER, '--restart', 'unless-stopped',
-    '--memory', '6g', '--cpus', '4', '--pids-limit', '2048',
+    '--memory', '6g', '--cpus', '4', '--pids-limit', '4096',
     // host.docker.internal zeigt sonst auf deinen PC; so landet der Name im Container selbst.
     '--add-host', 'host.docker.internal:127.0.0.1',
     '-v', `${WORKSPACES_DIR}:/workspaces`,

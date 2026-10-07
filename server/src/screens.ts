@@ -46,6 +46,7 @@ export async function ensureScreen(botId: string): Promise<{ slot: number; displ
     if (result.code !== 0) throw new Error(`Bildschirm konnte nicht gestartet werden: ${(result.stderr || result.stdout).trim().slice(-300)}`)
     started.set(slot, Date.now())
   }
+  lastUse.set(slot, Date.now())
   return { slot, display: displayOf(slot) }
 }
 
@@ -83,7 +84,57 @@ export async function cleanupOrphanProfiles(): Promise<void> {
 }
 
 // Nach einem Neustart des Containers sind alle Bildschirme weg.
-onContainerRestart(() => started.clear())
+onContainerRestart(() => {
+  started.clear()
+  lastUse.clear()
+})
+
+// ---------- Schlafmodus ----------
+// Jeder Bildschirm startet einen eigenen Chromium mit über hundert Prozessen; der Arbeitsrechner hat eine feste Obergrenze
+// (--pids-limit) und begrenzten Speicher. Bildschirme, die niemand benutzt, werden deshalb nach einer Weile beendet und beim
+// nächsten Auftrag oder Ansehen wieder gestartet. Das Browser-Profil (Anmeldungen) bleibt erhalten.
+
+/** Ohne Auftrag und ohne Zuschauer so lange offen lassen. Ein Auftrag dauert höchstens 20 Minuten. */
+export const SCREEN_IDLE_MS = Number(process.env.SCREEN_IDLE_MINUTES || 30) * 60_000
+const lastUse = new Map<number, number>() // Slot → letzte Benutzung (Auftrag oder Zuschauer)
+const viewers = new Map<number, number>() // Slot → offene Verbindungen aus dem Computer-Reiter
+
+/** Merkt sich, dass der Bildschirm eines Bots gerade benutzt wird (Beginn und Ende eines Auftrags). */
+export function touchScreen(botId: string): void {
+  const slot = slotOf(botId)
+  if (slot) lastUse.set(slot, Date.now())
+}
+
+/** Zählt Zuschauer im Computer-Reiter; solange jemand zusieht, schläft der Bildschirm nicht ein. Gibt die Abmeldung zurück. */
+export function watchScreen(slot: number): () => void {
+  viewers.set(slot, (viewers.get(slot) ?? 0) + 1)
+  lastUse.set(slot, Date.now())
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    viewers.set(slot, Math.max(0, (viewers.get(slot) ?? 1) - 1))
+    lastUse.set(slot, Date.now())
+  }
+}
+
+/** Beendet Bildschirme, die länger als SCREEN_IDLE_MS weder einen Auftrag noch einen Zuschauer hatten. */
+export async function sleepIdleScreens(now = Date.now()): Promise<number[]> {
+  const idle = [...started.keys()].filter((slot) => !(viewers.get(slot) ?? 0) && now - (lastUse.get(slot) ?? started.get(slot) ?? 0) > SCREEN_IDLE_MS)
+  if (!idle.length || !(await computerReady())) return []
+  for (const slot of idle) {
+    started.delete(slot)
+    lastUse.delete(slot)
+    // Erst höflich (der Browser schreibt beim Beenden noch ins Profil), dann hart
+    await runInContainer([
+      'sh',
+      '-c',
+      `for f in /tmp/screen-${slot}/*.pid; do [ -f "$f" ] && kill -TERM "$(cat "$f")" 2>/dev/null; done; sleep 3; ` +
+        `for f in /tmp/screen-${slot}/*.pid; do [ -f "$f" ] && kill -KILL "$(cat "$f")" 2>/dev/null; rm -f "$f"; done; true`,
+    ]).catch(() => null)
+  }
+  return idle
+}
 
 /**
  * Der passende Executor für einen Bot: Arbeitsrechner (mit eigenem Bildschirm), wenn er läuft, sonst reiner Chat auf dem PC.

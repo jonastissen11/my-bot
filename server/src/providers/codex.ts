@@ -5,6 +5,7 @@ import type { Executor, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
 import { allServers, codexMcpArgs } from './mcp.js'
+import { TOOL_SERVER } from '../tools.js'
 
 /** Entfernt den Shell-Wrapper (`bash -lc '…'`), den Codex um jeden Befehl legt. */
 function unwrapShell(command: string): string {
@@ -86,7 +87,7 @@ export const codexProvider: Provider = {
     ]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall }) {
     // Codex meldet das Modell nicht im Ereignisstrom; deshalb vorher aus Auswahl bzw. Standard bestimmen.
     if (onModel) {
       const { list, standard } = await codexModels(exec)
@@ -120,6 +121,17 @@ export const codexProvider: Provider = {
         if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
           onDelta(segment.length ? `\n\n${ev.item.text}` : ev.item.text)
           segment.push(ev.item.text)
+        } else if ((ev.type === 'item.started' || ev.type === 'item.completed') && ev.item?.type === 'mcp_tool_call' && ev.item.server === TOOL_SERVER) {
+          // My-Bot-Werkzeuge führt My Bot selbst aus; sie sind kein Arbeitsschritt
+          let args = ev.item.arguments ?? {}
+          if (typeof args === 'string') {
+            try {
+              args = JSON.parse(args)
+            } catch {
+              args = {}
+            }
+          }
+          onToolCall?.({ id: String(ev.item.id), server: TOOL_SERVER, tool: String(ev.item.tool ?? ''), args })
         } else if (ev.type === 'item.started' || ev.type === 'item.completed') {
           const finished = ev.type === 'item.completed'
           const step = stepFromItem(ev.item ?? {}, finished)
