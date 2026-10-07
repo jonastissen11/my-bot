@@ -63,7 +63,7 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
         {!bot && tab === 'details' && <GroupDetails conversation={conversation} onChanged={onChanged} onDeleted={onDeleted} />}
         {tab === 'library' && <Library botId={bot?.id} revision={revision} />}
         {bot && tab === 'computer' && (
-          <ComputerTab bot={bot} revision={revision} />
+          <ComputerTab bot={bot} />
         )}
         {!bot && tab === 'members' && (
           <div className="member-list">
