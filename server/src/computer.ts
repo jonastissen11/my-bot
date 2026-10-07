@@ -5,12 +5,13 @@ import { mkdirSync } from 'node:fs'
 import { runCli } from './providers/cli.js'
 import type { CliResult, CliSpec, Executor } from './providers/types.js'
 import { SHARED_DIR, WORKSPACES_DIR } from './memory.js'
+import type { BotAccount } from './isolation.js'
 
 /** Der Docker-Arbeitsrechner: ein Linux-Container, den sich alle Bots teilen. */
-export const CONTAINER = 'mybot-computer'
+export const CONTAINER = process.env.MYBOT_CONTAINER || 'mybot-computer' // anderer Name nur für Tests
 export const IMAGE = 'mybot-computer:latest'
 /** Muss zu `LABEL mybot.computer.version` im Dockerfile passen. Erhöhen, wenn der Arbeitsrechner neu gebaut werden muss. */
-export const IMAGE_VERSION = '3'
+export const IMAGE_VERSION = '4'
 const BUILD_CONTEXT = process.env.MYBOT_COMPUTER_DIR || join(import.meta.dirname, '..', '..', 'computer')
 
 export type ContainerState = 'running' | 'stopped' | 'missing'
@@ -113,12 +114,14 @@ const samePath = (a: string, b: string) => a.replace(/[\\/]+/g, '/').replace(/\/
  * Datenordner zeigt (z. B. nach dem Wechsel zur Desktop-App), muss neu erstellt werden.
  */
 async function containerOutdated(): Promise<boolean> {
-  const r = await docker(['inspect', '-f', '{{json .HostConfig.PortBindings}} {{.HostConfig.Init}} pids={{.HostConfig.PidsLimit}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}', CONTAINER])
+  const r = await docker(['inspect', '-f', '{{json .HostConfig.PortBindings}} {{.HostConfig.Init}} pids={{.HostConfig.PidsLimit}} caps={{.HostConfig.CapAdd}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}', CONTAINER])
   if (r.code !== 0) return false
   const [flags, mounts = ''] = r.stdout.trim().split('|')
   if (!flags.includes('6101/tcp') || !flags.includes('true')) return true
   // Ältere Container hatten nur 2048 Prozesse; mit mehreren Bildschirmen (je ein Chromium) reicht das nicht
   if (Number(/pids=(\d+)/.exec(flags)?.[1] ?? 0) < 4096) return true
+  // Ohne NET_ADMIN lassen sich die Bildschirme der Bots nicht voneinander abschotten (siehe isolation.ts)
+  if (!flags.includes('NET_ADMIN')) return true
   const source = (dest: string) => mounts.split(';').find((m) => m.startsWith(`${dest}=`))?.slice(dest.length + 1)
   const workspaces = source('/workspaces')
   const shared = source('/shared')
@@ -144,6 +147,8 @@ async function startContainer(): Promise<void> {
   const code = await dockerLogged([
     'run', '-d', '--name', CONTAINER, '--restart', 'unless-stopped',
     '--memory', '6g', '--cpus', '4', '--pids-limit', '4096',
+    // Erlaubt Regeln, die die Bildschirm-Ports jedes Bots nur für ihn öffnen (nur innerhalb des Containers wirksam)
+    '--cap-add', 'NET_ADMIN',
     // host.docker.internal zeigt sonst auf deinen PC; so landet der Name im Container selbst.
     '--add-host', 'host.docker.internal:127.0.0.1',
     '-v', `${WORKSPACES_DIR}:/workspaces`,
@@ -200,8 +205,12 @@ export async function restartComputer(): Promise<void> {
   restartHooks.forEach((hook) => hook())
 }
 
-/** Führt einen Befehl im Container aus (ohne Bot-Kontext). */
-export const runInContainer = (command: string[]) => docker(['exec', CONTAINER, ...command])
+/** Führt einen Befehl im Container aus (ohne Bot-Kontext), standardmäßig als „node“. */
+export const runInContainer = (command: string[], opts: { user?: string; env?: Record<string, string> } = {}) =>
+  docker(['exec', ...(opts.user ? ['-u', opts.user] : []), ...Object.entries(opts.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]), CONTAINER, ...command])
+
+/** Gruppe aller Bot-Benutzer (siehe isolation.ts). */
+const BOTS_GID = 10000
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
@@ -216,33 +225,66 @@ const KILL_FUNCTIONS =
 
 /** Beendet einen Lauf samt allen Kindprozessen im Container. */
 function killInContainer(runId: string): void {
-  spawn('docker', ['exec', CONTAINER, 'sh', '-c', `${KILL_FUNCTIONS}killrun /tmp/run-${runId}.pid`], { windowsHide: true })
+  // Als root: die Läufe gehören den Benutzern der Bots
+  spawn('docker', ['exec', '-u', 'root', CONTAINER, 'sh', '-c', `${KILL_FUNCTIONS}killrun /tmp/run-${runId}.pid`], { windowsHide: true })
 }
 
 /** Beendet Läufe, die ein früher beendeter Server im Container zurückgelassen hat. */
 export async function cleanupStaleRuns(): Promise<void> {
   if (!(await computerReady())) return
-  await docker(['exec', CONTAINER, 'sh', '-c', `${KILL_FUNCTIONS}for f in /tmp/run-*.pid; do [ -e "$f" ] && killrun "$f"; done; true`])
+  await docker(['exec', '-u', 'root', CONTAINER, 'sh', '-c', `${KILL_FUNCTIONS}for f in /tmp/run-*.pid; do [ -e "$f" ] && killrun "$f"; done; true`])
 }
 
-/** Führt eine CLI im Arbeitsrechner aus, im Ordner /workspaces/<botId>. */
-export function containerExecutor(botId?: string, display?: string, screenSlot?: number): Executor {
+/** Die KI-Programme: nur vor und nach ihnen werden die Anmeldedaten abgeglichen (siehe isolation.ts). */
+const AI_CLIS = new Set(['claude', 'codex', 'agy'])
+
+/**
+ * Führt eine CLI im Arbeitsrechner aus, im Ordner /workspaces/<botId>. Mit `account` als eigener Benutzer des Bots
+ * (eigenes Home mit eigenen Ordnern der KI-Programme); `syncAuth` gleicht deren Anmeldedaten vor und nach dem Lauf ab.
+ */
+export function containerExecutor(
+  botId?: string,
+  display?: string,
+  screenSlot?: number,
+  account?: BotAccount | null,
+  syncAuth?: (direction: 'in' | 'out') => Promise<void>,
+): Executor {
   const cwd = botId ? `/workspaces/${botId}` : '/workspaces'
+  const home = account?.home ?? '/home/node'
   return {
     sandboxed: true,
     cwd,
     botId,
     display,
     screenSlot,
-    run(spec: CliSpec): Promise<CliResult> {
+    isolated: !!account,
+    home,
+    async run(spec: CliSpec): Promise<CliResult> {
       const runId = randomUUID()
       const command = [spec.command, ...spec.args].map(sq).join(' ')
-      const script = `mkdir -p ${sq(cwd)} && cd ${sq(cwd)} && export MYBOT_RUN=${runId} && echo $$ > /tmp/run-${runId}.pid && exec ${command}`
+      // Dateien mit Zugangsdaten (z. B. die MCP-Konfiguration) kommen über die Umgebung statt über die Befehlszeile,
+      // die im Container jeder sehen könnte, und liegen nur während des Laufs im privaten Home.
+      const files = spec.files ?? []
+      const writeFiles = files.map((f, i) => `mkdir -p "$(dirname ${sq(`${home}/${f.path}`)})" && printf '%s' "$MYBOT_FILE_${i}" > ${sq(`${home}/${f.path}`)} && unset MYBOT_FILE_${i} && `).join('')
+      const script = `umask 077 && mkdir -p ${sq(cwd)} && cd ${sq(cwd)} && ${writeFiles}export MYBOT_RUN=${runId} && echo $$ > /tmp/run-${runId}.pid && exec ${command}`
+      const env: string[] = [
+        ...(display ? ['-e', `DISPLAY=${display}`] : []),
+        ...(account
+          ? ['-u', `${account.uid}:${BOTS_GID}`, '-e', `HOME=${home}`, '-e', `CLAUDE_CONFIG_DIR=${home}/.claude`, '-e', `CODEX_HOME=${home}/.codex`, '-e', `XAUTHORITY=${home}/.Xauthority`, '-e', `USER=${account.user}`]
+          : []),
+        ...files.flatMap((f, i) => ['-e', `MYBOT_FILE_${i}=${f.content}`]),
+      ]
+      const withAuth = !!syncAuth && AI_CLIS.has(spec.command)
+      if (withAuth) await syncAuth!('in')
       const onAbort = () => killInContainer(runId)
       spec.signal?.addEventListener('abort', onAbort, { once: true })
-      return runCli({ command: 'docker', args: ['exec', '-i', ...(display ? ['-e', `DISPLAY=${display}`] : []), CONTAINER, 'sh', '-c', script], cwd: process.cwd(), stdin: spec.stdin, signal: spec.signal, onLine: spec.onLine }).finally(() =>
-        spec.signal?.removeEventListener('abort', onAbort),
-      )
+      try {
+        return await runCli({ command: 'docker', args: ['exec', '-i', ...env, CONTAINER, 'sh', '-c', script], cwd: process.cwd(), stdin: spec.stdin, signal: spec.signal, onLine: spec.onLine })
+      } finally {
+        spec.signal?.removeEventListener('abort', onAbort)
+        if (files.length) await docker(['exec', '-u', 'root', CONTAINER, 'rm', '-f', ...files.map((f) => `${home}/${f.path}`)]).catch(() => null)
+        if (withAuth) await syncAuth!('out')
+      }
     },
   }
 }

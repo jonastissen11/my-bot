@@ -220,10 +220,10 @@ describe('Drive-Werkzeuge', () => {
 
 describe('MCP-Server im Arbeitsrechner', () => {
   it('läuft als node -e mit Token aus der Umgebung und meldet seine Werkzeuge', async () => {
-    const s = google.googleServer('gcal', 'tok')
+    const s = google.googleServer({ gcal: 'tok' })
     assert.equal(s.type, 'stdio')
     if (s.type !== 'stdio') return
-    assert.equal(s.env.GOOGLE_TOKEN, 'tok')
+    assert.deepEqual(JSON.parse(s.env.MYBOT_GOOGLE_TOKENS), { gcal: 'tok' })
     const child = spawn(s.command, s.args, { env: { ...process.env, ...s.env } })
     const lines: any[] = []
     let buf = ''
@@ -270,8 +270,9 @@ describe('Google-Apps verbinden', () => {
     store.setAppBots('gmail', ['sek'])
     const apps = await store.appServersFor('sek')
     assert.deepEqual(apps.labels, ['Gmail'])
-    const s = apps.servers.gmail
-    assert.ok(s.type === 'stdio' && s.env.MYBOT_GOOGLE_APP === 'gmail' && s.env.GOOGLE_TOKEN === 'tok')
+    const s = apps.servers.google
+    assert.ok(s.type === 'stdio')
+    assert.deepEqual(JSON.parse(s.env.MYBOT_GOOGLE_TOKENS), { gmail: 'tok' })
     assert.ok(!toolSpecs([]).some((t) => t.name === 'mail_senden'))
     assert.ok(toolSpecs([], { gmail: true }).some((t) => t.name === 'mail_senden'))
   })

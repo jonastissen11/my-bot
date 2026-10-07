@@ -401,3 +401,44 @@ describe('My-Bot-Werkzeuge', async () => {
     assert.equal(splitClaudeToolName('Bash'), null)
   })
 })
+
+describe('Getrennte Benutzer pro Bot', async () => {
+  const { accountOf, syncScript, PREPARE_SCRIPT } = await import('../src/isolation.js')
+  const { codexMcpToml } = await import('../src/providers/mcp.js')
+  const { containerExecutor } = await import('../src/computer.js')
+
+  it('jeder Bildschirm-Slot hat seinen eigenen Benutzer und ein Home im Profil', () => {
+    assert.deepEqual(accountOf('abc', 7), { uid: 10007, user: 'bot7', home: '/home/node/profiles/abc/home' })
+  })
+
+  it('Anmeldedaten: neueste gewinnt, Zurückschreiben nur für Anmeldedateien', () => {
+    const into = syncScript('in')
+    assert.match(into, /newer "\/auth\/claude\/\.credentials\.json" "\$H\/\.claude\/\.credentials\.json"/)
+    assert.match(into, /once "\/auth\/claude\/\.claude\.json"/)
+    const back = syncScript('out')
+    assert.match(back, /newer "\$H\/\.codex\/auth\.json" "\/auth\/codex\/auth\.json" node:node/)
+    assert.doesNotMatch(back, /\.claude\.json"/)
+  })
+
+  it('ohne ACLs (z. B. Windows-Ordner) wird nichts verändert, bevor es abbricht', () => {
+    const probe = PREPARE_SCRIPT.indexOf('setfacl -m u:1000:rwx "$W" 2>/dev/null || exit 3')
+    assert.ok(probe > 0 && probe < PREPARE_SCRIPT.indexOf('chown'))
+  })
+
+  it('Codex bekommt die Apps als config.toml statt in der Befehlszeile', () => {
+    const t = codexMcpToml({
+      notion: { type: 'http', url: 'https://n/mcp', headers: { Authorization: 'Bearer x' } },
+      google: { type: 'stdio', command: 'node', args: ['-e', 'a"b'], env: { T: '1' } },
+    })
+    assert.equal(t, '[mcp_servers."notion"]\nurl = "https://n/mcp"\nhttp_headers = { "Authorization" = "Bearer x" }\n\n[mcp_servers."google"]\ncommand = "node"\nargs = ["-e", "a\\"b"]\nenv = { "T" = "1" }\n')
+  })
+
+  it('der Arbeitsrechner kennt Home und Trennung des Bots', () => {
+    const plain = containerExecutor('b1')
+    assert.equal(plain.isolated, false)
+    assert.equal(plain.home, '/home/node')
+    const own = containerExecutor('b1', ':11', 1, accountOf('b1', 1))
+    assert.equal(own.isolated, true)
+    assert.equal(own.home, '/home/node/profiles/b1/home')
+  })
+})

@@ -241,12 +241,15 @@ export async function appServersFor(botId: string): Promise<{ servers: McpServer
   const servers: McpServers = {}
   const labels: string[] = []
   const ids: string[] = []
+  const google: Record<string, string> = {}
   for (const app of CATALOG.filter((a) => (a.url || a.google) && allowed.includes(a.id))) {
     const tokens = await freshTokens(app.id)
     if (!tokens) continue
-    servers[app.id] = app.google ? googleServer(app.id, tokens.accessToken) : { type: 'http', url: app.url!, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
+    if (app.google) google[app.id] = tokens.accessToken
+    else servers[app.id] = { type: 'http', url: app.url!, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
     labels.push(app.label)
     ids.push(app.id)
   }
+  if (Object.keys(google).length) servers.google = googleServer(google)
   return { servers, labels, ids }
 }

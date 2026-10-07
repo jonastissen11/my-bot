@@ -30,12 +30,17 @@ export function allServers(exec: Executor, apps: McpServers = {}): McpServers {
   return { ...(browser ? { browser } : {}), ...apps }
 }
 
-/** Argumente für `claude`: nur diese Server, ohne die claude.ai-Connectors des Kontos. */
-export function claudeMcpArgs(servers: McpServers): string[] {
+/** Inhalt der MCP-Konfiguration für `claude --mcp-config`. */
+export function claudeMcpConfig(servers: McpServers): string {
   const config = Object.fromEntries(
     Object.entries(servers).map(([name, s]) => [name, s.type === 'http' ? { type: 'http', url: s.url, headers: s.headers } : { command: s.command, args: s.args, env: s.env }]),
   )
-  return ['--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: config })]
+  return JSON.stringify({ mcpServers: config })
+}
+
+/** Argumente für `claude`: nur diese Server, ohne die claude.ai-Connectors des Kontos. */
+export function claudeMcpArgs(servers: McpServers): string[] {
+  return ['--strict-mcp-config', '--mcp-config', claudeMcpConfig(servers)]
 }
 
 /** TOML-Wert für Codex' `-c key=value` (Strings, Listen, Inline-Tabellen). */
@@ -55,6 +60,18 @@ export function codexMcpArgs(servers: McpServers): string[] {
     else args.push('-c', `${key}.command=${toml(s.command)}`, '-c', `${key}.args=${toml(s.args)}`, '-c', `${key}.env=${toml(s.env)}`)
   }
   return args
+}
+
+/** Dieselben Server als `config.toml` für Codex (im eigenen CODEX_HOME des Bots, statt in der Befehlszeile). */
+export function codexMcpToml(servers: McpServers): string {
+  const lines: string[] = []
+  for (const [name, s] of Object.entries(servers)) {
+    lines.push(`[mcp_servers.${toml(name)}]`)
+    if (s.type === 'http') lines.push(`url = ${toml(s.url)}`, `http_headers = ${toml(s.headers)}`)
+    else lines.push(`command = ${toml(s.command)}`, `args = ${toml(s.args)}`, `env = ${toml(s.env)}`)
+    lines.push('')
+  }
+  return lines.join('\n')
 }
 
 /** Inhalt von `.agents/mcp_config.json` im Arbeitsordner für die Antigravity CLI (sie hat keinen Schalter dafür). */

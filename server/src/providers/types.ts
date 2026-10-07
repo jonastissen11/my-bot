@@ -30,6 +30,8 @@ export interface CliSpec {
   signal?: AbortSignal
   /** Wird für jede vollständige stdout-Zeile aufgerufen. */
   onLine?: (line: string) => void
+  /** Nur im Arbeitsrechner: Dateien, die während des Laufs im Home liegen (Pfad relativ zu `Executor.home`), danach gelöscht. */
+  files?: { path: string; content: string }[]
 }
 
 /** Wo eine CLI läuft: direkt auf dem PC (nur Chat) oder im Docker-Arbeitsrechner (mit Tools). */
@@ -44,6 +46,10 @@ export interface Executor {
   display?: string
   /** Nummer des Bildschirms (1 bis 39); bestimmt Display, Ports und Debug-Port des Browsers. */
   screenSlot?: number
+  /** Arbeitsrechner: läuft als eigener Benutzer des Bots mit eigenem Home (siehe isolation.ts). */
+  isolated?: boolean
+  /** Arbeitsrechner: Home-Ordner der CLI (für `CliSpec.files`). */
+  home?: string
   run(spec: CliSpec): Promise<CliResult>
 }
 

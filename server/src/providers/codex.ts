@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Executor, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
-import { allServers, codexMcpArgs } from './mcp.js'
+import { allServers, codexMcpArgs, codexMcpToml } from './mcp.js'
 import { TOOL_SERVER } from '../tools.js'
 
 /** Entfernt den Shell-Wrapper (`bash -lc '…'`), den Codex um jeden Befehl legt. */
@@ -97,7 +97,10 @@ export const codexProvider: Provider = {
     // -i nimmt mehrere Dateien; die folgende Option (--json) beendet die Liste.
     const args = ['exec', ...(images?.length ? ['-i', ...images] : []), '--json', '--skip-git-repo-check', '-C', exec.cwd]
     // Im Container ist Codex frei (der Container ist die Sandbox); auf dem PC bleibt es beim Lesemodus.
-    args.push(...(exec.sandboxed ? ['--dangerously-bypass-approvals-and-sandbox', ...codexMcpArgs(allServers(exec, apps))] : ['-s', 'read-only']))
+    // Mit eigenem Benutzer hat der Bot sein eigenes CODEX_HOME: die Server (mit Zugangstokens) kommen dort in die config.toml
+    // statt in die Befehlszeile. Ohne Trennung teilen sich alle Bots CODEX_HOME, dann bleibt es bei -c.
+    const files = exec.sandboxed && exec.isolated ? [{ path: '.codex/config.toml', content: codexMcpToml(allServers(exec, apps)) }] : []
+    args.push(...(exec.sandboxed ? ['--dangerously-bypass-approvals-and-sandbox', ...(exec.isolated ? [] : codexMcpArgs(allServers(exec, apps)))] : ['-s', 'read-only']))
     if (model) {
       assertSafeModel(model)
       args.push('-m', model)
@@ -109,6 +112,7 @@ export const codexProvider: Provider = {
     const result = await exec.run({
       command: 'codex',
       args,
+      files,
       stdin: prompt,
       signal,
       onLine(line) {
