@@ -18,7 +18,10 @@ export function currentTheme(): Theme {
 
 export function applyTheme(theme: Theme = currentTheme()): void {
   document.documentElement.classList.toggle('theme-apple', theme === 'apple')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'apple' ? '#000000' : '#101011')
+  const background = theme === 'apple' ? '#000000' : '#101011'
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background)
+  // Desktop-App: Fensterknöpfe oben rechts in derselben Farbe wie die Oberfläche
+  window.mybotDesktop?.setTitleBarColor?.(background)
 }
 
 export function setTheme(theme: Theme): void {

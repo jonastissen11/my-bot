@@ -636,9 +636,6 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           {group ? <GroupAvatar bots={bots} size={26} /> : bots[0] && <Avatar bot={bots[0]} size={24} />}
           <strong>{chat.title}</strong>
         </button>
-        {!rightOpen && (
-          <button className="circle panel-toggle" title="Details anzeigen" onClick={onToggleRight}>▥</button>
-        )}
       </div>
 
       <div className="messages">

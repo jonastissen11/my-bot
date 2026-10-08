@@ -196,8 +196,18 @@ function loadWindowState() {
 function saveWindowState() {
   if (!win || win.isDestroyed()) return
   const b = win.getNormalBounds()
-  fs.writeFileSync(stateFile, JSON.stringify({ ...b, maximized: win.isMaximized() }))
+  fs.writeFileSync(stateFile, JSON.stringify({ ...b, maximized: win.isMaximized(), titleColor }))
 }
+
+/** Hintergrund der Oberfläche (je nach Aussehen schwarz oder dunkelgrau); die Fensterknöpfe bekommen dieselbe Farbe. */
+let titleColor = loadWindowState().titleColor || '#101011'
+ipcMain.on('title-bar-color', (event, color) => {
+  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !win || win.isDestroyed() || event.sender !== win.webContents) return
+  titleColor = color
+  win.setBackgroundColor(color)
+  if (!isMac) win.setTitleBarOverlay({ color, symbolColor: '#e6e6e8', height: 44 })
+  saveWindowState()
+})
 
 function showWindow() {
   if (needsServer) return openConnectWindow()
@@ -218,11 +228,11 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: 'My Bot',
-    backgroundColor: '#101011',
+    backgroundColor: titleColor,
     icon: iconPath,
     titleBarStyle: 'hidden',
     // Windows: Fensterknöpfe oben rechts über der Oberfläche; Mac: die drei Ampelknöpfe oben links
-    ...(isMac ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: '#101011', symbolColor: '#e6e6e8', height: 44 } }),
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: titleColor, symbolColor: '#e6e6e8', height: 44 } }),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
   })
   if (state.maximized) win.maximize()
