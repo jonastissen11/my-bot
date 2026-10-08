@@ -396,7 +396,14 @@ describe('My-Bot-Werkzeuge', async () => {
       ],
       extractMarkers(''),
     )
-    assert.deepEqual(actions.logins, [{ service: 'About You' }])
+    assert.deepEqual(actions.logins, [{ service: 'About You', mode: 'form' }])
+  })
+
+  it('bildschirm_anfragen: Bildschirm im Chat übernehmen (z. B. „Mit Google anmelden“)', () => {
+    assert.ok(!toolSpecs(team).some((t) => t.name === 'bildschirm_anfragen'))
+    assert.ok(toolSpecs(team, { browser: true }).some((t) => t.name === 'bildschirm_anfragen'))
+    const actions = applyToolCalls([{ id: '1', server: 'mybot', tool: 'bildschirm_anfragen', args: { grund: 'Mit  Google bei About You anmelden' } }], extractMarkers(''))
+    assert.deepEqual(actions.logins, [{ service: 'Mit Google bei About You anmelden', mode: 'screen' }])
   })
 
   it('ohne Teammates gibt es keine Teammate-Werkzeuge', () => {
@@ -654,7 +661,7 @@ describe('Sicheres Formular (Anmeldung im Browser eines Bots)', async () => {
   const statusOf = (id: string) => parseLogin(db.prepare('SELECT login FROM messages WHERE id = ?').get(id) as { login: string })?.status
 
   it('braucht den Namen der Seite', () => {
-    assert.deepEqual(makeLogin({ dienst: '  About You ' }), { service: 'About You' })
+    assert.deepEqual(makeLogin({ dienst: '  About You ' }), { service: 'About You', mode: 'form' })
     assert.equal(makeLogin({ dienst: '' }), null)
     assert.equal(makeLogin({}), null)
   })

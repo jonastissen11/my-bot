@@ -83,6 +83,8 @@ export interface LoginRequest {
   host: string
   icon?: string
   status: 'open' | 'done' | 'dismissed'
+  /** 'screen': kurz den Bildschirm übernehmen (z. B. „Mit Google anmelden“) statt Formular. */
+  mode?: 'form' | 'screen'
 }
 export interface LoginField {
   id: string
@@ -320,7 +322,7 @@ export const api = {
   answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>
     request<Question>(`/chats/${chatId}/questions/${messageId}`, json('POST', body)),
   loginForm: (messageId: string) => request<{ host: string; fields: LoginField[]; icon?: string }>(`/messages/${messageId}/login`),
-  login: (messageId: string, body: { host: string; values: Record<string, string> } | { dismiss: true }) =>
+  login: (messageId: string, body: { host: string; values: Record<string, string> } | { dismiss: true } | { done: true }) =>
     request<{ status: string }>(`/messages/${messageId}/login`, json('POST', body)),
   react: (messageId: string, emoji: string) => request<{ reactions: string[] }>(`/messages/${messageId}/reactions`, json('POST', { emoji })),
   /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */

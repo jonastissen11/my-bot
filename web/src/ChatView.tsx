@@ -543,7 +543,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         )}
         {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
-        {login && <LoginCard messageId={m.id} login={login} />}
+        {login && <LoginCard messageId={m.id} login={login} bot={bot} />}
         {reactionRow}
         {approval && (
           <div className={`approval ${approval.status}`}>

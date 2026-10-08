@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { api, type LoginField, type LoginRequest } from './api'
+import { api, type Bot, type LoginField, type LoginRequest } from './api'
+import { ScreenView } from './ComputerTab'
 
 // Sicheres Formular wie bei Grok Bot: Der Bot bittet um eine Anmeldung in seinem Browser. Die Karte im Chat öffnet ein Formular
 // mit den Feldern der echten Seite; die Eingaben gehen direkt dorthin und werden abgeschickt, der Bot sieht sie nicht.
@@ -29,8 +30,9 @@ const EyeIcon = ({ off }: { off: boolean }) => (
 )
 
 /** Karte im Chat: „Bei … anmelden · Sicheres Formular“ mit Knopf „Öffnen“; danach nur noch der Status. */
-export function LoginCard({ messageId, login }: { messageId: string; login: LoginRequest }) {
+export function LoginCard({ messageId, login, bot }: { messageId: string; login: LoginRequest; bot?: Bot }) {
   const [open, setOpen] = useState(false)
+  if (login.mode === 'screen') return <ScreenCard messageId={messageId} login={login} bot={bot} />
   const status = login.status === 'done' ? 'Daten eingetragen ✓' : login.status === 'dismissed' ? 'Nicht mehr aktuell' : 'Sicheres Formular'
   return (
     <div className={`login-card ${login.status}`}>
@@ -139,5 +141,35 @@ function LoginDialog({ messageId, login, onClose }: { messageId: string; login: 
       </form>
     </div>,
     document.body,
+  )
+}
+
+/**
+ * Bildschirm übernehmen, direkt im Chat (z. B. „Mit Google anmelden“, CAPTCHA): kleine Live-Ansicht des Bots,
+ * „Übernehmen“ macht sie groß zum Selbsttippen, „Fertig“ gibt sie zurück und weckt den Bot.
+ */
+function ScreenCard({ messageId, login, bot }: { messageId: string; login: LoginRequest; bot?: Bot }) {
+  const [error, setError] = useState('')
+  const done = async () => {
+    setError('')
+    try {
+      await api.login(messageId, { done: true })
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  const status = login.status === 'done' ? 'Erledigt ✓' : login.status === 'dismissed' ? 'Nicht mehr aktuell' : 'Übernimm kurz den Bildschirm, dann „Fertig“'
+  return (
+    <div className={`login-card screen-card ${login.status}`}>
+      <div className="screen-card-head">
+        <SiteIcon icon={login.icon} host={login.host || login.service} />
+        <span className="login-card-text">
+          <strong>{login.service}</strong>
+          <span className="muted">{status}</span>
+        </span>
+      </div>
+      {login.status === 'open' && bot && <ScreenView bot={bot} onDone={done} inline />}
+      {error && <div className="banner">{error}</div>}
+    </div>
   )
 }

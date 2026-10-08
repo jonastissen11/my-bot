@@ -99,7 +99,7 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
     // Rückfrage mit Antwortknöpfen, die ein Bot gestellt hat
     const login = parseLogin(m)
     const loginNote = login
-      ? `\n(${m.bot_id === bot.id ? 'Du hast' : `${nameOf(m.bot_id)} hat`} ${userName} gebeten, sich bei ${login.service}${login.host ? ` (${login.host})` : ''} über das sichere Formular anzumelden${login.status === 'done' ? ' – erledigt' : login.status === 'dismissed' ? ' – nicht mehr aktuell' : ' – noch offen'})`
+      ? `\n(${m.bot_id === bot.id ? 'Du hast' : `${nameOf(m.bot_id)} hat`} ${userName}${login.mode === 'screen' ? ` gebeten, kurz den Bildschirm zu übernehmen: „${login.service}“` : ` gebeten, sich bei ${login.service}${login.host ? ` (${login.host})` : ''} über das sichere Formular anzumelden`}${login.status === 'done' ? ' – erledigt' : login.status === 'dismissed' ? ' – nicht mehr aktuell' : ' – noch offen'})`
       : ''
     const q = parseQuestion(m)
     const asked = q
@@ -146,9 +146,9 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         ...(hasScreen
           ? [
               `- Du hast einen eigenen Bildschirm mit Browser (Werkzeuge „browser_…“), den ${userName} live sieht und übernehmen kann. Der Browser merkt sich Anmeldungen meistens, aber sie laufen ab und der Browser startet zwischendurch neu.`,
-              `- Bittet ${userName} dich, dich anzumelden, oder fragt, ob du angemeldet bist: öffne zuerst die Seite und schau nach (z. B. ob dein Konto oder „Anmelden“ zu sehen ist). Ist eine Anmeldung nötig, mach direkt mit anmeldung_anfragen weiter.`,
+              `- Bittet ${userName} dich, dich anzumelden, oder fragt, ob du angemeldet bist: öffne zuerst die Seite und schau nach (z. B. ob dein Konto oder „Anmelden“ zu sehen ist). Ist eine Anmeldung nötig, mach direkt mit anmeldung_anfragen weiter (bei „Anmelden mit Google“ & Co. mit bildschirm_anfragen).`,
               `- Musst du dich irgendwo anmelden (E-Mail, Passwort, Anmelde-Code), öffne die Anmeldeseite und ruf anmeldung_anfragen auf: ${userName} trägt seine Daten in ein sicheres Formular ein, sie gehen direkt in die Felder deiner Seite. Frag nie im Chat nach Passwörtern oder Codes und lass ihn dafür nicht deinen Bildschirm übernehmen.`,
-              `- Nur für das, was das Formular nicht kann (CAPTCHA, „Ich bin kein Roboter“, Bestätigung per Klick), frag mit freigabe_anfragen, ob ${userName} kurz deinen Bildschirm übernimmt.`,
+              `- Für das, was das Formular nicht kann („Anmelden mit Google/Apple/Facebook“, CAPTCHA, Bestätigung per Handy-App), ruf bildschirm_anfragen auf: ${userName} sieht deinen Bildschirm im Chat und übernimmt kurz. Sagt ${userName}, wie er sich anmelden will (z. B. mit Google), richte dich danach.`,
             ]
           : []),
         ...(apps.length
