@@ -40,6 +40,10 @@ export interface PromptOptions {
   hasScreen?: boolean
   /** Verbundene Apps, die der Bot benutzen darf (z. B. „Notion“). */
   apps?: string[]
+  /** Der Hauptbot (Stern): erste Anlaufstelle, denkt mit und bietet von sich aus Hilfe an. */
+  primary?: boolean
+  /** Einmalige Anweisung nur für diesen Lauf (z. B. der Rundgang des Hauptbots); steht nicht im Chat. */
+  instruction?: string
 }
 
 /** Nachrichten so, wie der Bot sie im Prompt sieht („[Name]: Text“, Aufträge, Antworten, private Nachrichten …). */
@@ -92,7 +96,7 @@ export const promptHeader = (opts: Omit<PromptOptions, 'history'>): string => {
 }
 
 function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; body: string[] } {
-  const { bot, others, team, userName, sandboxed, cwd, hasScreen, apps = [] } = opts
+  const { bot, others, team, userName, sandboxed, cwd, hasScreen, apps = [], primary } = opts
 
   const teamList = team.map((t) => `${t.name}${t.role ? ` (${t.role})` : ''}`).join('; ')
   const rules = sandboxed
@@ -147,7 +151,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
             ]
           : []),
         '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
-        `- routine_anlegen: für alles Regelmäßige (Erinnerungen, tägliche Zusammenfassungen). Bestätige danach kurz, was und wann.`,
+        `- routine_anlegen: für Regelmäßiges (tägliche Zusammenfassungen), einmalige Erinnerungen („erinnere mich morgen um 9“) und Ereignisse (bei neuen Mails, vor Terminen, per Link). Bestätige danach kurz, was und wann.`,
         `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt.`,
         `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: arbeite selbstständig, fasse das Ergebnis kurz zusammen, frag nur, wenn es nicht anders geht.`,
       ]
@@ -184,12 +188,23 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
     intro: [`Du bist ${bot.name}, ein persönlicher KI-Teammate von ${userName}.`, bot.role && `Deine Rolle: ${bot.role}`, bot.instructions && `Zusätzliche Anweisungen:\n${bot.instructions}`].filter(
       (x): x is string => !!x,
     ),
-    body: [rules.join('\n'), group].filter(Boolean),
+    body: [
+      primary &&
+        [
+          '# Du bist der Hauptbot',
+          `- ${userName} hat dich als Hauptbot gewählt: Du bist seine erste Anlaufstelle und behältst den Überblick über das Team, seine Termine, Mails und offenen Dinge.`,
+          '- Denk mit: Fällt dir etwas auf, das du oder ein Teammate ihm abnehmen kann, biete es kurz und konkret an (z. B. „Soll ich …?“). Mach Harmloses, eindeutig Gewolltes (Infos zusammentragen, vorbereiten) gleich selbst.',
+          '- Ab und zu machst du einen automatischen Rundgang. Melde dich dabei nur, wenn es wirklich etwas Nützliches gibt, und wiederhole keine Angebote, auf die er nicht eingegangen ist.',
+        ].join('\n'),
+      rules.join('\n'),
+      group,
+    ].filter((x): x is string => !!x),
   }
 }
 
 const memorySection = (botId: string) => `# Dein Gedächtnis\n${readMemory(botId).trim() || '(noch leer)'}`
-const closing = (bot: Bot) => `Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+const closing = (bot: Bot, instruction?: string) =>
+  `${instruction ? `${instruction}\n\n` : ''}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
 
 /** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
 export function buildPrompt(opts: PromptOptions): string {
@@ -201,7 +216,7 @@ export function buildPrompt(opts: PromptOptions): string {
     memorySection(opts.bot.id),
     ...body,
     `# Bisheriges Gespräch\n${lines.join('\n\n')}`,
-    closing(opts.bot),
+    closing(opts.bot, opts.instruction),
   ].join('\n\n')
 }
 
@@ -209,12 +224,12 @@ export function buildPrompt(opts: PromptOptions): string {
  * Prompt für ein fortgesetztes Gespräch: Der Bot kennt Regeln und Verlauf schon, er bekommt nur, was seit seiner letzten
  * Antwort dazugekommen ist (und sein Gedächtnis, falls es jemand anderes geändert hat).
  */
-export function buildFollowUp(opts: Pick<PromptOptions, 'bot' | 'botNames' | 'userName'> & { messages: Message[]; memoryChanged: boolean }): string {
+export function buildFollowUp(opts: Pick<PromptOptions, 'bot' | 'botNames' | 'userName' | 'instruction'> & { messages: Message[]; memoryChanged: boolean }): string {
   const lines = formatMessages(opts.messages, opts)
   return [
     opts.memoryChanged && `${memorySection(opts.bot.id)} (wurde geändert, gilt ab jetzt)`,
-    `# Neu seit deiner letzten Antwort\n${lines.join('\n\n') || '(keine neuen Nachrichten; mach weiter, falls noch etwas offen ist)'}`,
-    closing(opts.bot),
+    `# Neu seit deiner letzten Antwort\n${lines.join('\n\n') || (opts.instruction ? '(keine neuen Nachrichten)' : '(keine neuen Nachrichten; mach weiter, falls noch etwas offen ist)')}`,
+    closing(opts.bot, opts.instruction),
   ]
     .filter(Boolean)
     .join('\n\n')

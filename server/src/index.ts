@@ -9,7 +9,9 @@ import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, workspaceDir, writeMemory } from './memory.js'
 import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
 import { createRoutine, routineView, updateRoutine } from './routines.js'
-import { runRoutine, startScheduler } from './scheduler.js'
+import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
+import { startTriggers } from './triggers.js'
+import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
@@ -24,7 +26,7 @@ import { DictationError, MAX_DICTATION_BYTES, MAX_DICTATION_SECONDS, isWav, tran
 import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
 import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
-import { TOKEN, cookieToken, tokenOk, vncPassword } from './auth.js'
+import { TOKEN, cookieToken, tokenOk, vncPassword, webhookKeyOk } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
@@ -48,6 +50,8 @@ app.addHook('onRequest', async (req, reply) => {
   // Rückleitung nach der Anmeldung bei einer App: kommt evtl. aus einem anderen Browser (z. B. aus der Desktop-App heraus geöffnet),
   // abgesichert über den einmaligen state-Wert der Anmeldung
   if (req.url.startsWith('/api/apps/callback')) return
+  // Routinen „per Link“: abgesichert über den Schlüssel im Link (siehe webhookKey)
+  if (req.url.startsWith('/api/hooks/')) return
   if (!tokenOk(cookieToken(req.headers.cookie))) return reply.code(401).send({ error: 'Nicht angemeldet' })
 })
 
@@ -160,15 +164,50 @@ app.post('/api/logout', async (req, reply) => {
 
 // ---------- Einstellungen ----------
 
-app.get('/api/settings', async () => ({ userName: userName() }))
+const settingsView = () => ({ userName: userName(), primaryBotId: primaryBotId(), proactiveMinutes: proactiveMinutes() })
 
-app.put<{ Body: { userName?: string } }>('/api/settings', async (req, reply) => {
+app.get('/api/settings', async () => settingsView())
+
+app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number } }>('/api/settings', async (req, reply) => {
   const name = req.body?.userName?.trim()
   if (name !== undefined) {
     if (!name || name.length > 40) return reply.code(400).send({ error: 'Der Name darf nicht leer und höchstens 40 Zeichen lang sein' })
     setSetting('userName', name)
   }
-  return { userName: userName() }
+  if (req.body?.primaryBotId !== undefined) {
+    const id = req.body.primaryBotId
+    if (id && !one('SELECT id FROM bots WHERE id = ?', id)) return reply.code(400).send({ error: 'Bot nicht gefunden' })
+    setPrimaryBot(id || null)
+  }
+  if (req.body?.proactiveMinutes !== undefined) {
+    try {
+      setProactiveMinutes(Number(req.body.proactiveMinutes))
+    } catch (e) {
+      return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  return settingsView()
+})
+
+/** Rundgang des Hauptbots sofort starten (zum Ausprobieren). */
+app.post('/api/proactive/run', async (_req, reply) => {
+  if (!primaryBotId()) return reply.code(400).send({ error: 'Es ist kein Hauptbot ausgewählt' })
+  return { started: await runProactiveRound() }
+})
+
+/** Routine „per Link“ starten, z. B. aus einem iPhone-Kurzbefehl. Text im Inhalt (oder ?text=) geht an den Bot. */
+app.route<{ Params: { id: string }; Querystring: { key?: string; text?: string } }>({
+  method: ['GET', 'POST'],
+  url: '/api/hooks/:id',
+  handler: async (req, reply) => {
+    if (!webhookKeyOk(req.params.id, req.query.key)) return reply.code(404).send({ error: 'Unbekannter Link' })
+    const routine = one<Routine>('SELECT * FROM routines WHERE id = ?', req.params.id)
+    if (!routine || !routine.enabled) return reply.code(404).send({ error: 'Routine nicht gefunden oder pausiert' })
+    const body = typeof req.body === 'string' ? req.body : req.body ? JSON.stringify(req.body) : ''
+    const text = (req.query.text ?? body).trim().slice(0, 4000)
+    triggerRoutine(routine, userName, text ? `Auslöser: Link aufgerufen, mit diesem Inhalt:\n${text}` : 'Auslöser: Link aufgerufen')
+    return { ok: true }
+  },
 })
 
 // ---------- Anbieter ----------
@@ -373,7 +412,10 @@ function validateBot(input: BotInput, partial: boolean): string | null {
   return null
 }
 
-app.get('/api/bots', async () => all<Bot>('SELECT * FROM bots ORDER BY created_at'))
+app.get('/api/bots', async () => {
+  const primary = primaryBotId()
+  return all<Bot>('SELECT * FROM bots ORDER BY created_at').map((b) => ({ ...b, primary: b.id === primary }))
+})
 
 app.post<{ Body: BotInput }>('/api/bots', async (req, reply) => {
   const err = validateBot(req.body ?? {}, false)
@@ -797,6 +839,8 @@ app.server.on('upgrade', (req, socket, head) => {
 
 await app.listen({ port: PORT, host: '127.0.0.1' })
 startScheduler(userName)
+startTriggers()
+startProactive()
 // Unbenutzte Bildschirme schlafen legen (siehe screens.ts)
 setInterval(() => void sleepIdleScreens().catch(() => {}), 5 * 60_000).unref()
 // Aufräumen nach einem Absturz. Für Tests mit fremdem Datenordner abschaltbar (MYBOT_NO_CLEANUP=1), damit nichts gelöscht wird,

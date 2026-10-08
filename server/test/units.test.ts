@@ -497,3 +497,40 @@ describe('Durchgehende Gespräche', async () => {
     assert.ok(full.indexOf('# Bisheriges Gespräch') < full.indexOf('Jetzt ist'))
   })
 })
+
+describe('Ereignis-Routinen und Hauptbot', async () => {
+  const { validateSchedule, nextRun, describeSchedule, scheduleFromAttrs, isEventSchedule } = await import('../src/schedule.js')
+  const { NOTHING } = await import('../src/runs.js')
+
+  it('einmalige Routinen laufen genau einmal zur angegebenen Ortszeit', () => {
+    const s = validateSchedule({ type: 'once', at: '2026-10-09 09:00' })
+    assert.deepEqual(s, { type: 'once', at: '2026-10-09T09:00' })
+    assert.equal(nextRun(s, new Date(2026, 9, 8, 12)), new Date(2026, 9, 9, 9).getTime())
+    assert.equal(nextRun(s, new Date(2026, 9, 9, 10)), null)
+    assert.match(describeSchedule(s), /^Einmalig am Fr\., 9\.10\. um 09:00$/)
+    assert.throws(() => validateSchedule({ type: 'once', at: 'morgen' }), /Datum und Uhrzeit/)
+  })
+
+  it('Ereignisse haben keinen Uhrzeit-Termin', () => {
+    for (const s of [{ type: 'mail', query: 'from:anna' }, { type: 'calendar', minutesBefore: 30 }, { type: 'webhook' }]) {
+      const v = validateSchedule(s)
+      assert.equal(isEventSchedule(v), true)
+      assert.equal(nextRun(v), null)
+    }
+    assert.equal(describeSchedule(validateSchedule({ type: 'mail', query: '' })), 'Bei jeder neuen Mail')
+    assert.equal(describeSchedule(validateSchedule({ type: 'calendar', minutesBefore: 15 })), '15 Minuten vor jedem Termin')
+    assert.throws(() => validateSchedule({ type: 'calendar', minutesBefore: -5 }), /Vorlauf/)
+  })
+
+  it('Bots legen einmalige und Ereignis-Routinen per Werkzeug an', () => {
+    assert.deepEqual(scheduleFromAttrs({ once: '2026-10-09T09:00' }), { type: 'once', at: '2026-10-09T09:00' })
+    assert.deepEqual(scheduleFromAttrs({ on: 'mail', query: 'from:vermieter' }), { type: 'mail', query: 'from:vermieter' })
+    assert.deepEqual(scheduleFromAttrs({ on: 'termin' }), { type: 'calendar', minutesBefore: 30 })
+    assert.deepEqual(scheduleFromAttrs({ on: 'link' }), { type: 'webhook' })
+  })
+
+  it('„nichts“ beim Rundgang wird erkannt, echte Antworten nicht', () => {
+    for (const t of ['[nichts]', 'nichts', ' [Nichts]. ', '[ nichts ]']) assert.match(t, NOTHING)
+    for (const t of ['Nichts Neues, aber: dein Vermieter hat geschrieben', 'Es gibt nichts zu tun außer …']) assert.doesNotMatch(t, NOTHING)
+  })
+})

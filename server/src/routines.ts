@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { db, type Routine } from './db.js'
-import { describeSchedule, nextRun, validateSchedule, type Schedule } from './schedule.js'
+import { describeSchedule, isEventSchedule, nextRun, validateSchedule, type Schedule } from './schedule.js'
 import { changed } from './events.js'
+import { webhookKey } from './auth.js'
+
+/** Öffentliche Adresse des Servers (für Links, die von außen aufgerufen werden). */
+export const publicUrl = () => (process.env.PUBLIC_URL?.trim() || `http://127.0.0.1:${process.env.PORT || 3001}`).replace(/\/+$/, '')
 
 export const parseSchedule = (r: Pick<Routine, 'schedule'>): Schedule => JSON.parse(r.schedule) as Schedule
 
@@ -15,6 +19,10 @@ export function routineView(r: Routine) {
     prompt: r.prompt,
     schedule,
     scheduleText: describeSchedule(schedule),
+    /** Läuft bei Ereignissen (Mail, Termin, Link) statt nach Uhr. */
+    event: isEventSchedule(schedule),
+    /** Nur bei „per Link“: diesen Link aufrufen (GET oder POST, Text im Inhalt geht an den Bot). */
+    webhookUrl: schedule.type === 'webhook' ? `${publicUrl()}/api/hooks/${r.id}?key=${webhookKey(r.id)}` : null,
     enabled: !!r.enabled,
     nextRunAt: r.enabled ? r.next_run_at : null,
     lastRunAt: r.last_run_at,

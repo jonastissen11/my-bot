@@ -123,3 +123,6 @@ export async function runAction(a: ApprovalAction, token: (appId: string) => Pro
 }
 
 export const buildMime = (mail: Mail) => lib.buildMime(mail)
+
+/** Google-API mit einem Zugangstoken (für die Wächter in triggers.ts). */
+export const googleApiFor = (token: string) => lib.googleApi(token, apiBase())

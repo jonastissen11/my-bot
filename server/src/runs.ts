@@ -54,6 +54,9 @@ export function stopRun(chatId: string): boolean {
   return !!run
 }
 
+/** So meldet ein Bot beim Rundgang, dass es nichts zu tun gibt. */
+export const NOTHING = /^\s*\[?\s*nichts\s*\]?\s*\.?\s*$/i
+
 const snippet = (text: string, n = 140) => (text.length > n ? `${text.slice(0, n)}…` : text)
 
 const idleHooks: ((chatId: string) => void)[] = []
@@ -106,6 +109,10 @@ export function startRound(opts: {
   to?: string
   /** Hinweis für die Benachrichtigung, z. B. der Name der Routine. */
   label?: string
+  /** Anweisung nur für diesen Lauf, nicht im Chat (siehe orchestrator.ts). */
+  instruction?: string
+  /** Antwortet der Bot nur mit „[nichts]“, verschwindet die Antwort spurlos: kein Chat-Eintrag, keine Benachrichtigung. */
+  quietIfNothing?: boolean
   onFinish?: (result: { ok: boolean; error: string }) => void
 }): void {
   const { chat } = opts
@@ -166,9 +173,17 @@ export function startRound(opts: {
     if (e.type === 'turn_start' || e.type === 'turn_done' || e.type === 'done' || e.type === 'error') changed()
   }
 
+  const startedAt = Date.now()
   const finish = () => {
     // Auch nach einem Fehler braucht der Client ein Abschluss-Signal, sonst wartet er ewig.
     if (!doneSent) emit({ type: 'done', truncated: false, pending: [] })
+    if (opts.quietIfNothing && !failure && !approval) {
+      const fresh = db.prepare("SELECT id, content FROM messages WHERE chat_id = ? AND author = 'bot' AND created_at >= ?").all(chat.id, startedAt) as { id: string; content: string }[]
+      if (fresh.length && fresh.every((m) => NOTHING.test(m.content))) {
+        for (const m of fresh) db.prepare('DELETE FROM messages WHERE id = ?').run(m.id)
+        visibleMessages = 0
+      }
+    }
     const watched = (watchers.get(chat.id)?.size ?? 0) > 0
     runs.delete(chat.id)
     opts.onFinish?.({ ok: !failure, error: failure })
@@ -194,7 +209,7 @@ export function startRound(opts: {
     }
   }
 
-  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to })
+  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction })
     .catch((e) => emit({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
     .finally(finish)
 }

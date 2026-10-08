@@ -1,7 +1,22 @@
-/** Zeitpläne für Routinen: entweder ein fester Abstand oder täglich zu einer Uhrzeit (optional nur an bestimmten Wochentagen). */
+/**
+ * Wann eine Routine läuft: in festem Abstand, täglich zu einer Uhrzeit (optional nur an bestimmten Wochentagen), einmalig,
+ * oder bei einem Ereignis: neue Mail (optional nur passend zu einer Gmail-Suche), kurz vor Terminen, Aufruf eines Links.
+ */
 export type Schedule =
   | { type: 'interval'; minutes: number }
   | { type: 'daily'; time: string; days: number[] } // days: 0 = Sonntag … 6 = Samstag, leer = jeden Tag
+  | { type: 'once'; at: string } // Ortszeit „2026-10-09T09:00“
+  | { type: 'mail'; query: string } // Gmail-Suche wie „from:vermieter“, leer = jede neue Mail im Posteingang
+  | { type: 'calendar'; minutesBefore: number }
+  | { type: 'webhook' }
+
+/** Läuft nicht nach Uhr, sondern wenn etwas passiert (siehe triggers.ts). */
+export const isEventSchedule = (s: Schedule) => s.type === 'mail' || s.type === 'calendar' || s.type === 'webhook'
+const ONCE_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/
+const parseOnce = (at: string) => {
+  const m = ONCE_RE.exec(at)
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : NaN
+}
 
 const DAY_NAMES = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']
 const DAY_ALIASES: Record<string, number> = {
@@ -21,12 +36,30 @@ export function validateSchedule(s: unknown): Schedule {
     const days = [...new Set((x.days ?? []).map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort()
     return { type: 'daily', time: String(x.time), days }
   }
+  if (x?.type === 'once') {
+    const at = String(x.at ?? '').trim().replace(' ', 'T').slice(0, 16)
+    if (Number.isNaN(parseOnce(at))) throw new Error('Datum und Uhrzeit wie 2026-10-09T09:00 angeben')
+    return { type: 'once', at }
+  }
+  if (x?.type === 'mail') return { type: 'mail', query: String(x.query ?? '').trim().slice(0, 300) }
+  if (x?.type === 'calendar') {
+    const minutesBefore = Math.floor(Number(x.minutesBefore))
+    if (!Number.isFinite(minutesBefore) || minutesBefore < 0 || minutesBefore > 24 * 60) throw new Error('Vorlauf: 0 Minuten bis 24 Stunden')
+    return { type: 'calendar', minutesBefore }
+  }
+  if (x?.type === 'webhook') return { type: 'webhook' }
   throw new Error('Unbekannter Zeitplan')
 }
 
-/** Nächster Ausführungszeitpunkt nach `from` (lokale Zeit des PCs). */
-export function nextRun(schedule: Schedule, from = new Date()): number {
+/** Nächster Ausführungszeitpunkt nach `from` (lokale Zeit des PCs); null = nur bei Ereignissen bzw. einmalig schon vorbei. */
+export function nextRun(schedule: Schedule, from = new Date()): number | null {
+  if (isEventSchedule(schedule)) return null
+  if (schedule.type === 'once') {
+    const t = parseOnce(schedule.at)
+    return t > from.getTime() ? t : null
+  }
   if (schedule.type === 'interval') return from.getTime() + schedule.minutes * 60_000
+  if (schedule.type !== 'daily') return null
   const [h, m] = schedule.time.split(':').map(Number)
   for (let add = 0; add <= 7; add++) {
     const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + add, h, m, 0, 0)
@@ -36,6 +69,13 @@ export function nextRun(schedule: Schedule, from = new Date()): number {
 }
 
 export function describeSchedule(s: Schedule): string {
+  if (s.type === 'once') {
+    const d = new Date(parseOnce(s.at))
+    return `Einmalig am ${d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })} um ${s.at.slice(11)}`
+  }
+  if (s.type === 'mail') return s.query ? `Bei neuer Mail (${s.query})` : 'Bei jeder neuen Mail'
+  if (s.type === 'calendar') return s.minutesBefore ? `${s.minutesBefore} Minuten vor jedem Termin` : 'Zu Beginn jedes Termins'
+  if (s.type === 'webhook') return 'Per Link (Webhook)'
   if (s.type === 'interval') {
     if (s.minutes % 60 === 0) return s.minutes === 60 ? 'Jede Stunde' : `Alle ${s.minutes / 60} Stunden`
     return s.minutes === 1 ? 'Jede Minute' : `Alle ${s.minutes} Minuten`
@@ -45,8 +85,16 @@ export function describeSchedule(s: Schedule): string {
   return `${s.days.map((d) => DAY_NAMES[d]).join(', ')} um ${s.time}`
 }
 
-/** Liest die Angaben aus einem <routine>-Tag eines Bots: every="30m" | every="2h" | at="08:00" [days="mo,di" | "werktags"]. */
+/**
+ * Liest die Angaben aus einem <routine>-Tag bzw. dem Werkzeug routine_anlegen: every="30m" | every="2h" | at="08:00"
+ * [days="mo,di" | "werktags"] | once="2026-10-09T09:00" | on="mail" [query="…"] | on="termin" [before="30"] | on="link".
+ */
 export function scheduleFromAttrs(attrs: Record<string, string>): Schedule {
+  if (attrs.once) return validateSchedule({ type: 'once', at: attrs.once })
+  const on = (attrs.on ?? '').toLowerCase()
+  if (/mail/.test(on)) return validateSchedule({ type: 'mail', query: attrs.query ?? '' })
+  if (/termin|kalender|calendar/.test(on)) return validateSchedule({ type: 'calendar', minutesBefore: Number(attrs.before ?? 30) })
+  if (/link|webhook/.test(on)) return validateSchedule({ type: 'webhook' })
   if (attrs.every) {
     const m = /^(\d+)\s*(m|min|h|std)?$/i.exec(attrs.every.trim())
     if (!m) throw new Error(`Ungültiger Abstand: ${attrs.every}`)
