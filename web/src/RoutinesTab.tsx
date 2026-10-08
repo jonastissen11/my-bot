@@ -103,7 +103,7 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
   )
 }
 
-function RoutineDialog(props: {
+export function RoutineDialog(props: {
   routine: Routine | null
   onClose: () => void
   onSave: (data: { name: string; prompt: string; schedule: Schedule }) => void

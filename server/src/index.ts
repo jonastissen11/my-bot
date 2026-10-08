@@ -521,6 +521,8 @@ app.delete<{ Params: { id: string } }>('/api/sections/:id', async (req) => {
 /** Alle Unterhaltungen für die Seitenleiste, neueste Aktivität zuerst. */
 /** Vorschau in der Seitenleiste; Gespräche zwischen Bots als kurze Zeile statt ihres Inhalts. */
 function previewText(content: string, source: string | null): string {
+  // Routinen zeigen im Chat nur einen Hinweis, nicht ihren Auftragstext
+  if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
   if (!m) return content
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
