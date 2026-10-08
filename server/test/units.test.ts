@@ -364,7 +364,7 @@ describe('My-Bot-Werkzeuge', async () => {
       { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merken', arguments: {} } },
     ])
     assert.equal(init.result.serverInfo.name, 'mybot')
-    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'freigabe_anfragen'])
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'frage_stellen', 'freigabe_anfragen'])
     assert.match(ok.result.content[0].text, /Auftrag an Mila ist unterwegs/)
     assert.equal(bad.result.isError, true)
     assert.match(bad.result.content[0].text, /Möglich: Mila/)
@@ -532,5 +532,40 @@ describe('Ereignis-Routinen und Hauptbot', async () => {
   it('„nichts“ beim Rundgang wird erkannt, echte Antworten nicht', () => {
     for (const t of ['[nichts]', 'nichts', ' [Nichts]. ', '[ nichts ]']) assert.match(t, NOTHING)
     for (const t of ['Nichts Neues, aber: dein Vermieter hat geschrieben', 'Es gibt nichts zu tun außer …']) assert.doesNotMatch(t, NOTHING)
+  })
+})
+
+describe('Rückfragen und Reaktionen', async () => {
+  const { db } = await import('../src/db.js')
+  const { makeQuestion, answerQuestion, toggleReaction } = await import('../src/questions.js')
+  db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('q-bot', 'Quinn', 'codex', 0)").run()
+  db.prepare("INSERT INTO chats (id, kind, title, created_at) VALUES ('q-chat', 'dm', 'Quinn', 0)").run()
+  const ask = (id: string, q: object) =>
+    db.prepare("INSERT INTO messages (id, chat_id, author, bot_id, content, question, created_at) VALUES (?, 'q-chat', 'bot', 'q-bot', '', ?, 0)").run(id, JSON.stringify(q))
+
+  it('baut aus dem Werkzeugaufruf eine saubere Frage', () => {
+    assert.deepEqual(makeQuestion({ frage: ' Was kochen? ', optionen: ['Pasta', 'Curry', 'Pasta', ''] }), { text: 'Was kochen?', options: ['Pasta', 'Curry'], multiple: false, custom: true, status: 'open' })
+    assert.deepEqual(makeQuestion({ frage: 'Zutaten?', optionen: '["Reis","Spinat"]', mehrfach: 'true' })?.options, ['Reis', 'Spinat'])
+    assert.equal(makeQuestion({ frage: '', optionen: ['a'] }), null)
+    assert.equal(makeQuestion({ frage: 'x', optionen: [] }), null)
+  })
+
+  it('nimmt nur passende Antworten an, genau einmal', () => {
+    ask('q1', makeQuestion({ frage: 'Was kochen?', optionen: ['Pasta', 'Curry'] })!)
+    assert.throws(() => answerQuestion('q1', { answers: ['Pizza'] }), /Antwort wählen/)
+    assert.throws(() => answerQuestion('q1', { answers: ['Pasta', 'Curry'] }), /nur eine/)
+    assert.deepEqual(answerQuestion('q1', { answers: ['Curry'] }).answers, ['Curry'])
+    assert.throws(() => answerQuestion('q1', { answers: ['Pasta'] }), /schon beantwortet/)
+    ask('q2', makeQuestion({ frage: 'Zutaten?', optionen: ['Reis', 'Spinat'], mehrfach: true })!)
+    assert.deepEqual(answerQuestion('q2', { answers: ['Reis', 'Spinat'], custom: 'Ingwer' }).answers, ['Reis', 'Spinat', 'Ingwer'])
+    ask('q3', makeQuestion({ frage: 'Ok?', optionen: ['Ja'] })!)
+    assert.equal(answerQuestion('q3', { dismiss: true }).status, 'dismissed')
+  })
+
+  it('Reaktionen an- und ausschalten, nur bekannte Emojis', () => {
+    assert.deepEqual(toggleReaction('q1', '👍'), ['👍'])
+    assert.deepEqual(toggleReaction('q1', '❤️'), ['👍', '❤️'])
+    assert.deepEqual(toggleReaction('q1', '👍'), ['❤️'])
+    assert.throws(() => toggleReaction('q1', '<script>'), /Unbekannte Reaktion/)
   })
 })

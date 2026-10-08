@@ -16,6 +16,7 @@ import { allowWake, wakeBot } from './runs.js'
 import { getSetting, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, type ApprovalAction } from './apps/google.js'
+import type { Question } from './questions.js'
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
@@ -70,10 +71,10 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[] } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string } = {},
 ): string {
   const id = randomUUID()
-  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(
     id,
     chatId,
     author,
@@ -83,6 +84,8 @@ function saveMessage(
     extra.source ?? null,
     extra.approval ? JSON.stringify({ text: extra.approval, status: 'pending', ...(extra.actions?.length ? { actions: extra.actions } : {}) }) : null,
     extra.attachments?.length ? JSON.stringify(extra.attachments) : null,
+    extra.question ? JSON.stringify(extra.question) : null,
+    extra.replyTo ?? null,
     Date.now(),
   )
   changed()
@@ -110,6 +113,8 @@ export async function runRound(opts: {
   to?: string
   /** Einmalige Anweisung für den ersten Bot dieser Runde (z. B. Rundgang des Hauptbots), wird nicht gespeichert. */
   instruction?: string
+  /** Nachricht, auf die der Nutzer antwortet. */
+  replyTo?: string
 }): Promise<void> {
   const { chat, bots, content, userName, signal, emit } = opts
 
@@ -117,7 +122,7 @@ export async function runRound(opts: {
   const mentioned = content ? findMentions(content, bots) : []
   const first = target ? [target] : mentioned.length ? mentioned : [lastResponder(chat.id, bots) ?? bots[0]]
   if (content || opts.attachments?.length) {
-    emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content ?? '', { source: opts.source, attachments: opts.attachments }) })
+    emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content ?? '', { source: opts.source, attachments: opts.attachments, replyTo: opts.replyTo }) })
   }
   else emit({ type: 'start', userMessageId: '' })
 
@@ -328,16 +333,18 @@ export async function runRound(opts: {
       for (const s of steps) if (s.status === 'running') s.status = 'error'
       const approvalTexts = [...markers.approvals, ...actions.approvals.map(describeAction)]
       const approval = approvalTexts.length ? approvalTexts.join('\n\n') : null
+      // Rückfrage mit Antwortknöpfen: eine Karte je Lauf (stellt der Bot mehrere, gilt die erste)
+      const question = actions.questions[0]
       const messageId =
-        markers.text || steps.length || approval
-          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals })
+        markers.text || steps.length || approval || question
+          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question })
           : null
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
       for (const id of new Set(toWake)) wakeBot(id)
 
-      // Bei einer offenen Freigabe wartet der Bot auf den Nutzer, statt andere weiterzureichen.
-      if (approval) {
+      // Bei einer offenen Freigabe oder Rückfrage wartet der Bot auf den Nutzer, statt andere weiterzureichen.
+      if (approval || question) {
         queue.length = 0
         break
       }

@@ -14,6 +14,7 @@ import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
+import { answerQuestion, toggleReaction } from './questions.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
@@ -565,6 +566,7 @@ app.delete<{ Params: { id: string } }>('/api/sections/:id', async (req) => {
 function previewText(content: string, source: string | null): string {
   // Routinen zeigen im Chat nur einen Hinweis, nicht ihren Auftragstext
   if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
+  if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
   if (!m) return content
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
@@ -622,6 +624,8 @@ app.patch<{
   if (b.pinned !== undefined) run('UPDATE chats SET pinned = ?, pinned_at = ? WHERE id = ?', b.pinned ? 1 : 0, b.pinned ? now() : 0, chat.id)
   if (b.hidden !== undefined) run('UPDATE chats SET hidden = ? WHERE id = ?', b.hidden ? 1 : 0, chat.id)
   if (b.unread !== undefined) run('UPDATE chats SET unread = ? WHERE id = ?', b.unread ? 1 : 0, chat.id)
+  // Gelesen: Zeitpunkt merken, damit beim nächsten Öffnen der „NEU“-Trenner an der richtigen Stelle steht
+  if (b.unread === false) run('UPDATE chats SET read_at = ? WHERE id = ?', Date.now(), chat.id)
   if (b.sectionId !== undefined) run('UPDATE chats SET section_id = ? WHERE id = ?', b.sectionId, chat.id)
   return { ok: true }
 })
@@ -647,7 +651,7 @@ app.get<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
 // ---------- Nachrichten, Live-Stream, Freigaben ----------
 
 /** Startet die Antwort im Hintergrund. Der Fortschritt kommt über GET /api/chats/:id/stream. */
-app.post<{ Params: { id: string }; Body: { content?: string; attachments?: string[] } }>('/api/chats/:id/messages', async (req, reply) => {
+app.post<{ Params: { id: string }; Body: { content?: string; attachments?: string[]; replyTo?: string } }>('/api/chats/:id/messages', async (req, reply) => {
   const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
   const content = req.body?.content?.trim() ?? ''
@@ -663,7 +667,9 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
 
   // Die Dateien kommen in den Ordner „Eingang“ aller Bots dieses Chats, damit jeder sie öffnen kann.
   const attachments = deliver(bots.map((b) => b.id), uploads as NonNullable<(typeof uploads)[number]>[])
-  startRound({ chat, bots, content, attachments, userName: userName() })
+  // Antwort auf eine bestimmte Nachricht: nur aus diesem Chat
+  const replyTo = req.body?.replyTo && one('SELECT id FROM messages WHERE id = ? AND chat_id = ?', req.body.replyTo, chat.id) ? req.body.replyTo : undefined
+  startRound({ chat, bots, content, attachments, userName: userName(), replyTo })
   return { ok: true }
 })
 
@@ -730,6 +736,38 @@ app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approv
     return { ok: true }
   },
 )
+
+/** Antwort auf eine Rückfrage (Antwortknöpfe) eines Bots; der Bot macht dann weiter. „dismiss“ schließt die Karte ohne Antwort. */
+app.post<{ Params: { id: string; messageId: string }; Body: { answers?: string[]; custom?: string; dismiss?: boolean } }>(
+  '/api/chats/:id/questions/:messageId',
+  async (req, reply) => {
+    const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
+    const message = one<Message>('SELECT * FROM messages WHERE id = ? AND chat_id = ?', req.params.messageId, req.params.id)
+    if (!chat || !message?.question) return reply.code(404).send({ error: 'Frage nicht gefunden' })
+    if (!req.body?.dismiss && isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch' })
+    let q
+    try {
+      q = answerQuestion(message.id, req.body ?? {})
+    } catch (e) {
+      return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+    }
+    changed()
+    if (q.status === 'answered') {
+      const content = q.answers!.length === 1 ? q.answers![0] : q.answers!.map((a) => `- ${a}`).join('\n')
+      startRound({ chat, bots: botsOfChat(chat.id), content, source: `answer:${message.id}`, userName: userName(), to: message.bot_id ?? undefined })
+    }
+    return q
+  },
+)
+
+/** Emoji-Reaktion auf eine Nachricht an- oder ausschalten (startet keinen Bot). */
+app.post<{ Params: { id: string }; Body: { emoji?: string } }>('/api/messages/:id/reactions', async (req, reply) => {
+  try {
+    return { reactions: toggleReaction(req.params.id, String(req.body?.emoji ?? '')) }
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
 
 // ---------- Globale Ereignisse (Seitenleiste, Benachrichtigungen) ----------
 
