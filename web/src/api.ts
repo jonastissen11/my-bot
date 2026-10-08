@@ -7,6 +7,8 @@ export interface Bot {
   model: string
   color: string
   shape: string
+  /** Der Hauptbot (Stern) */
+  primary?: boolean
 }
 export interface Conversation {
   id: string
@@ -129,7 +131,20 @@ export interface ComputerStatus {
   error: string
   log: string[]
 }
-export type Schedule = { type: 'interval'; minutes: number } | { type: 'daily'; time: string; days: number[] }
+export interface Settings {
+  userName: string
+  /** Hauptbot (Stern), null = keiner */
+  primaryBotId: string | null
+  /** Wie oft der Hauptbot mitdenkt (Rundgang), in Minuten; 0 = aus */
+  proactiveMinutes: number
+}
+export type Schedule =
+  | { type: 'interval'; minutes: number }
+  | { type: 'daily'; time: string; days: number[] }
+  | { type: 'once'; at: string }
+  | { type: 'mail'; query: string }
+  | { type: 'calendar'; minutesBefore: number }
+  | { type: 'webhook' }
 export interface Routine {
   id: string
   botId: string
@@ -137,6 +152,9 @@ export interface Routine {
   prompt: string
   schedule: Schedule
   scheduleText: string
+  /** Läuft bei Ereignissen (Mail, Termin, Link) statt nach Uhr. */
+  event: boolean
+  webhookUrl: string | null
   enabled: boolean
   nextRunAt: number | null
   lastRunAt: number | null
@@ -197,8 +215,9 @@ export const api = {
   screen: (botId: string) => request<{ slot: number; password: string }>(`/bots/${botId}/screen`, { method: 'POST' }),
   botThread: (a: string, b: string) => request<BotThreadMessage[]>(`/bots/${a}/with/${b}`),
   sharedFiles: () => request<WorkspaceFile[]>('/shared/files'),
-  settings: () => request<{ userName: string }>('/settings'),
-  saveSettings: (s: { userName: string }) => request<{ userName: string }>('/settings', json('PUT', s)),
+  settings: () => request<Settings>('/settings'),
+  saveSettings: (s: Partial<Settings>) => request<Settings>('/settings', json('PUT', s)),
+  runProactive: () => request<{ started: boolean }>('/proactive/run', { method: 'POST' }),
   logout: () => request<unknown>('/logout', { method: 'POST' }),
   pushKey: () => request<{ key: string }>('/push/key'),
   pushStatus: (endpoint: string) => request<{ subscribed: boolean }>(`/push/status?endpoint=${encodeURIComponent(endpoint)}`),

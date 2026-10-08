@@ -67,8 +67,9 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
     {
       name: 'routine_anlegen',
       description:
-        'Lege eine regelmäßige Aufgabe an, die du dann automatisch erledigst (z. B. Erinnerungen, tägliche Zusammenfassungen). ' +
-        'Gib entweder uhrzeit (mit optional tage) oder alle an. Die Aufgabe muss für sich allein verständlich sein.',
+        'Lege eine Aufgabe an, die du dann automatisch erledigst: regelmäßig (uhrzeit mit optional tage, oder alle), einmalig (einmal, z. B. eine Erinnerung), ' +
+        'oder bei einem Ereignis (bei: „mail“ für neue Mails, optional mit filter als Gmail-Suche; „termin“ vor jedem Termin, mit minuten_vorher; „link“ für einen Link, den Jonas aufrufen kann). ' +
+        'Die Aufgabe muss für sich allein verständlich sein.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -77,6 +78,10 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
           uhrzeit: { type: 'string', description: 'Uhrzeit HH:MM, z. B. 08:00.' },
           tage: { type: 'string', description: 'Leer = täglich; „werktags“ oder Kürzel wie „mo“ oder „mo,mi,fr“.' },
           alle: { type: 'string', description: 'Stattdessen fester Abstand, z. B. 30m oder 2h.' },
+          einmal: { type: 'string', description: 'Stattdessen einmalig, Ortszeit wie 2026-10-09T09:00.' },
+          bei: { type: 'string', enum: ['mail', 'termin', 'link'], description: 'Stattdessen bei einem Ereignis.' },
+          filter: { type: 'string', description: 'Bei mail: Gmail-Suche, z. B. „from:vermieter“; leer = jede neue Mail.' },
+          minuten_vorher: { type: 'string', description: 'Bei termin: so viele Minuten vor Beginn (Standard 30).' },
         },
         required: ['name', 'aufgabe'],
       },
@@ -215,6 +220,10 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
         if (str(a.alle)) attrs.every = str(a.alle)
         if (str(a.uhrzeit)) attrs.at = str(a.uhrzeit)
         if (str(a.tage)) attrs.days = str(a.tage)
+        if (str(a.einmal)) attrs.once = str(a.einmal)
+        if (str(a.bei)) attrs.on = str(a.bei)
+        if (str(a.filter)) attrs.query = str(a.filter)
+        if (str(a.minuten_vorher)) attrs.before = str(a.minuten_vorher)
         if (str(a.aufgabe)) markers.routines.push({ attrs, prompt: str(a.aufgabe) })
         break
       }

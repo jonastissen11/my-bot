@@ -62,9 +62,10 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
           </div>
           <div className="muted routine-meta">
             {r.scheduleText}
-            {r.enabled && r.nextRunAt ? ` · nächster Lauf ${formatWhen(r.nextRunAt)}` : ' · pausiert'}
+            {!r.enabled ? ' · pausiert' : r.nextRunAt ? ` · nächster Lauf ${formatWhen(r.nextRunAt)}` : r.event ? '' : ' · vorbei'}
           </div>
           <div className="routine-prompt">{r.prompt}</div>
+          {r.webhookUrl && <WebhookLink url={r.webhookUrl} />}
           {r.lastRunAt && (
             <div className={`routine-last ${r.lastStatus.startsWith('Fehler') ? 'bad' : ''}`}>
               Zuletzt {formatWhen(r.lastRunAt)} · {r.lastStatus === 'ok' ? 'erledigt' : r.lastStatus}
@@ -103,6 +104,39 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
   )
 }
 
+/** Link einer Routine „per Link“ zum Kopieren, z. B. für einen iPhone-Kurzbefehl. */
+function WebhookLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      className="webhook-link"
+      title="Link kopieren"
+      onClick={() => navigator.clipboard?.writeText(url).then(() => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      })}
+    >
+      {copied ? 'Kopiert ✓' : '🔗 Link kopieren'} <span className="muted">{url.replace(/key=.*/, 'key=…')}</span>
+    </button>
+  )
+}
+
+type Mode = 'daily' | 'interval' | 'once' | 'mail' | 'calendar' | 'webhook'
+const MODES: [Mode, string][] = [
+  ['daily', 'Zu einer Uhrzeit'],
+  ['interval', 'In festem Abstand'],
+  ['once', 'Einmalig'],
+  ['mail', 'Bei neuer Mail'],
+  ['calendar', 'Vor Terminen'],
+  ['webhook', 'Per Link'],
+]
+
+/** Morgen um 9 als Vorschlag für „Einmalig“, im Format von <input type="datetime-local">. */
+const tomorrowNine = () => {
+  const d = new Date(Date.now() + 86_400_000)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`
+}
+
 export function RoutineDialog(props: {
   routine: Routine | null
   onClose: () => void
@@ -112,7 +146,10 @@ export function RoutineDialog(props: {
   const initial = routine?.schedule
   const [name, setName] = useState(routine?.name ?? '')
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
-  const [mode, setMode] = useState<'daily' | 'interval'>(initial?.type ?? 'daily')
+  const [mode, setMode] = useState<Mode>(initial?.type ?? 'daily')
+  const [onceAt, setOnceAt] = useState(initial?.type === 'once' ? initial.at : tomorrowNine())
+  const [query, setQuery] = useState(initial?.type === 'mail' ? initial.query : '')
+  const [before, setBefore] = useState(initial?.type === 'calendar' ? initial.minutesBefore : 30)
   const [time, setTime] = useState(initial?.type === 'daily' ? initial.time : '08:00')
   const [days, setDays] = useState<number[]>(initial?.type === 'daily' ? initial.days : [])
   const initialMinutes = initial?.type === 'interval' ? initial.minutes : 60
@@ -120,7 +157,17 @@ export function RoutineDialog(props: {
   const [unit, setUnit] = useState<'min' | 'h'>(initialMinutes % 60 === 0 ? 'h' : 'min')
 
   const schedule: Schedule =
-    mode === 'daily' ? { type: 'daily', time, days } : { type: 'interval', minutes: Math.max(1, Math.round(every)) * (unit === 'h' ? 60 : 1) }
+    mode === 'daily'
+      ? { type: 'daily', time, days }
+      : mode === 'interval'
+        ? { type: 'interval', minutes: Math.max(1, Math.round(every)) * (unit === 'h' ? 60 : 1) }
+        : mode === 'once'
+          ? { type: 'once', at: onceAt }
+          : mode === 'mail'
+            ? { type: 'mail', query }
+            : mode === 'calendar'
+              ? { type: 'calendar', minutesBefore: Math.max(0, Math.round(before)) }
+              : { type: 'webhook' }
   const toggleDay = (d: number) => setDays((cur) => (cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d]))
 
   return (
@@ -131,10 +178,32 @@ export function RoutineDialog(props: {
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} placeholder="Was soll der Teammate tun? Schreibe es so, dass es für sich allein verständlich ist." />
       </label>
 
-      <div className="mode-switch">
-        <button className={mode === 'daily' ? 'on' : ''} onClick={() => setMode('daily')}>Zu einer Uhrzeit</button>
-        <button className={mode === 'interval' ? 'on' : ''} onClick={() => setMode('interval')}>In festem Abstand</button>
-      </div>
+      <label className="field">
+        Wann
+        <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+          {MODES.map(([id, label]) => (
+            <option key={id} value={id}>{label}</option>
+          ))}
+        </select>
+      </label>
+
+      {mode === 'once' && <label className="field">Datum und Uhrzeit<input type="datetime-local" value={onceAt} onChange={(e) => setOnceAt(e.target.value)} /></label>}
+      {mode === 'mail' && (
+        <>
+          <label className="field">
+            Nur Mails, die passen zu (optional)
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="z. B. from:vermieter@… oder Rechnung" />
+          </label>
+          <p className="muted">Wie im Gmail-Suchfeld. Leer = bei jeder neuen Mail im Posteingang. Der Teammate bekommt Absender, Betreff und Vorschau.</p>
+        </>
+      )}
+      {mode === 'calendar' && (
+        <>
+          <label className="field">Minuten vor Beginn<input type="number" min={0} max={1440} value={before} onChange={(e) => setBefore(Number(e.target.value))} /></label>
+          <p className="muted">Läuft vor jedem Termin mit Uhrzeit aus deinem Google Kalender; der Teammate bekommt Titel, Zeit und Ort.</p>
+        </>
+      )}
+      {mode === 'webhook' && <p className="muted">Nach dem Speichern bekommst du einen Link. Wer ihn aufruft (z. B. ein iPhone-Kurzbefehl), startet die Routine; mitgeschickter Text geht an den Teammate.</p>}
 
       {mode === 'daily' ? (
         <>
@@ -146,7 +215,7 @@ export function RoutineDialog(props: {
           </div>
           <p className="muted">{days.length === 0 ? 'Keine Auswahl = jeden Tag.' : ''}</p>
         </>
-      ) : (
+      ) : mode !== 'interval' ? null : (
         <div className="two">
           <label className="field">Alle<input type="number" min={1} value={every} onChange={(e) => setEvery(Number(e.target.value))} /></label>
           <label className="field">

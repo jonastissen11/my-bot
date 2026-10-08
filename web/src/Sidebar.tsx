@@ -182,6 +182,7 @@ export function Sidebar(p: Props) {
         <span className="conv-text">
           <span className="conv-title">
             <strong>{c.title}</strong>
+            {c.kind === 'dm' && members[0]?.primary && <span className="star" title="Hauptbot">★</span>}
             {roleOf(c) && <span className="pill">{roleOf(c)}</span>}
           </span>
           <span className="conv-preview">{c.running ? 'Arbeitet …' : c.preview.replace(/\s+/g, ' ') || 'Noch keine Nachrichten'}</span>
@@ -283,7 +284,10 @@ export function Sidebar(p: Props) {
                   {...lp.bind((x, y) => openMenuAt(x, y, c))}
                 >
                   {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={56} /> : <GroupAvatar bots={members} size={56} />}
-                  <span className="tile-name">{c.title}</span>
+                  <span className="tile-name">
+                    {c.title}
+                    {c.kind === 'dm' && members[0]?.primary && <span className="star" title="Hauptbot">★</span>}
+                  </span>
                   {roleOf(c) && <span className="pill">{roleOf(c)}</span>}
                   {c.unread && <span className="unread tile-unread" />}
                 </button>

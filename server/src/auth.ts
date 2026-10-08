@@ -17,5 +17,13 @@ export const tokenOk = (value: string | undefined): boolean =>
 export const cookieToken = (cookieHeader: string | undefined): string | undefined =>
   /(?:^|;\s*)mybot=([0-9a-f]+)/.exec(cookieHeader ?? '')?.[1]
 
+/** Schlüssel im Link einer Routine „per Link (Webhook)“; nur wer den Link hat, kann sie starten. */
+export const webhookKey = (routineId: string): string => createHmac('sha256', TOKEN).update(`hook:${routineId}`).digest('hex').slice(0, 32)
+
+export const webhookKeyOk = (routineId: string, key: string | undefined): boolean => {
+  const expected = webhookKey(routineId)
+  return !!key && key.length === expected.length && timingSafeEqual(Buffer.from(key), Buffer.from(expected))
+}
+
 /** VNC-Passwort für den Bildschirm eines Bots (8 Zeichen, vom Schlüssel abgeleitet, ändert sich nie). */
 export const vncPassword = (botId: string): string => createHmac('sha256', TOKEN).update(`screen:${botId}`).digest('hex').slice(0, 8)

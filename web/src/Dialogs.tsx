@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { currentTheme, setTheme, type Theme } from './theme'
-import { api, type Bot, type ProviderInfo, type ProviderStatus } from './api'
+import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings } from './api'
 import { Avatar } from './Avatar'
 import { BotForm } from './BotForm'
 import { LOGIN_COMMANDS } from './ComputerTab'
@@ -112,6 +112,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       </label>
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <ThemeRow />
+      <PrimaryBotRow />
       <NotificationRow />
       <PairRow />
       <ProvidersSection providers={props.providers} status={props.status} />
@@ -123,6 +124,57 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
         <button disabled={!name.trim()} onClick={save}>Speichern</button>
       </div>
     </Modal>
+  )
+}
+
+/** Hauptbot (Stern) und wie oft er mitdenkt; gilt sofort. */
+function PrimaryBotRow() {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [bots, setBots] = useState<Bot[]>([])
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    api.settings().then(setSettings).catch(() => {})
+    api.bots().then(setBots).catch(() => {})
+  }, [])
+  if (!settings) return null
+  const save = (patch: Partial<Settings>) => api.saveSettings(patch).then(setSettings).catch((e: Error) => setNote(e.message))
+  const tryNow = () =>
+    api
+      .runProactive()
+      .then((r) => setNote(r.started ? 'Läuft. Meldet sich nur, wenn es etwas gibt.' : 'Der Hauptbot arbeitet gerade, versuch es gleich noch einmal.'))
+      .catch((e: Error) => setNote(e.message))
+  return (
+    <>
+      <h3 className="dialog-section">Hauptbot</h3>
+      <p className="muted">Deine erste Anlaufstelle (★). Er denkt mit: Schaut regelmäßig nach neuen Mails, Terminen und Ergebnissen der Teammates und meldet sich, wenn er dir etwas abnehmen kann.</p>
+      <div className="two">
+        <label className="field">
+          Hauptbot
+          <select value={settings.primaryBotId ?? ''} onChange={(e) => save({ primaryBotId: e.target.value || null })}>
+            <option value="">Keiner</option>
+            {bots.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Mitdenken
+          <select value={settings.proactiveMinutes} disabled={!settings.primaryBotId} onChange={(e) => save({ proactiveMinutes: Number(e.target.value) })}>
+            <option value={0}>Aus</option>
+            <option value={60}>Jede Stunde</option>
+            <option value={120}>Alle 2 Stunden</option>
+            <option value={240}>Alle 4 Stunden</option>
+          </select>
+        </label>
+      </div>
+      {settings.primaryBotId && settings.proactiveMinutes > 0 && (
+        <div className="row">
+          <span className="muted grow">Zwischen 7 und 22 Uhr.</span>
+          <button className="pill-btn" onClick={tryNow}>Jetzt mitdenken</button>
+        </div>
+      )}
+      {note && <p className="muted">{note}</p>}
+    </>
   )
 }
 

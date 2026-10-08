@@ -13,7 +13,7 @@ import { INBOX, isImage, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
-import { rememberModel } from './settings.js'
+import { getSetting, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, type ApprovalAction } from './apps/google.js'
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
@@ -108,6 +108,8 @@ export async function runRound(opts: {
   source?: string
   /** Bot, der antworten soll (z. B. bei Freigaben und Routinen); sonst wie üblich per @-Erwähnung oder letzter Antwortender. */
   to?: string
+  /** Einmalige Anweisung für den ersten Bot dieser Runde (z. B. Rundgang des Hauptbots), wird nicht gespeichert. */
+  instruction?: string
 }): Promise<void> {
   const { chat, bots, content, userName, signal, emit } = opts
 
@@ -176,6 +178,9 @@ export async function runRound(opts: {
         cwd: exec.cwd,
         hasScreen: !!exec.display,
         apps: apps.labels,
+        primary: getSetting('primaryBot') === bot.id,
+        // Die Anweisung gilt nur für den Bot, für den die Runde gestartet wurde, und nur einmal
+        instruction: turns === 1 ? opts.instruction : undefined,
       }
 
       // Durchgehendes Gespräch (nur im Arbeitsrechner): Sitzung fortsetzen und nur das Neue schicken, sonst neu anfangen
@@ -186,7 +191,7 @@ export async function runRound(opts: {
       let sessionId = ''
       const promptFor = (s: typeof session) =>
         s
-          ? buildFollowUp({ bot, botNames, userName, messages: newMessages(chat.id, bot.id, s.cursor), memoryChanged: hash(readMemory(bot.id)) !== s.memory_hash })
+          ? buildFollowUp({ bot, botNames, userName, messages: newMessages(chat.id, bot.id, s.cursor), memoryChanged: hash(readMemory(bot.id)) !== s.memory_hash, instruction: promptOpts.instruction })
           : buildPrompt(promptOpts)
 
       const images = (opts.attachments ?? [])

@@ -64,6 +64,17 @@ export function BotForm(props: {
       </label>
 
       {bot && (
+        <button
+          type="button"
+          className={`pill-btn primary-toggle ${bot.primary ? 'on' : ''}`}
+          title="Der Hauptbot ist deine erste Anlaufstelle und denkt mit (Einstellungen → Hauptbot)"
+          onClick={() => api.saveSettings({ primaryBotId: bot.primary ? null : bot.id }).then(() => props.onSaved(bot)).catch((e: Error) => setError(e.message))}
+        >
+          {bot.primary ? '★ Hauptbot' : '☆ Als Hauptbot festlegen'}
+        </button>
+      )}
+
+      {bot && (
         <p className="muted form-hint">
           Modell: <strong>{modelLabel(bot, providers)}</strong> · wechseln im Chat mit <code>/model</code>
         </p>
