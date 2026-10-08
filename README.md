@@ -199,7 +199,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
    - ✅ **Mac-App als Client des Heimservers** (2026-10-07): GitHub baut `.dmg` für Apple-Chip und Intel, siehe [Mac](#mac). Ein Test auf einem echten Mac steht noch aus.
    - Offen: **Mobile iOS-App** (native App; die PWA mit Push funktioniert schon), Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
-   - Offen, für die iOS-App (Jonas' Wunsch vom 2026-10-07): **Apple-Design als zweite Variante**, wie iMessage mit Liquid Glass (durchscheinende, verschwommene Flächen, iMessage-Sprechblasen). Das jetzige Design bleibt.
+   - ✅ **Apple-Look** (2026-10-08, Jonas' Wunsch): zweite Optik wie iMessage mit Glas-Effekt (durchscheinende, verschwommene Knöpfe und Leisten, Chat läuft unter Kopfzeile und Eingabefeld durch, blaue/graue Sprechblasen, Apple-Schrift). Umschalten unter **Einstellungen → Aussehen**, gilt pro Gerät; auf iPhone/iPad ohne Wahl voreingestellt. Echtes Liquid Glass (Lichtbrechung) geht nur in einer nativen App.
+   - Offen: **native iOS-App** mit echtem Liquid Glass (braucht einen Mac mit Apple-Chip für Xcode 27 oder ein bezahltes Apple-Konto zum Bauen in der Cloud; Jonas' iMac hat Intel).
 10. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
    - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.

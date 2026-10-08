@@ -527,3 +527,68 @@ html.keyboard .app.mobile .composer-wrap { padding-bottom: 8px; }
 .link-btn { background: none; border: 0; color: var(--muted, #8a8f98); text-decoration: underline; cursor: pointer; font: inherit; margin-top: 8px; }
 .pair-code { font-size: 34px; font-weight: 600; letter-spacing: .15em; font-variant-numeric: tabular-nums; margin-top: 6px; user-select: all; }
 .app.mobile.show-list .right { display: none; }
+
+/* ---------- Umschalter „Aussehen“ ---------- */
+.segmented { display: flex; gap: 4px; background: var(--surface); border-radius: 999px; padding: 3px; align-self: flex-start; }
+.segmented button { background: none; border: 0; border-radius: 999px; padding: 6px 14px; color: var(--muted); font-size: 13px; }
+.segmented button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
+
+/* ---------- Apple-Look (wie iMessage, mit Glas-Effekt) ---------- */
+/* „Liquid Glass“ im Browser angenähert: durchscheinend, verschwommen, mit hellem Rand oben und weichem Schatten. */
+html.theme-apple {
+  --bg: #000; --side: #000;
+  --surface: #1c1c1e; --surface-2: #2c2c2e; --border: #2c2c2e;
+  --bubble: #262628; --bubble-user: #0a84ff; --accent: #0a84ff;
+  --text: #f5f5f7; --muted: #8e8e93;
+  --glass-bg: rgba(40, 40, 44, .52);
+  --glass-border: rgba(255, 255, 255, .14);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 -1px 0 rgba(255, 255, 255, .05), 0 8px 28px rgba(0, 0, 0, .45);
+  --glass-blur: blur(22px) saturate(180%);
+}
+html.theme-apple body { background: #000; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -.01em; }
+
+/* Glas für alles, was über dem Inhalt schwebt */
+html.theme-apple .circle, html.theme-apple .title-pill, html.theme-apple .composer, html.theme-apple .connect,
+html.theme-apple .menu, html.theme-apple .toast, html.theme-apple .screen-toolbar .pill-btn, html.theme-apple .update-pill {
+  background: var(--glass-bg); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+html.theme-apple .circle:hover, html.theme-apple .title-pill:hover, html.theme-apple .connect:hover { background: rgba(60, 60, 66, .6); }
+html.theme-apple .dialog { background: rgba(28, 28, 30, .82); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-radius: 26px; }
+html.theme-apple .overlay { background: rgba(0, 0, 0, .35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
+/* Kopfzeile und Eingabefeld schweben über dem Chat; der Inhalt läuft darunter durch und verschwimmt zum Rand hin */
+html.theme-apple .topbar { background: none; }
+html.theme-apple .topbar::before, html.theme-apple .composer-wrap::before {
+  content: ''; position: absolute; left: 0; right: 0; z-index: -1; pointer-events: none;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+html.theme-apple .topbar::before { top: 0; height: 130%; background: linear-gradient(rgba(0, 0, 0, .55), transparent);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+html.theme-apple .composer-wrap { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; }
+html.theme-apple .composer-wrap::before { bottom: 0; top: -24px; background: linear-gradient(transparent, rgba(0, 0, 0, .55));
+  -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+html.theme-apple .messages { -webkit-mask-image: none; mask-image: none; padding-bottom: 110px; }
+html.theme-apple .app.mobile .messages { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
+html.theme-apple.keyboard .app.mobile .messages { padding-bottom: 80px; }
+
+/* Sprechblasen wie iMessage: deine blau rechts, die der Bots grau links, mit kleiner Ecke zur Seite des Absenders */
+html.theme-apple .bubble { border-radius: 20px; padding: 9px 15px; font-size: 16px; line-height: 1.4; }
+html.theme-apple .msg.user .bubble { color: #fff; border-bottom-right-radius: 6px; }
+html.theme-apple .msg.bot .bubble { border-bottom-left-radius: 6px; }
+html.theme-apple .msg.user .bubble a { color: #fff; text-decoration: underline; }
+html.theme-apple .bubble pre { background: rgba(0, 0, 0, .35); }
+html.theme-apple .composer { padding: 6px 6px 6px 8px; }
+html.theme-apple .composer textarea { font-size: 16px; }
+html.theme-apple .send { background: #0a84ff; color: #fff; }
+html.theme-apple .send:disabled { background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .35); }
+
+/* Liste wie in Nachrichten: ohne Kästen, ausgewählter Chat in Systemgrau */
+html.theme-apple .conv.active, html.theme-apple .tile.active { background: rgba(255, 255, 255, .1); }
+html.theme-apple .conv-title strong { font-size: 16px; }
+html.theme-apple .conv-preview { font-size: 14px; }
+html.theme-apple .unread { background: #0a84ff; }
+html.theme-apple .pill-btn.on { background: #0a84ff; color: #fff; }
+html.theme-apple .segmented { background: rgba(118, 118, 128, .24); }
+html.theme-apple .segmented button.on { background: rgba(255, 255, 255, .22); }
+html.theme-apple .composer .circle { background: rgba(255, 255, 255, .1); border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
