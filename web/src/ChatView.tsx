@@ -634,7 +634,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste">‹</button>}
         {/* Wie bei ChatGPT: großer Avatar, Name darunter; antippen öffnet die Details */}
         <button className="chat-head" onClick={onToggleRight} title="Details ein-/ausblenden">
-          {group ? <GroupAvatar bots={bots} size={50} /> : bots[0] && <Avatar bot={bots[0]} size={50} />}
+          {group ? <GroupAvatar bots={bots} size={66} /> : bots[0] && <Avatar bot={bots[0]} size={66} />}
           <strong>{chat.title}</strong>
         </button>
       </div>

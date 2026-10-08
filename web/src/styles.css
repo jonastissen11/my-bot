@@ -105,8 +105,8 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .title-pill:hover { background: #1c1c1e; }
 .title-pill strong { font-weight: 600; font-size: 14px; }
 /* Kopf eines Chats: großer Avatar, Name darunter, ohne Rahmen */
-.chat-head { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 0 8px; max-width: min(60%, 360px); border-radius: 16px; }
-.chat-head strong { font-weight: 600; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; padding: 0 8px; max-width: min(60%, 360px); border-radius: 16px; }
+.chat-head strong { font-weight: 600; font-size: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-head:hover strong { opacity: .8; }
 .chat-head:focus-visible { outline: 2px solid var(--accent); }
 .panel-toggle { position: absolute; right: 16px; top: 10px; }
@@ -432,7 +432,7 @@ html.screen-big .right-body { -webkit-mask-image: none; mask-image: none; }
 .desktop .side-top > *, .desktop .topbar > *, .desktop .right-top > *, .desktop .palette-bar > * { -webkit-app-region: no-drag; }
 .desktop .side-top .grow { -webkit-app-region: drag; }
 .desktop .topbar { padding-top: 6px; height: 56px; }
-.chat:has(.chat-head) .messages { padding-top: 108px; }
+.chat:has(.chat-head) .messages { padding-top: 132px; }
 .desktop .topbar:has(.chat-head) { height: auto; padding-top: 10px; }
 .desktop .panel-toggle { right: 152px; top: 8px; }
 .desktop .palette-bar { padding-right: 152px; }
@@ -567,7 +567,7 @@ body:has(.app.mobile) { background: #000; }
 .app.mobile .title-pill { max-width: calc(100% - 112px); }
 .app.mobile .title-pill strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app.mobile .messages { padding: calc(64px + env(safe-area-inset-top)) 10px 26px; }
-.app.mobile .chat:has(.chat-head) .messages { padding-top: calc(96px + env(safe-area-inset-top)); }
+.app.mobile .chat:has(.chat-head) .messages { padding-top: calc(118px + env(safe-area-inset-top)); }
 .app.mobile .msg, .app.mobile .msg.user { max-width: 92%; }
 .app.mobile .msg.bot.grouped { max-width: 96%; }
 .app.mobile .composer-wrap { padding: 6px 10px max(8px, env(safe-area-inset-bottom)); }
