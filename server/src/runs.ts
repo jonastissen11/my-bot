@@ -5,6 +5,7 @@ import { changed, notify } from './events.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import { userName } from './settings.js'
 import type { Attachment } from './uploads.js'
+import { parseLogin } from './logins.js'
 
 /** Was der gerade antwortende Bot bisher geschrieben hat, damit sich ein neu geöffneter Chat live einklinken kann. */
 export interface Speaker {
@@ -202,7 +203,11 @@ export function startRound(opts: {
     const asked = lastMessageId
       ? ((db.prepare('SELECT question FROM messages WHERE id = ?').get(lastMessageId) as { question: string | null } | undefined)?.question ?? null)
       : null
-    if (asked && !approval) {
+    const loginRow = lastMessageId ? (db.prepare('SELECT login FROM messages WHERE id = ?').get(lastMessageId) as { login: string | null } | undefined) : undefined
+    const login = loginRow ? parseLogin(loginRow) : null
+    if (login && !approval) {
+      notify({ title: `${prefix}${lastBot} möchte, dass du dich anmeldest`, body: `Bei ${login.service} anmelden · sicheres Formular`, chatId: chat.id, botId: lastBotId })
+    } else if (asked && !approval) {
       let text = ''
       try {
         text = (JSON.parse(asked) as { text: string }).text

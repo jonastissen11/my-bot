@@ -1,5 +1,6 @@
 import { db, type Bot, type Message } from './db.js'
 import { parseQuestion } from './questions.js'
+import { parseLogin } from './logins.js'
 import type { Step } from './providers/types.js'
 import { readMemory } from './memory.js'
 
@@ -96,6 +97,10 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
       // kaputte Schritte ignorieren
     }
     // Rückfrage mit Antwortknöpfen, die ein Bot gestellt hat
+    const login = parseLogin(m)
+    const loginNote = login
+      ? `\n(${m.bot_id === bot.id ? 'Du hast' : `${nameOf(m.bot_id)} hat`} ${userName} gebeten, sich bei ${login.service}${login.host ? ` (${login.host})` : ''} über das sichere Formular anzumelden${login.status === 'done' ? ' – erledigt' : login.status === 'dismissed' ? ' – nicht mehr aktuell' : ' – noch offen'})`
+      : ''
     const q = parseQuestion(m)
     const asked = q
       ? `\n(${m.bot_id === bot.id ? 'Du hast' : `${nameOf(m.bot_id)} hat`} ${userName} gefragt: „${q.text}“ – Antworten: ${q.options.join(' | ')}${q.multiple ? ' (mehrere möglich)' : ''}${q.status === 'dismissed' ? ' – er hat die Frage geschlossen, ohne zu antworten' : ''})`
@@ -107,7 +112,7 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
     } catch {
       // kaputte Reaktionen ignorieren
     }
-    return `[${who}]: ${m.content}${asked}${sent}${attachedFiles(m)}${reacted}`
+    return `[${who}]: ${m.content}${asked}${loginNote}${sent}${attachedFiles(m)}${reacted}`
   })
 }
 
@@ -140,7 +145,8 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         ...(hasScreen
           ? [
               `- Du hast einen eigenen Bildschirm mit Browser (Werkzeuge „browser_…“), den ${userName} live sieht und übernehmen kann. Der Browser merkt sich Anmeldungen.`,
-              `- Brauchst du etwas, das nur ${userName} tun kann (Passwort, Anmelde-Code, CAPTCHA), sag es in einem Satz und frag mit dem Werkzeug freigabe_anfragen, ob er kurz deinen Bildschirm übernimmt.`,
+              `- Musst du dich irgendwo anmelden (E-Mail, Passwort, Anmelde-Code), öffne die Anmeldeseite und ruf anmeldung_anfragen auf: ${userName} trägt seine Daten in ein sicheres Formular ein, sie gehen direkt in die Felder deiner Seite. Frag nie im Chat nach Passwörtern oder Codes und lass ihn dafür nicht deinen Bildschirm übernehmen.`,
+              `- Nur für das, was das Formular nicht kann (CAPTCHA, „Ich bin kein Roboter“, Bestätigung per Klick), frag mit freigabe_anfragen, ob ${userName} kurz deinen Bildschirm übernimmt.`,
             ]
           : []),
         ...(apps.length

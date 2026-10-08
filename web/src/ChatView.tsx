@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseQuestion, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLogin, parseQuestion, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
+import { LoginCard } from './LoginCard'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog } from './RoutinesTab'
 import { useLongPress } from './mobile'
@@ -459,8 +460,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     )
 
   const rows: React.ReactNode[] = []
-  // Antworten auf Rückfragen stehen in der Fragekarte, nicht als eigene Blase
-  const messages = chat.messages.filter((m) => !m.source?.startsWith('answer:'))
+  // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
+  const messages = chat.messages.filter((m) => !m.source?.startsWith('answer:') && !m.source?.startsWith('login:'))
   const byId = new Map(chat.messages.map((m) => [m.id, m]))
   let newShown = false
   messages.forEach((m, i) => {
@@ -515,6 +516,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
     const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
     const question = parseQuestion(m)
+    const login = parseLogin(m)
     const reactions = parseReactions(m)
     const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
     const actions = (
@@ -541,6 +543,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         )}
         {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
+        {login && <LoginCard messageId={m.id} login={login} />}
         {reactionRow}
         {approval && (
           <div className={`approval ${approval.status}`}>

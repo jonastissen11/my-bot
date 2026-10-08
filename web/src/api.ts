@@ -57,6 +57,7 @@ export interface Message {
   reactions?: string | null
   /** Nachricht, auf die du antwortest. */
   reply_to?: string | null
+  login?: string | null
   created_at: number
 }
 /** Rückfrage eines Bots mit Antwortknöpfen. */
@@ -72,6 +73,27 @@ export interface Question {
 export const parseQuestion = (m: Message): Question | null => {
   try {
     return m.question ? (JSON.parse(m.question) as Question) : null
+  } catch {
+    return null
+  }
+}
+/** Bitte eines Bots, sich in seinem Browser anzumelden (sicheres Formular). */
+export interface LoginRequest {
+  service: string
+  host: string
+  icon?: string
+  status: 'open' | 'done' | 'dismissed'
+}
+export interface LoginField {
+  id: string
+  label: string
+  type: 'password' | 'email' | 'tel' | 'text'
+  required: boolean
+  autocomplete?: string
+}
+export const parseLogin = (m: Message): LoginRequest | null => {
+  try {
+    return m.login ? (JSON.parse(m.login) as LoginRequest) : null
   } catch {
     return null
   }
@@ -297,6 +319,9 @@ export const api = {
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),
   answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>
     request<Question>(`/chats/${chatId}/questions/${messageId}`, json('POST', body)),
+  loginForm: (messageId: string) => request<{ host: string; fields: LoginField[]; icon?: string }>(`/messages/${messageId}/login`),
+  login: (messageId: string, body: { host: string; values: Record<string, string> } | { dismiss: true }) =>
+    request<{ status: string }>(`/messages/${messageId}/login`, json('POST', body)),
   react: (messageId: string, emoji: string) => request<{ reactions: string[] }>(`/messages/${messageId}/reactions`, json('POST', { emoji })),
   /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */
   /** Schickt eine Aufnahme (WAV) zur Spracherkennung im Arbeitsrechner und liefert den erkannten Text. */
