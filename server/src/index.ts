@@ -16,6 +16,7 @@ import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
+import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
@@ -216,6 +217,18 @@ app.route<{ Params: { id: string }; Querystring: { key?: string; text?: string }
 
 /** Ausführung dort, wo die Bots tatsächlich laufen (Arbeitsrechner, sonst PC). */
 const providerExecutor = async () => ((await computerReady()) ? containerExecutor() : hostExecutor(process.cwd()))
+
+/** Updates der KI-Programme im Arbeitsrechner: Stand und „Jetzt aktualisieren“ (siehe updates.ts). */
+app.get('/api/updates', async () => ({
+  packages: (await computerReady()) ? await packageStates() : [],
+  last: lastUpdate(),
+  running: updateActive(),
+}))
+
+app.post('/api/updates/run', async () => {
+  void runUpdatesOnce().catch((e) => console.warn('Update des Arbeitsrechners:', e instanceof Error ? e.message : e))
+  return { started: true }
+})
 
 app.get('/api/providers', async () => {
   const exec = await providerExecutor()
@@ -966,6 +979,7 @@ await app.listen({ port: PORT, host: '127.0.0.1' })
 startScheduler(userName)
 startTriggers()
 startProactive()
+startUpdates()
 // Unbenutzte Bildschirme schlafen legen (siehe screens.ts)
 setInterval(() => void sleepIdleScreens().catch(() => {}), 5 * 60_000).unref()
 // Aufräumen nach einem Absturz. Für Tests mit fremdem Datenordner abschaltbar (MYBOT_NO_CLEANUP=1), damit nichts gelöscht wird,

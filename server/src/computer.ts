@@ -28,7 +28,7 @@ export interface ComputerStatus {
   log: string[]
 }
 
-const docker = (args: string[], stdin?: string) => runCli({ command: 'docker', args, cwd: process.cwd(), stdin })
+const docker = (args: string[], stdin?: string, signal?: AbortSignal) => runCli({ command: 'docker', args, cwd: process.cwd(), stdin, signal })
 
 let busy = false
 const restartHooks: (() => void)[] = []
@@ -208,8 +208,8 @@ export async function restartComputer(): Promise<void> {
 }
 
 /** Führt einen Befehl im Container aus (ohne Bot-Kontext), standardmäßig als „node“. */
-export const runInContainer = (command: string[], opts: { user?: string; env?: Record<string, string> } = {}) =>
-  docker(['exec', ...(opts.user ? ['-u', opts.user] : []), ...Object.entries(opts.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]), CONTAINER, ...command])
+export const runInContainer = (command: string[], opts: { user?: string; env?: Record<string, string>; signal?: AbortSignal } = {}) =>
+  docker(['exec', ...(opts.user ? ['-u', opts.user] : []), ...Object.entries(opts.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]), CONTAINER, ...command], undefined, opts.signal)
 
 /** Wie runInContainer, aber mit Eingabe über stdin (für Geheimnisse, die weder in Befehlszeile noch Umgebung stehen sollen). */
 export const runInContainerWithInput = (command: string[], input: string, opts: { user?: string; signal?: AbortSignal } = {}) =>

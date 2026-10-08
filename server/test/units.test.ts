@@ -681,3 +681,16 @@ describe('Sicheres Formular (Anmeldung im Browser eines Bots)', async () => {
     await assert.rejects(fillLogin('l-bot', 'en.aboutyou.de', { 'x"]': 'a', '0': '' }), /fülle die Felder/)
   })
 })
+
+describe('Updates der KI-Programme', async () => {
+  const { newerClaudeModels } = await import('../src/updates.js')
+
+  it('findet nur Modelle, die neuer sind als die bekannten ihrer Familie', () => {
+    const known = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5', 'claude-fable-5-1']
+    const inCli = ['claude-opus-4-8', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-6-0', 'claude-haiku-4-5', 'claude-haiku-3-5', 'claude-mythos-1-0', 'claude-opus-5-6']
+    assert.deepEqual(newerClaudeModels(inCli, known), ['claude-opus-5-6', 'claude-sonnet-6-0'])
+    assert.deepEqual(newerClaudeModels(['claude-opus-5-10'], known), ['claude-opus-5-10'])
+    assert.deepEqual(newerClaudeModels(['claude-opus-4-20250514', 'claude-sonnet-4-20250514'], known), [])
+    assert.deepEqual(newerClaudeModels(inCli, [...known, 'claude-opus-5-6', 'claude-sonnet-6-0']), [])
+  })
+})

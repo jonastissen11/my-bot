@@ -737,3 +737,5 @@ html.theme-apple .composer .circle { background: rgba(255, 255, 255, .1); border
 .screen-card .screen-wrap { margin-top: 2px; }
 .screen-frame.inline:not(.big) { border-radius: 12px; }
 .screen-frame.inline .screen-toolbar { opacity: 1; }
+.update-list { list-style: none; margin: 4px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.update-list li { display: flex; justify-content: space-between; gap: 12px; }

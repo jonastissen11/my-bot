@@ -283,7 +283,7 @@ export function App() {
         }
         onDismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))}
         onOpen={(t) => {
-          select(t.chatId)
+          if (t.chatId) select(t.chatId)
           setToasts((all) => all.filter((x) => x.id !== t.id))
         }}
       />
