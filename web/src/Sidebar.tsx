@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { api, type Bot, type Conversation, type Section } from './api'
-import { Avatar, GroupAvatar } from './Avatar'
+import { Avatar, GroupAvatar, SettingsIcon } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { useLongPress } from './mobile'
 
@@ -311,7 +311,8 @@ export function Sidebar(p: Props) {
       <footer className="side-foot">
         <button
           className="me"
-          title="Konto"
+          title="Einstellungen"
+          aria-label="Einstellungen"
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             setMenu({
@@ -323,7 +324,9 @@ export function Sidebar(p: Props) {
               ],
             })
           }}
-        />
+        >
+          <SettingsIcon size={38} />
+        </button>
         <button className="connect" onClick={p.onOpenConnections}>
           Apps verbinden
         </button>
