@@ -161,6 +161,13 @@ function ScreenView({ bot }: { bot: Bot }) {
     if (control) rfb.focus()
   }, [control, phase])
 
+  // Groß: die weichen Ränder der Seitenleiste (mask-image) abschalten, sonst bleibt die Ansicht in ihr gefangen
+  // (eine Maske macht das Element zum Bezugsrahmen für position: fixed) und die Knöpfe verschwinden im Ausblenden.
+  useEffect(() => {
+    document.documentElement.classList.toggle('screen-big', big)
+    return () => document.documentElement.classList.remove('screen-big')
+  }, [big])
+
   // Escape verkleinert wieder, solange du nicht steuerst (dann gehört Escape dem Bildschirm des Bots)
   useEffect(() => {
     if (!big || control) return
@@ -176,6 +183,41 @@ function ScreenView({ bot }: { bot: Bot }) {
   const giveBack = () => {
     setControl(false)
     setBig(false)
+    keyInput.current?.blur()
+  }
+
+  // Handy: Die Bildschirmtastatur erscheint nur für ein Eingabefeld. Ein unsichtbares Feld nimmt die Eingaben an und
+  // schickt sie als Tastendrücke an den Bildschirm des Bots.
+  const keyInput = useRef<HTMLInputElement>(null)
+  const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+  const sendText = (text: string) => {
+    const rfb = rfbRef.current
+    if (!rfb) return
+    for (const ch of text) {
+      if (ch === '\n') rfb.sendKey(0xff0d, 'Enter')
+      else {
+        const code = ch.codePointAt(0)!
+        rfb.sendKey(code < 0x100 ? code : 0x01000000 + code, null)
+      }
+    }
+  }
+  const onKeyInput = (e: React.FormEvent<HTMLInputElement>) => {
+    const ev = e.nativeEvent as InputEvent
+    if (ev.inputType === 'deleteContentBackward') rfbRef.current?.sendKey(0xff08, 'Backspace')
+    else if (ev.data) sendText(ev.data)
+    e.currentTarget.value = ''
+  }
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    const special: Record<string, [number, string]> = { Enter: [0xff0d, 'Enter'], Tab: [0xff09, 'Tab'], Escape: [0xff1b, 'Escape'], ArrowLeft: [0xff51, 'ArrowLeft'], ArrowUp: [0xff52, 'ArrowUp'], ArrowRight: [0xff53, 'ArrowRight'], ArrowDown: [0xff54, 'ArrowDown'] }
+    const k = special[e.key]
+    if (k) {
+      e.preventDefault()
+      rfbRef.current?.sendKey(k[0], k[1])
+    } else if (e.key === 'Backspace' && !e.currentTarget.value) {
+      // Leeres Feld: iOS meldet dann kein input-Ereignis
+      e.preventDefault()
+      rfbRef.current?.sendKey(0xff08, 'Backspace')
+    }
   }
 
   return (
@@ -203,14 +245,30 @@ function ScreenView({ bot }: { bot: Bot }) {
             <button className={`pill-btn ${control ? '' : 'on'}`} onClick={control ? giveBack : takeOver}>
               {control ? 'Zurückgeben' : 'Übernehmen'}
             </button>
+            {control && touch && (
+              <button className="pill-btn" title="Tastatur" onClick={() => keyInput.current?.focus()}>⌨ Tastatur</button>
+            )}
             {big ? (
-              <button className="pill-btn" title="Verkleinern" onClick={giveBack}>Verkleinern</button>
+              <button className="pill-btn" title="Verkleinern" onClick={giveBack}>{touch ? '✕' : 'Verkleinern'}</button>
             ) : (
               <button className="pill-btn" title="Groß ansehen" onClick={() => setBig(true)}>⤢</button>
             )}
           </div>
         )}
         {phase === 'live' && control && <div className="screen-badge">Du steuerst gerade</div>}
+        {control && touch && (
+          <input
+            ref={keyInput}
+            className="screen-keys"
+            aria-label="Tastatur für den Bildschirm"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            onInput={onKeyInput}
+            onKeyDown={onKeyDown}
+          />
+        )}
       </div>
       <span className="muted screen-caption">Bildschirm von {bot.name}</span>
     </div>
