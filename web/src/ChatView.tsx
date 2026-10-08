@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Step } from './api'
-import { Avatar, GroupAvatar, botColor } from './Avatar'
+import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { ModelPicker } from './ModelPicker'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
@@ -512,6 +512,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   return (
     <div
       className="chat"
+      // Apple-Look: deine Sprechblasen in der Farbe des Bots (im Gruppenchat Systemblau)
+      style={!group && bots[0] ? ({ '--chat-color': botColor(bots[0]), '--chat-on': textOn(botColor(bots[0])) } as React.CSSProperties) : undefined}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, type Bot, type ProviderInfo } from './api'
-import { PALETTE, botColor } from './Avatar'
+import { Avatar, PALETTE, SHAPES, botColor } from './Avatar'
 import { modelLabel } from './ModelPicker'
 
-/** Formular für Name, Rolle, Anweisungen und Farbe (das Modell wechselt man im Chat mit /model); ohne `bot` legt es einen neuen Bot an. */
+/** Formular für Name, Rolle, Anweisungen, Farbe und Form (das Modell wechselt man im Chat mit /model); ohne `bot` legt es einen neuen Bot an. */
 export function BotForm(props: {
   bot: Bot | null
   providers: ProviderInfo[]
@@ -17,6 +17,7 @@ export function BotForm(props: {
   const [role, setRole] = useState(bot?.role ?? '')
   const [instructions, setInstructions] = useState(bot?.instructions ?? '')
   const [color, setColor] = useState(bot?.color ?? '')
+  const [shape, setShape] = useState(bot?.shape ?? '')
   const [memory, setMemory] = useState('')
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -25,12 +26,12 @@ export function BotForm(props: {
     if (bot) api.memory(bot.id).then((m) => setMemory(m.content)).catch(() => {})
   }, [bot?.id])
 
-  const previewBot = { id: bot?.id ?? 'neu', color }
+  const previewBot = { id: bot?.id ?? 'neu', color, shape }
 
   const save = async () => {
     setError('')
     try {
-      const data = { name, role, instructions, color }
+      const data = { name, role, instructions, color, shape }
       if (bot) {
         const updated = await api.updateBot(bot.id, data)
         await api.saveMemory(bot.id, memory)
@@ -68,11 +69,23 @@ export function BotForm(props: {
         </p>
       )}
 
-      <div className="swatches" role="group" aria-label="Farbe">
-        <span className="muted">Farbe</span>
-        {PALETTE.map((c) => (
-          <button key={c} type="button" className={`swatch ${botColor(previewBot) === c ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} title={c} />
-        ))}
+      <div className="look" role="group" aria-label="Aussehen">
+        <span className="muted">Aussehen</span>
+        <div className="shapes">
+          {SHAPES.map((s) => (
+            <button key={s.id} type="button" className={`shape ${shape === s.id ? 'on' : ''}`} title={s.label} onClick={() => setShape(s.id)}>
+              <Avatar bot={{ ...previewBot, shape: s.id }} size={34} />
+            </button>
+          ))}
+        </div>
+        <div className="swatches">
+          {PALETTE.map((c) => (
+            <button key={c} type="button" className={`swatch ${botColor(previewBot) === c ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} title={c} />
+          ))}
+          <label className={`swatch custom ${!PALETTE.includes(botColor(previewBot)) ? 'on' : ''}`} title="Eigene Farbe" style={{ background: PALETTE.includes(botColor(previewBot)) ? undefined : botColor(previewBot) }}>
+            <input type="color" value={botColor(previewBot)} onChange={(e) => setColor(e.target.value)} />
+          </label>
+        </div>
       </div>
 
       {bot && (

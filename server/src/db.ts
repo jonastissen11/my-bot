@@ -61,6 +61,7 @@ function addColumn(table: string, column: string, ddl: string): void {
   if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
 }
 addColumn('bots', 'color', "TEXT NOT NULL DEFAULT ''")
+addColumn('bots', 'shape', "TEXT NOT NULL DEFAULT ''") // Form des Avatars (leer = aus der ID)
 addColumn('bots', 'screen_slot', 'INTEGER') // Nummer des eigenen Bildschirms im Arbeitsrechner
 addColumn('chats', 'kind', "TEXT NOT NULL DEFAULT 'group'") // 'dm' = der eine Chat eines Bots, 'group' = Gruppenchat
 addColumn('chats', 'pinned', 'INTEGER NOT NULL DEFAULT 0')
@@ -88,6 +89,7 @@ export interface Bot {
   provider: string
   model: string
   color: string
+  shape: string
   created_at: number
 }
 export interface Chat {
