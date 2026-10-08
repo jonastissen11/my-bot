@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Step } from './api'
+import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { ModelPicker } from './ModelPicker'
+import { RoutineDialog } from './RoutinesTab'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -203,6 +204,19 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [files, setFiles] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
+  const [routineEdit, setRoutineEdit] = useState<{ routine: Routine } | null>(null)
+  const [routineError, setRoutineError] = useState('')
+
+  /** Öffnet die Routine eines Bots dieses Chats zum Bearbeiten (die Nachricht kennt nur ihren Namen). */
+  const openRoutine = async (name: string) => {
+    setRoutineError('')
+    for (const b of chat?.bots ?? []) {
+      const found = (await api.routines(b.id).catch(() => [])).find((r) => r.name === name)
+      if (found) return setRoutineEdit({ routine: found })
+    }
+    setRoutineError(`Die Routine „${name}“ gibt es nicht mehr.`)
+    setTimeout(() => setRoutineError(''), 4000)
+  }
   const [dictation, setDictation] = useState<'idle' | 'recording' | 'transcribing'>('idle')
   const [recSeconds, setRecSeconds] = useState(0)
   const [level, setLevel] = useState(0)
@@ -479,9 +493,14 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
     if (m.author === 'user') {
       rows.push(
-        <div key={m.id} className="msg user">
-          {routineName && <div className="source-tag">⏰ Routine · {routineName}</div>}
-          {m.content && (
+        <div key={m.id} className={`msg user ${routineName ? 'routine-run' : ''}`}>
+          {routineName && (
+            // Nur der Hinweis, nicht der Auftragstext; antippen öffnet die Routine zum Bearbeiten
+            <button className="routine-chip" onClick={() => openRoutine(routineName)} title="Routine bearbeiten">
+              ⏰ Routine „{routineName}“
+            </button>
+          )}
+          {m.content && !routineName && (
             <div className="bubble-row">
               <div className="bubble"><Rich text={m.content} bots={bots} /></div>
             </div>
@@ -691,6 +710,20 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           ]}
         />
       )}
+
+      {routineEdit && (
+        <RoutineDialog
+          routine={routineEdit.routine}
+          onClose={() => setRoutineEdit(null)}
+          onSave={(data) =>
+            api
+              .updateRoutine(routineEdit.routine.id, data)
+              .then(() => setRoutineEdit(null))
+              .catch((e: Error) => setRoutineError(e.message))
+          }
+        />
+      )}
+      {routineError && <div className="top-banner banner">{routineError}</div>}
 
       {lightbox && (
         <div className="lightbox" onClick={() => setLightbox(null)}>
