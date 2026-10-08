@@ -93,3 +93,50 @@ export function GroupAvatar({ bots, size = 44 }: { bots: Look[]; size?: number }
     </div>
   )
 }
+
+/** Zahnrad wie beim Einstellungen-Symbol von iOS: Zahnkranz außen, feiner Ring innen, drei Speichen zur Nabe. */
+function gearPath(cx: number, cy: number, teeth: number, outer: number, root: number): string {
+  const step = (Math.PI * 2) / teeth
+  const pts: string[] = []
+  for (let i = 0; i < teeth; i++) {
+    const a = i * step
+    // Zahn: flacher Kopf (40 % der Teilung), schräge Flanken zum Fuß
+    for (const [da, r] of [[0, root], [0.18, outer], [0.58, outer], [0.76, root]] as const) {
+      const t = a + da * step
+      pts.push(`${(cx + r * Math.cos(t)).toFixed(2)},${(cy + r * Math.sin(t)).toFixed(2)}`)
+    }
+  }
+  return `M${pts.join('L')}Z`
+}
+const OUTER_GEAR = gearPath(50, 50, 36, 41, 36.5)
+const INNER_GEAR = gearPath(50, 50, 48, 27, 25)
+
+export function SettingsIcon({ size = 36 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden>
+      <defs>
+        <linearGradient id="set-bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#4a4a4e" />
+          <stop offset="1" stopColor="#232325" />
+        </linearGradient>
+        <linearGradient id="set-gear" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c9c9ce" />
+          <stop offset="1" stopColor="#8a8a90" />
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="98" height="98" rx="23" fill="url(#set-bg)" stroke="rgba(255,255,255,.14)" strokeWidth="1.5" />
+      {/* äußerer Zahnkranz mit Loch in der Mitte */}
+      <path d={`${OUTER_GEAR}M50,19.5A30.5,30.5 0 1,0 50,80.5A30.5,30.5 0 1,0 50,19.5Z`} fill="url(#set-gear)" fillRule="evenodd" />
+      {/* feiner innerer Zahnring */}
+      <path d={`${INNER_GEAR}M50,27A23,23 0 1,0 50,73A23,23 0 1,0 50,27Z`} fill="#77777c" fillRule="evenodd" />
+      {/* drei Speichen und Nabe */}
+      <g stroke="url(#set-gear)" strokeWidth="5" strokeLinecap="round">
+        <line x1="50" y1="50" x2="50" y2="24" />
+        <line x1="50" y1="50" x2="27.5" y2="63" />
+        <line x1="50" y1="50" x2="72.5" y2="63" />
+      </g>
+      <circle cx="50" cy="50" r="7" fill="url(#set-gear)" />
+      <circle cx="50" cy="50" r="3" fill="#3a3a3d" />
+    </svg>
+  )
+}
