@@ -397,8 +397,10 @@ button.me:hover { filter: brightness(1.15); }
 .screen-frame { position: relative; width: 100%; aspect-ratio: 16 / 10; background: #0d0d0e; border: 1px solid #262629; border-radius: 16px; overflow: hidden; }
 .screen-frame.control { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
 .screen-frame.big { position: fixed; inset: 0; z-index: 900; width: auto; border-radius: 0; border: 0; box-shadow: none; aspect-ratio: auto; background: #000; }
-.screen-frame.big .screen-host { top: 52px; }
-.screen-frame.big .screen-toolbar { top: 10px; bottom: auto; opacity: 1; }
+.screen-frame.big .screen-host { top: calc(52px + env(safe-area-inset-top)); bottom: env(safe-area-inset-bottom); }
+.screen-frame.big .screen-toolbar { top: calc(10px + env(safe-area-inset-top)); bottom: auto; opacity: 1; }
+html.screen-big .right-body { -webkit-mask-image: none; mask-image: none; }
+.screen-keys { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px; }
 .screen-frame.big .screen-badge { top: 14px; left: 14px; }
 .screen-host { position: absolute; inset: 0; }
 .screen-host > div { background: #0d0d0e !important; }
@@ -512,6 +514,7 @@ html.keyboard .app.mobile .composer-wrap { padding-bottom: 8px; }
 .app.mobile .palette-bar { padding-top: env(safe-area-inset-top); height: calc(62px + env(safe-area-inset-top)); }
 .app.mobile .palette-list { top: calc(60px + env(safe-area-inset-top)); left: 8px; width: calc(100% - 16px); max-height: calc(100% - 100px - env(safe-area-inset-top)); }
 .app.mobile .screen-toolbar { opacity: 1; }
+.app.mobile .screen-frame.big .screen-badge { display: none; }
 .app.mobile .intro { margin-top: 30px; }
 @media (max-width: 820px) {
   .market-grid { grid-template-columns: 1fr; }
