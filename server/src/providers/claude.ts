@@ -1,6 +1,7 @@
 import type { Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
+import { getSetting } from '../settings.js'
 import { randomUUID } from 'node:crypto'
 import { allServers, claudeMcpArgs, claudeMcpConfig } from './mcp.js'
 import { TOOL_SERVER, splitClaudeToolName } from '../tools.js'
@@ -50,16 +51,29 @@ export function claudeModelName(id: string): string {
  * Feste Versionen, damit immer klar ist, welches Modell arbeitet; die CLI kann keine Liste ausgeben.
  * Neue Versionen hier eintragen. Bots mit Alias („sonnet“) stellt db.ts beim Start auf die feste Version um.
  */
-const CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5']
+export const CLAUDE_MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5']
+/** Im Abo nicht enthalten (getestet am 2026-10-06), nur mit Zusatz-Guthaben auf claude.ai */
+export const CLAUDE_EXTRA_PAID = 'claude-fable-5-1'
+
+/** Modelle, die das nächtliche Update neu entdeckt und mit einer Probeantwort geprüft hat (siehe updates.ts). */
+export const discoveredClaudeModels = (): string[] => {
+  try {
+    const list = JSON.parse(getSetting('models:claude:discovered') ?? '[]') as unknown
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && /^claude-[a-z]+-\d{1,2}-\d{1,2}$/.test(id)) : []
+  } catch {
+    return []
+  }
+}
 
 export const claudeProvider: Provider = {
   id: 'claude',
   label: 'Claude',
   async models() {
     return [
+      // Neu entdeckte zuerst: sie sind die neuesten
+      ...discoveredClaudeModels().filter((id) => !CLAUDE_MODELS.includes(id)).map((id) => ({ id, label: `${claudeModelName(id)} (neu)` })),
       ...CLAUDE_MODELS.map((id) => ({ id, label: claudeModelName(id) })),
-      // Im Abo nicht enthalten (getestet am 2026-10-06), nur mit Zusatz-Guthaben auf claude.ai
-      { id: 'claude-fable-5-1', label: 'Claude Fable 5.1 (nur mit Zusatz-Guthaben)' },
+      { id: CLAUDE_EXTRA_PAID, label: 'Claude Fable 5.1 (nur mit Zusatz-Guthaben)' },
     ]
   },
 

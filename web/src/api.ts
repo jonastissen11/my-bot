@@ -211,6 +211,12 @@ export interface ComputerStatus {
   error: string
   log: string[]
 }
+/** Updates der KI-Programme im Arbeitsrechner (siehe server/src/updates.ts). */
+export interface UpdateStatus {
+  packages: { npm: string; label: string; installed: string | null; latest: string | null }[]
+  last: { at: number; changes: { label: string; from: string | null; to: string }[]; newModels: string[]; error?: string } | null
+  running: boolean
+}
 export interface Settings {
   userName: string
   /** Hauptbot (Stern), null = keiner */
@@ -299,6 +305,8 @@ export const api = {
     request<LibraryFile[]>(`/library?${'bot' in by ? `bot=${encodeURIComponent(by.bot)}` : `chat=${encodeURIComponent(by.chat)}`}`),
   settings: () => request<Settings>('/settings'),
   saveSettings: (s: Partial<Settings>) => request<Settings>('/settings', json('PUT', s)),
+  updates: () => request<UpdateStatus>('/updates'),
+  runUpdates: () => request<{ started: boolean }>('/updates/run', { method: 'POST' }),
   runProactive: () => request<{ started: boolean }>('/proactive/run', { method: 'POST' }),
   logout: () => request<unknown>('/logout', { method: 'POST' }),
   pushKey: () => request<{ key: string }>('/push/key'),

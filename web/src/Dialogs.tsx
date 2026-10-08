@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { currentTheme, setTheme, type Theme } from './theme'
-import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings } from './api'
+import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
 import { BotForm } from './BotForm'
 import { LOGIN_COMMANDS } from './ComputerTab'
@@ -113,6 +113,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <ThemeRow />
       <PrimaryBotRow />
+      <UpdatesRow />
       <NotificationRow />
       <PairRow />
       <ProvidersSection providers={props.providers} status={props.status} />
@@ -174,6 +175,65 @@ function PrimaryBotRow() {
         </div>
       )}
       {note && <p className="muted">{note}</p>}
+    </>
+  )
+}
+
+/** „claude-haiku-5-5“ → „Claude Haiku 5.5“ */
+const modelName = (id: string) => id.replace(/^claude-([a-z]+)-(\d+)-(\d+)$/, (_, f: string, a: string, b: string) => `Claude ${f[0].toUpperCase()}${f.slice(1)} ${a}.${b}`)
+
+/** Versionen von Claude Code, Codex und Browser-Werkzeug im Arbeitsrechner; nachts automatisch aktualisiert. */
+function UpdatesRow() {
+  const [status, setStatus] = useState<UpdateStatus | null>(null)
+  const [error, setError] = useState('')
+  const load = () => api.updates().then(setStatus).catch((e: Error) => setError(e.message))
+  useEffect(() => {
+    load()
+  }, [])
+  // Während ein Update läuft, alle paar Sekunden nachsehen
+  useEffect(() => {
+    if (!status?.running) return
+    const timer = setInterval(load, 3000)
+    return () => clearInterval(timer)
+  }, [status?.running])
+  if (!status && !error) return null
+  const outdated = status?.packages.filter((p) => p.latest && p.installed !== p.latest) ?? []
+  const last = status?.last
+  const when = (t: number) => new Date(t).toLocaleString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const start = () => {
+    setError('')
+    api.runUpdates().then(() => setStatus((s) => (s ? { ...s, running: true } : s))).catch((e: Error) => setError(e.message))
+  }
+  return (
+    <>
+      <h3 className="dialog-section">KI-Programme</h3>
+      <p className="muted">My Bot aktualisiert Claude Code und Codex jede Nacht selbst, wenn gerade kein Bot arbeitet, und nimmt neue Claude-Modelle in die Auswahl auf.</p>
+      {status && status.packages.length > 0 && (
+        <ul className="update-list">
+          {status.packages.map((p) => (
+            <li key={p.npm}>
+              <span>{p.label}</span>
+              <span className="muted">
+                {p.installed ?? '–'}
+                {p.latest && p.latest !== p.installed ? ` → ${p.latest} verfügbar` : ' ✓'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row">
+        <span className="muted grow">
+          {status?.running
+            ? 'Wird aktualisiert …'
+            : last
+              ? last.error
+                ? `Zuletzt fehlgeschlagen (${when(last.at)}): ${last.error}`
+                : `Zuletzt geprüft: ${when(last.at)}${last.changes.length ? ` · ${last.changes.map((c) => `${c.label} → ${c.to}`).join(', ')}` : ''}${last.newModels.length ? ` · neue Modelle: ${last.newModels.map(modelName).join(', ')}` : ''}`
+              : 'Noch nicht geprüft.'}
+        </span>
+        {!status?.running && outdated.length > 0 && <button className="pill-btn" onClick={start}>Jetzt aktualisieren</button>}
+      </div>
+      {error && <p className="muted">{error}</p>}
     </>
   )
 }

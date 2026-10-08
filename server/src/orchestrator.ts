@@ -18,6 +18,7 @@ import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
+import { waitForMaintenance } from './maintenance.js'
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
@@ -245,6 +246,8 @@ export async function runRound(opts: {
         onModel: (name) => rememberModel(bot.provider, bot.model, name),
       })
 
+      // Wird der Arbeitsrechner gerade aktualisiert (nachts), kurz warten statt ein halb ausgetauschtes Programm zu starten
+      await waitForMaintenance()
       let full: string
       try {
         full = await attempt(session)
