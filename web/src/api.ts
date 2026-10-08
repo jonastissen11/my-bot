@@ -6,6 +6,7 @@ export interface Bot {
   provider: string
   model: string
   color: string
+  shape: string
 }
 export interface Conversation {
   id: string

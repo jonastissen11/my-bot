@@ -354,7 +354,11 @@ interface BotInput {
   provider?: string
   model?: string
   color?: string
+  shape?: string
 }
+
+/** Formen der Avatare (siehe web/src/Avatar.tsx); leer = aus der ID. */
+const SHAPES = ['', 'blob', 'rund', 'eckig', 'tropfen', 'wolke', 'blume', 'stern', 'geist']
 
 function validateBot(input: BotInput, partial: boolean): string | null {
   if (!partial || input.name !== undefined) {
@@ -364,6 +368,8 @@ function validateBot(input: BotInput, partial: boolean): string | null {
   if (!partial || input.provider !== undefined) {
     if (!input.provider || !providers[input.provider]) return 'Unbekannter Anbieter'
   }
+  if (input.color !== undefined && input.color !== '' && !/^#[0-9a-f]{6}$/i.test(input.color)) return 'Ungültige Farbe'
+  if (input.shape !== undefined && !SHAPES.includes(input.shape)) return 'Unbekannte Form'
   return null
 }
 
@@ -376,8 +382,8 @@ app.post<{ Body: BotInput }>('/api/bots', async (req, reply) => {
   const id = randomUUID()
   const name = b.name!.trim()
   run(
-    'INSERT INTO bots (id, name, role, instructions, provider, model, color, created_at) VALUES (?,?,?,?,?,?,?,?)',
-    id, name, b.role ?? '', b.instructions ?? '', b.provider!, b.model ?? '', b.color ?? '', now(),
+    'INSERT INTO bots (id, name, role, instructions, provider, model, color, shape, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    id, name, b.role ?? '', b.instructions ?? '', b.provider!, b.model ?? '', b.color ?? '', b.shape ?? '', now(),
   )
   workspaceDir(id)
   // Jeder Bot hat genau einen dauerhaften Chat.
@@ -394,8 +400,8 @@ app.patch<{ Params: { id: string }; Body: BotInput }>('/api/bots/:id', async (re
   if (err) return reply.code(400).send({ error: err })
   const b = { ...bot, ...Object.fromEntries(Object.entries(req.body).filter(([, v]) => v !== undefined)) }
   run(
-    'UPDATE bots SET name=?, role=?, instructions=?, provider=?, model=?, color=? WHERE id=?',
-    b.name.trim(), b.role, b.instructions, b.provider, b.model, b.color, bot.id,
+    'UPDATE bots SET name=?, role=?, instructions=?, provider=?, model=?, color=?, shape=? WHERE id=?',
+    b.name.trim(), b.role, b.instructions, b.provider, b.model, b.color, b.shape, bot.id,
   )
   run(
     "UPDATE chats SET title = ? WHERE kind = 'dm' AND id IN (SELECT chat_id FROM chat_bots WHERE bot_id = ?)",
