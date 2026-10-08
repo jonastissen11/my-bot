@@ -15,6 +15,7 @@ import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setPr
 import { bus, changed, trackUi } from './events.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
+import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
@@ -600,6 +601,7 @@ function previewText(content: string, source: string | null): string {
   // Routinen zeigen im Chat nur einen Hinweis, nicht ihren Auftragstext
   if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
+  if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
   if (!m) return content
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
@@ -792,6 +794,49 @@ app.post<{ Params: { id: string; messageId: string }; Body: { answers?: string[]
     return q
   },
 )
+
+/**
+ * Sicheres Formular (Anmeldung im Browser eines Bots): GET liest die Felder der Seite, die gerade offen ist;
+ * POST trägt deine Eingaben dort ein, schickt sie ab und weckt den Bot. Die Werte werden nirgends gespeichert.
+ */
+app.get<{ Params: { id: string } }>('/api/messages/:id/login', async (req, reply) => {
+  const message = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
+  const login = message && parseLogin(message)
+  if (!message?.bot_id || !login) return reply.code(404).send({ error: 'Anmeldung nicht gefunden' })
+  if (login.status !== 'open') return reply.code(409).send({ error: 'Diese Anmeldung ist schon erledigt' })
+  try {
+    const form = await inspectLogin(message.bot_id)
+    if (form.fields.length === 0) return reply.code(409).send({ error: 'Auf der Seite im Browser des Bots ist kein Anmeldeformular zu sehen. Sag ihm, er soll die Anmeldeseite wieder öffnen.' })
+    return form
+  } catch (e) {
+    return reply.code(502).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string, string>; dismiss?: boolean } }>('/api/messages/:id/login', async (req, reply) => {
+  const message = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
+  const login = message && parseLogin(message)
+  const chat = message && one<Chat>('SELECT * FROM chats WHERE id = ?', message.chat_id)
+  if (!message?.bot_id || !login || !chat) return reply.code(404).send({ error: 'Anmeldung nicht gefunden' })
+  if (login.status !== 'open') return reply.code(409).send({ error: 'Diese Anmeldung ist schon erledigt' })
+  if (req.body?.dismiss) {
+    setLoginStatus(message.id, 'dismissed')
+    changed()
+    return { status: 'dismissed' }
+  }
+  if (isRunning(chat.id)) return reply.code(409).send({ error: 'Der Bot arbeitet gerade noch' })
+  const host = String(req.body?.host ?? '')
+  try {
+    await fillLogin(message.bot_id, host, req.body?.values ?? {})
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+  setLoginStatus(message.id, 'done')
+  changed()
+  const content = `Ich habe meine Zugangsdaten für ${host} im sicheren Formular eingetragen und abgeschickt. Prüf, ob die Anmeldung geklappt hat, und mach weiter.`
+  startRound({ chat, bots: botsOfChat(chat.id), content, source: `login:${message.id}`, userName: userName(), to: message.bot_id })
+  return { status: 'done' }
+})
 
 /** Emoji-Reaktion auf eine Nachricht an- oder ausschalten (startet keinen Bot). */
 app.post<{ Params: { id: string }; Body: { emoji?: string } }>('/api/messages/:id/reactions', async (req, reply) => {

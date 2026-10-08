@@ -211,6 +211,10 @@ export async function restartComputer(): Promise<void> {
 export const runInContainer = (command: string[], opts: { user?: string; env?: Record<string, string> } = {}) =>
   docker(['exec', ...(opts.user ? ['-u', opts.user] : []), ...Object.entries(opts.env ?? {}).flatMap(([k, v]) => ['-e', `${k}=${v}`]), CONTAINER, ...command])
 
+/** Wie runInContainer, aber mit Eingabe über stdin (für Geheimnisse, die weder in Befehlszeile noch Umgebung stehen sollen). */
+export const runInContainerWithInput = (command: string[], input: string, opts: { user?: string; signal?: AbortSignal } = {}) =>
+  runCli({ command: 'docker', args: ['exec', '-i', ...(opts.user ? ['-u', opts.user] : []), CONTAINER, ...command], cwd: process.cwd(), stdin: input, signal: opts.signal })
+
 /** Gruppe aller Bot-Benutzer (siehe isolation.ts). */
 const BOTS_GID = 10000
 

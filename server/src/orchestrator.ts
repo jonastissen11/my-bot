@@ -17,6 +17,7 @@ import { getSetting, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
+import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
@@ -71,10 +72,10 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest } = {},
 ): string {
   const id = randomUUID()
-  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     id,
     chatId,
     author,
@@ -86,6 +87,7 @@ function saveMessage(
     extra.attachments?.length ? JSON.stringify(extra.attachments) : null,
     extra.question ? JSON.stringify(extra.question) : null,
     extra.replyTo ?? null,
+    extra.login ? JSON.stringify(extra.login) : null,
     Date.now(),
   )
   changed()
@@ -166,7 +168,7 @@ export async function runRound(opts: {
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal') }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal'), browser: !!exec.display }) }
         : {}
       const toolCalls: ToolCall[] = []
       const history = db
@@ -340,16 +342,23 @@ export async function runRound(opts: {
       for (const [i, path] of shared.missing.entries()) {
         upsert({ id: `file-${i}`, kind: 'tool', title: `Datei nicht gezeigt: ${path} (nicht gefunden, zu groß oder außerhalb seines Ordners)`, status: 'error' })
       }
+      // Anmeldung im sicheren Formular: Adresse und Symbol kommen aus dem Browser, nicht vom Bot
+      let login: LoginRequest | undefined
+      if (actions.logins[0] && !question) {
+        const page = await inspectLogin(bot.id).catch(() => null)
+        closeOpenLogins(chat.id)
+        login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open' }
+      }
       const messageId =
-        markers.text || steps.length || approval || question || shared.files.length
-          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files })
+        markers.text || steps.length || approval || question || shared.files.length || login
+          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login })
           : null
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
       for (const id of new Set(toWake)) wakeBot(id)
 
-      // Bei einer offenen Freigabe oder Rückfrage wartet der Bot auf den Nutzer, statt andere weiterzureichen.
-      if (approval || question) {
+      // Bei einer offenen Freigabe, Rückfrage oder Anmeldung wartet der Bot auf den Nutzer, statt andere weiterzureichen.
+      if (approval || question || login) {
         queue.length = 0
         break
       }

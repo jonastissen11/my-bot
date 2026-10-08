@@ -3,6 +3,7 @@ import type { Markers } from './memory.js'
 import type { McpServer } from './providers/mcp.js'
 import type { ApprovalAction } from './apps/google.js'
 import { makeQuestion, type Question } from './questions.js'
+import { makeLogin } from './logins.js'
 
 // Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
 // Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
@@ -25,6 +26,8 @@ interface ToolSpec {
 export interface ToolOptions {
   gmail?: boolean
   gcal?: boolean
+  /** Der Bot hat einen eigenen Browser (Bildschirm im Arbeitsrechner). */
+  browser?: boolean
 }
 
 /** Die Werkzeuge für einen Bot; `team` sind die Teammates, die er erreichen kann. */
@@ -117,6 +120,23 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
       reply: 'Die Datei {pfad} erscheint als Karte im Chat.',
       checkFile: 'pfad',
     },
+    ...(opts.browser
+      ? [
+          {
+            name: 'anmeldung_anfragen',
+            description:
+              'Bitte Jonas, sich in deinem Browser anzumelden, ohne dass du seine Zugangsdaten siehst. Öffne vorher die Anmeldeseite, sodass die Felder sichtbar sind. ' +
+              'Jonas bekommt ein sicheres Formular; seine Eingaben gehen direkt in die Felder der Seite und werden abgeschickt. Frag nie im Chat nach Passwörtern oder Codes. ' +
+              'Danach beende deine Antwort; du wirst geweckt, wenn er fertig ist. Bei Anmeldungen in mehreren Schritten (erst E-Mail, dann Passwort oder Code) ruf es pro Schritt erneut auf.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { dienst: { type: 'string', description: 'Name der Seite, z. B. „About You“' } },
+              required: ['dienst'],
+            },
+            reply: 'Jonas hat das sichere Formular für {dienst}. Sag ihm in einem Satz Bescheid und beende jetzt deine Antwort; du wirst geweckt, sobald er fertig ist.',
+          },
+        ]
+      : []),
     {
       name: 'freigabe_anfragen',
       description:
@@ -230,6 +250,8 @@ export interface ToolActions {
   questions: Question[]
   /** Dateien, die der Bot im Chat zeigen will (Pfade wie angegeben). */
   files: string[]
+  /** Anmeldungen im eigenen Browser (sicheres Formular). */
+  logins: { service: string }[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -239,7 +261,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -273,6 +295,11 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       case 'frage_stellen': {
         const q = makeQuestion(a)
         if (q) actions.questions.push(q)
+        break
+      }
+      case 'anmeldung_anfragen': {
+        const login = makeLogin(a)
+        if (login) actions.logins.push(login)
         break
       }
       case 'datei_zeigen':

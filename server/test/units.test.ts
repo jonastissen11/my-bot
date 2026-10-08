@@ -386,6 +386,19 @@ describe('My-Bot-Werkzeuge', async () => {
     assert.deepEqual(actions.files, ['bericht.txt'])
   })
 
+  it('anmeldung_anfragen: nur mit eigenem Browser, wird zur Anmeldeanfrage', () => {
+    assert.ok(!toolSpecs(team).some((t) => t.name === 'anmeldung_anfragen'))
+    assert.ok(toolSpecs(team, { browser: true }).some((t) => t.name === 'anmeldung_anfragen'))
+    const actions = applyToolCalls(
+      [
+        { id: '1', server: 'mybot', tool: 'anmeldung_anfragen', args: { dienst: ' About You ' } },
+        { id: '2', server: 'mybot', tool: 'anmeldung_anfragen', args: { dienst: '' } },
+      ],
+      extractMarkers(''),
+    )
+    assert.deepEqual(actions.logins, [{ service: 'About You' }])
+  })
+
   it('ohne Teammates gibt es keine Teammate-Werkzeuge', () => {
     assert.ok(!toolSpecs([]).some((t) => t.name.startsWith('teammate_')))
   })
@@ -628,5 +641,36 @@ describe('Rückfragen und Reaktionen', async () => {
     assert.deepEqual(toggleReaction('q1', '❤️'), ['👍', '❤️'])
     assert.deepEqual(toggleReaction('q1', '👍'), ['❤️'])
     assert.throws(() => toggleReaction('q1', '<script>'), /Unbekannte Reaktion/)
+  })
+})
+
+describe('Sicheres Formular (Anmeldung im Browser eines Bots)', async () => {
+  const { db } = await import('../src/db.js')
+  const { closeOpenLogins, fillLogin, makeLogin, parseLogin, setLoginStatus } = await import('../src/logins.js')
+  db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('l-bot', 'Mila', 'codex', 0)").run()
+  db.prepare("INSERT INTO chats (id, kind, title, created_at) VALUES ('l-chat', 'dm', 'Mila', 0)").run()
+  const card = (id: string, status: string) =>
+    db.prepare("INSERT INTO messages (id, chat_id, author, bot_id, content, login, created_at) VALUES (?, 'l-chat', 'bot', 'l-bot', '', ?, 0)").run(id, JSON.stringify({ service: 'About You', host: 'en.aboutyou.de', status }))
+  const statusOf = (id: string) => parseLogin(db.prepare('SELECT login FROM messages WHERE id = ?').get(id) as { login: string })?.status
+
+  it('braucht den Namen der Seite', () => {
+    assert.deepEqual(makeLogin({ dienst: '  About You ' }), { service: 'About You' })
+    assert.equal(makeLogin({ dienst: '' }), null)
+    assert.equal(makeLogin({}), null)
+  })
+
+  it('eine neue Anfrage schließt ältere offene Karten im selben Chat', () => {
+    card('l1', 'open')
+    card('l2', 'done')
+    closeOpenLogins('l-chat')
+    assert.equal(statusOf('l1'), 'dismissed')
+    assert.equal(statusOf('l2'), 'done')
+    setLoginStatus('l1', 'done')
+    assert.equal(statusOf('l1'), 'done')
+  })
+
+  it('leere oder unpassende Eingaben gehen gar nicht erst zum Browser', async () => {
+    await assert.rejects(fillLogin('l-bot', 'en.aboutyou.de', {}), /fülle die Felder/)
+    await assert.rejects(fillLogin('l-bot', 'en.aboutyou.de', { 'x"]': 'a', '0': '' }), /fülle die Felder/)
   })
 })
