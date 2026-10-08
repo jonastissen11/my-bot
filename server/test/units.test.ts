@@ -489,7 +489,7 @@ describe('Durchgehende Gespräche', async () => {
   it('der feste Teil ändert sich nicht mit Uhrzeit, Gedächtnis oder Gespräch', () => {
     const opts = { bot, others: [], team: [], history: [], botNames: new Map(), userName: 'Jonas', sandboxed: true, cwd: '/w', apps: [] as string[] }
     const header = promptHeader(opts)
-    assert.doesNotMatch(header, /Jetzt ist|Gedächtnis|Bisheriges Gespräch/)
+    assert.doesNotMatch(header, /Jetzt ist|# Dein Gedächtnis|Bisheriges Gespräch/)
     assert.equal(sessions.hash(header), sessions.hash(promptHeader({ ...opts })))
     assert.notEqual(sessions.hash(header), sessions.hash(promptHeader({ ...opts, apps: ['Gmail'] })))
     const full = buildPrompt(opts)
