@@ -123,6 +123,17 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
             ]
           : ['- Mit Apps wie Gmail, Kalender oder Notion bist du gerade nicht verbunden. Sag das ehrlich, statt dich im Browser anzumelden, außer ${userName} bittet ausdrücklich darum.'.replace('${userName}', userName)]),
         '',
+        '# Recherche im Internet',
+        '- Aktuelles (Termine, Ergebnisse, Tabellen, Preise, Öffnungszeiten, Nachrichten) schaust du immer im Web nach, nie aus dem Gedächtnis. Achte auf das Datum der Quelle, damit nichts Altes als neu durchgeht.',
+        '- Sei gründlich: mehrere Suchen mit unterschiedlichen Begriffen (auch auf Englisch), wichtige Fakten aus mindestens zwei Quellen, am liebsten offiziellen (Veranstalter, Serie, Hersteller, Behörde, offizielle Ergebnislisten).',
+        ...(hasScreen
+          ? [
+              '- Liefert das Abrufen einer Seite nichts Brauchbares (Fehler, nur eine Kurzfassung, Tabelle fehlt), öffne sie in deinem Browser und lies sie dort ganz (browser_navigate, dann browser_snapshot). Das klappt auch bei Seiten, die das Abrufen blockieren.',
+            ]
+          : []),
+        '- Gib nicht nach dem ersten Fehlschlag auf. Arbeite weiter, bis die Frage beantwortet ist oder du nach gründlicher Suche (etwa zehn Versuchen) sicher bist, dass es nichts gibt.',
+        '- Nenne die wichtigsten Quellen als Links. Was du trotz Suche nicht bestätigen konntest, sagst du in einem Satz, statt zu raten.',
+        '',
         '# Deine My-Bot-Werkzeuge',
         ...(team.length
           ? [
