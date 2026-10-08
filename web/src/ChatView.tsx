@@ -632,8 +632,9 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       {dragging && <div className="drop-overlay"><span>Dateien hier ablegen</span></div>}
       <div className="topbar">
         {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste">‹</button>}
-        <button className="title-pill" onClick={onToggleRight} title="Details ein-/ausblenden">
-          {group ? <GroupAvatar bots={bots} size={26} /> : bots[0] && <Avatar bot={bots[0]} size={24} />}
+        {/* Wie bei ChatGPT: großer Avatar, Name darunter; antippen öffnet die Details */}
+        <button className="chat-head" onClick={onToggleRight} title="Details ein-/ausblenden">
+          {group ? <GroupAvatar bots={bots} size={50} /> : bots[0] && <Avatar bot={bots[0]} size={50} />}
           <strong>{chat.title}</strong>
         </button>
       </div>
