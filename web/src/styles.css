@@ -456,6 +456,57 @@ html.screen-big .right-body { -webkit-mask-image: none; mask-image: none; }
 .lightbox-bar { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
 .lightbox-bar a.pill-btn { text-decoration: none; color: var(--text); }
 .files a.file-name { color: var(--text); text-decoration: none; }
+/* ---------- Dateikarte, Vorschau, Bibliothek ---------- */
+.attachments.bot { align-items: flex-start; }
+.attachments.bot .att-images { justify-content: flex-start; }
+.file-icon { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 9px; flex: none; color: #fff; font-weight: 700; letter-spacing: .02em; line-height: 1; }
+.file-icon svg { display: block; }
+.file-card { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 9px 10px 9px 9px; width: min(320px, 100%); cursor: pointer; text-align: left; }
+.file-card:hover { background: var(--surface-2); }
+.file-card-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.file-card-text strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-card-text .muted { font-size: 12px; }
+.file-card-dl { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); flex: none; }
+.file-card-dl:hover { background: var(--pill); color: var(--text); }
+
+.preview-layer { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .6); display: flex; padding: 44px; animation: fade-in .15s ease-out; }
+.preview { flex: 1; min-width: 0; display: flex; flex-direction: column; background: #0d0d0e; border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); }
+.preview-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--border); }
+.preview-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.preview-head .muted { font-size: 13px; white-space: nowrap; }
+.preview-head a.circle { color: var(--text); text-decoration: none; }
+.preview-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.preview-state { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; padding: 24px; text-align: center; }
+.preview-state p { margin: 0; }
+.preview-state a.pill-btn { color: var(--text); text-decoration: none; padding: 8px 16px; }
+.preview-media { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; min-height: 0; }
+.preview-media img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.preview-pdf { flex: 1; width: 100%; border: 0; background: #fff; }
+.preview-code { padding: 12px 0; font: 13px/1.6 ui-monospace, 'SF Mono', Consolas, monospace; }
+.preview-code table { border-collapse: collapse; }
+.preview-code td { padding: 0 16px 0 0; white-space: pre-wrap; word-break: break-word; vertical-align: top; }
+.preview-code td.ln { color: #5a5a60; text-align: right; padding: 0 14px 0 16px; user-select: none; min-width: 3.2em; white-space: nowrap; }
+.preview-markdown { padding: 20px 28px; max-width: 820px; width: 100%; margin: 0 auto; }
+.preview-markdown table { border-collapse: collapse; }
+.preview-markdown th, .preview-markdown td { border: 1px solid var(--border); padding: 4px 8px; }
+@keyframes fade-in { from { opacity: 0; } }
+@media (max-width: 700px) {
+  .preview-layer { padding: 0; height: var(--vvh, 100%); bottom: auto; }
+  .preview { border-radius: 0; border: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+}
+
+.panel-empty { color: var(--muted); font-size: 14px; text-align: center; padding: 36px 16px; margin: 0; }
+.library { display: flex; flex-direction: column; gap: 14px; }
+.library section { display: flex; flex-direction: column; gap: 6px; }
+.library h4 { margin: 0 0 2px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.lib-row { display: flex; align-items: center; gap: 10px; background: none; border: 1px solid var(--border); border-radius: 12px; padding: 7px 10px 7px 7px; text-align: left; width: 100%; }
+.lib-row:hover { background: var(--surface); }
+.lib-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.lib-text strong { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-text .muted { font-size: 12px; }
+.lib-folder { background: none; border: 0; color: var(--muted); font-size: 13px; text-align: left; padding: 6px 2px; display: flex; gap: 6px; }
+.lib-folder:hover { color: var(--text); }
+
 .files a.file-name:hover { text-decoration: underline; }
 
 /* ---------- Einklappbare Bereiche der Seitenleiste ---------- */
@@ -638,3 +689,8 @@ html.theme-apple .composer .circle { background: rgba(255, 255, 255, .1); border
 .emoji-row button { background: none; border: 0; border-radius: 10px; font-size: 20px; padding: 4px 6px; line-height: 1; }
 .emoji-row button:hover, .emoji-row button.on { background: rgba(255, 255, 255, .1); }
 .app.mobile .hover-actions { display: none; } /* Am Handy: Langdruck öffnet das Nachrichtenmenü */
+.preview-table { padding: 16px; overflow: auto; }
+.preview-table table { border-collapse: collapse; font-size: 14px; }
+.preview-table th, .preview-table td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; vertical-align: top; }
+.preview-table th { background: var(--surface); font-weight: 600; position: sticky; top: -16px; }
+.preview-table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .025); }

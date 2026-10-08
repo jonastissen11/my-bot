@@ -343,10 +343,10 @@ describe('My-Bot-Werkzeuge', async () => {
   const team = [{ id: 'm', name: 'Mila', role: 'Style' }] as any
 
   /** Startet den MCP-Server wie die CLIs und schickt ihm Anfragen. */
-  async function talk(requests: object[]): Promise<any[]> {
+  async function talk(requests: object[], cwd?: string): Promise<any[]> {
     const server = toolServer(team)
     if (server.type !== 'stdio') throw new Error('stdio erwartet')
-    const child = spawn(process.execPath, server.args, { env: { ...process.env, ...server.env } })
+    const child = spawn(process.execPath, server.args, { env: { ...process.env, ...server.env }, cwd })
     let out = ''
     child.stdout.on('data', (d) => (out += d))
     for (const r of requests) child.stdin.write(JSON.stringify(r) + '\n')
@@ -364,11 +364,26 @@ describe('My-Bot-Werkzeuge', async () => {
       { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merken', arguments: {} } },
     ])
     assert.equal(init.result.serverInfo.name, 'mybot')
-    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'frage_stellen', 'freigabe_anfragen'])
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
     assert.match(ok.result.content[0].text, /Auftrag an Mila ist unterwegs/)
     assert.equal(bad.result.isError, true)
     assert.match(bad.result.content[0].text, /Möglich: Mila/)
     assert.equal(missing.result.isError, true)
+  })
+
+  it('datei_zeigen: der MCP-Server prüft im Ordner des Bots, ob es die Datei gibt', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs')
+    const dir = mkdtempSync(join(tmpdir(), 'mybot-ws-'))
+    writeFileSync(join(dir, 'bericht.txt'), 'KIESEL-42')
+    const call = (id: number, pfad: string) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'datei_zeigen', arguments: { pfad } } })
+    const [ok, abs, missing] = await talk([call(1, 'bericht.txt'), call(2, join(dir, 'bericht.txt')), call(3, 'fehlt.txt')], dir)
+    assert.equal(ok.result.isError, false)
+    assert.match(ok.result.content[0].text, /bericht\.txt erscheint als Karte/)
+    assert.equal(abs.result.isError, false)
+    assert.equal(missing.result.isError, true)
+    assert.match(missing.result.content[0].text, /Keine Datei unter fehlt\.txt/)
+    const actions = applyToolCalls([{ id: '1', server: 'mybot', tool: 'datei_zeigen', args: { pfad: ' bericht.txt ' } }], extractMarkers(''))
+    assert.deepEqual(actions.files, ['bericht.txt'])
   })
 
   it('ohne Teammates gibt es keine Teammate-Werkzeuge', () => {
@@ -399,6 +414,52 @@ describe('My-Bot-Werkzeuge', async () => {
   it('erkennt MCP-Werkzeugnamen von Claude', () => {
     assert.deepEqual(splitClaudeToolName('mcp__mybot__merken'), { server: 'mybot', tool: 'merken' })
     assert.equal(splitClaudeToolName('Bash'), null)
+  })
+})
+
+describe('Dateien, die Bots zeigen', async () => {
+  const { mkdirSync, readFileSync, symlinkSync, writeFileSync } = await import('node:fs')
+  const { SHARED_DIR, workspaceDir } = await import('../src/memory.js')
+  const { resolveBotFile, shareBotFiles, uploadFile } = await import('../src/uploads.js')
+  const own = workspaceDir('bot-a')
+  const other = workspaceDir('bot-b')
+  mkdirSync(join(own, 'out'), { recursive: true })
+  mkdirSync(SHARED_DIR, { recursive: true })
+  writeFileSync(join(own, 'out', 'bericht.txt'), 'KIESEL-42')
+  writeFileSync(join(other, 'geheim.txt'), 'nicht für a')
+  writeFileSync(join(SHARED_DIR, 'team.md'), '# Team')
+  const outside = join(process.env.MYBOT_DATA_DIR!, 'token-kopie')
+  writeFileSync(outside, 'geheim')
+  symlinkSync(outside, join(own, 'link.txt'))
+  symlinkSync(join(other, 'geheim.txt'), join(own, 'link2.txt'))
+
+  it('findet Dateien relativ, mit Pfad im Arbeitsrechner und unter /shared', () => {
+    assert.ok(resolveBotFile('bot-a', 'out/bericht.txt')?.endsWith('bericht.txt'))
+    assert.ok(resolveBotFile('bot-a', '/workspaces/bot-a/out/bericht.txt'))
+    assert.ok(resolveBotFile('bot-a', '/shared/team.md'))
+    assert.ok(resolveBotFile('bot-a', join(own, 'out', 'bericht.txt')))
+  })
+
+  it('nichts außerhalb: fremder Bot, ../, Verknüpfungen nach draußen, Ordner', () => {
+    assert.equal(resolveBotFile('bot-a', '/workspaces/bot-b/geheim.txt'), null)
+    assert.equal(resolveBotFile('bot-a', join(other, 'geheim.txt')), null)
+    assert.equal(resolveBotFile('bot-a', '../bot-b/geheim.txt'), null)
+    assert.equal(resolveBotFile('bot-a', '/shared/../token-kopie'), null)
+    assert.equal(resolveBotFile('bot-a', 'link.txt'), null)
+    assert.equal(resolveBotFile('bot-a', 'link2.txt'), null)
+    assert.equal(resolveBotFile('bot-a', 'out'), null)
+    assert.equal(resolveBotFile('bot-a', '/etc/passwd'), null)
+  })
+
+  it('zeigt eine Kopie vom Stand jetzt; Fehlendes wird gemeldet, Doppeltes zählt einmal', () => {
+    const { files, missing } = shareBotFiles('bot-a', ['out/bericht.txt', '/workspaces/bot-a/out/bericht.txt', 'link.txt', 'fehlt.pdf'])
+    assert.equal(files.length, 1)
+    assert.deepEqual(missing, ['link.txt', 'fehlt.pdf'])
+    assert.equal(files[0].name, 'bericht.txt')
+    assert.equal(files[0].mime, 'text/plain')
+    assert.equal(files[0].size, 9)
+    writeFileSync(join(own, 'out', 'bericht.txt'), 'geändert')
+    assert.equal(readFileSync(uploadFile(files[0].id), 'utf8'), 'KIESEL-42')
   })
 })
 

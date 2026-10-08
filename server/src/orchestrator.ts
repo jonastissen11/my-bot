@@ -9,7 +9,7 @@ import { dropSession, hash, latestMessage, newMessages, saveSession, usableSessi
 import { createRoutine } from './routines.js'
 import { describeSchedule, scheduleFromAttrs } from './schedule.js'
 import { changed, notify } from './events.js'
-import { INBOX, isImage, type Attachment } from './uploads.js'
+import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
@@ -335,9 +335,14 @@ export async function runRound(opts: {
       const approval = approvalTexts.length ? approvalTexts.join('\n\n') : null
       // Rückfrage mit Antwortknöpfen: eine Karte je Lauf (stellt der Bot mehrere, gilt die erste)
       const question = actions.questions[0]
+      // Dateien, die der Bot zeigt, hängen als Karten an seiner Antwort
+      const shared = shareBotFiles(bot.id, actions.files)
+      for (const [i, path] of shared.missing.entries()) {
+        upsert({ id: `file-${i}`, kind: 'tool', title: `Datei nicht gezeigt: ${path} (nicht gefunden, zu groß oder außerhalb seines Ordners)`, status: 'error' })
+      }
       const messageId =
-        markers.text || steps.length || approval || question
-          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question })
+        markers.text || steps.length || approval || question || shared.files.length
+          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files })
           : null
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
