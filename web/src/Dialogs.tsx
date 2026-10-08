@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { currentTheme, setTheme, type Theme } from './theme'
 import { api, type Bot, type ProviderInfo, type ProviderStatus } from './api'
 import { Avatar } from './Avatar'
 import { BotForm } from './BotForm'
@@ -110,6 +111,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
         <input value={name} disabled={!loaded} onChange={(e) => setName(e.target.value)} maxLength={40} />
       </label>
       <p className="muted">So sprechen dich deine Teammates an.</p>
+      <ThemeRow />
       <NotificationRow />
       <PairRow />
       <ProvidersSection providers={props.providers} status={props.status} />
@@ -121,6 +123,25 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
         <button disabled={!name.trim()} onClick={save}>Speichern</button>
       </div>
     </Modal>
+  )
+}
+
+/** Aussehen umschalten (gilt sofort und nur auf diesem Gerät). */
+function ThemeRow() {
+  const [theme, setThemeState] = useState<Theme>(currentTheme())
+  const choose = (t: Theme) => {
+    setTheme(t)
+    setThemeState(t)
+  }
+  return (
+    <div className="field">
+      Aussehen
+      <div className="segmented">
+        <button className={theme === 'standard' ? 'on' : ''} onClick={() => choose('standard')}>Standard</button>
+        <button className={theme === 'apple' ? 'on' : ''} onClick={() => choose('apple')}>Apple (iMessage)</button>
+      </div>
+      <span className="muted">Gilt nur auf diesem Gerät.</span>
+    </div>
   )
 }
 
