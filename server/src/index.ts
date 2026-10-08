@@ -2,8 +2,8 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import fastifyStatic from '@fastify/static'
 import net from 'node:net'
 import { randomUUID } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve, sep } from 'node:path'
+import { createReadStream, existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { db, type Bot, type Chat, type Message, type Routine, type Section } from './db.js'
 import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, workspaceDir, writeMemory } from './memory.js'
@@ -21,7 +21,7 @@ import { appIcon } from './apps/icons.js'
 import { botsOfChat, dmChatOf } from './chats.js'
 import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
-  removeUpload, saveUpload, uploadFile, uploadInfo,
+  removeUpload, resolveBotFile, saveUpload, uploadFile, uploadInfo, type Attachment,
 } from './uploads.js'
 import { DictationError, MAX_DICTATION_BYTES, MAX_DICTATION_SECONDS, isWav, transcribe } from './dictation.js'
 import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
@@ -378,11 +378,30 @@ app.delete<{ Params: { id: string } }>('/api/uploads/:id', async (req, reply) =>
 /** Eine Datei aus dem Arbeitsordner eines Bots herunterladen (Reiter „Bibliothek“). */
 app.get<{ Params: { id: string }; Querystring: { path?: string } }>('/api/bots/:id/file', async (req, reply) => {
   if (!one('SELECT id FROM bots WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bot nicht gefunden' })
-  const root = workspaceDir(req.params.id)
-  const full = resolve(root, req.query.path ?? '')
-  // Nie aus dem Arbeitsordner hinauslesen (auch nicht über ../ oder Laufwerksnamen)
-  if (!full.startsWith(root + sep) || !existsSync(full) || !statSync(full).isFile()) return reply.code(404).send({ error: 'Datei nicht gefunden' })
+  // Nie aus dem Arbeitsordner hinauslesen (auch nicht über ../, Laufwerksnamen oder Verknüpfungen)
+  const full = req.query.path && !isAbsolute(req.query.path) ? resolveBotFile(req.params.id, req.query.path) : null
+  if (!full || !full.startsWith(realpathSync(workspaceDir(req.params.id)) + sep)) return reply.code(404).send({ error: 'Datei nicht gefunden' })
   return sendFile(reply, full, basename(full), mimeOf(basename(full)))
+})
+
+/**
+ * Bibliothek: Dateien, die Bots im Chat gezeigt haben, neueste zuerst. Mit bot= alle Dateien dieses Bots (aus allen Chats),
+ * mit chat= alle Dateien, die Bots in diesem Chat gezeigt haben.
+ */
+app.get<{ Querystring: { bot?: string; chat?: string } }>('/api/library', async (req) => {
+  const { bot, chat } = req.query
+  if (!bot && !chat) return []
+  const rows = all<Message>(
+    `SELECT * FROM messages WHERE author = 'bot' AND attachments IS NOT NULL AND ${bot ? 'bot_id' : 'chat_id'} = ? ORDER BY created_at DESC, rowid DESC LIMIT 500`,
+    bot ?? chat,
+  )
+  return rows.flatMap((m) => {
+    try {
+      return (JSON.parse(m.attachments!) as Attachment[]).map((a) => ({ ...a, messageId: m.id, chatId: m.chat_id, botId: m.bot_id, created_at: m.created_at }))
+    } catch {
+      return []
+    }
+  })
 })
 
 // ---------- Bots ----------
@@ -515,6 +534,20 @@ function listFiles(root: string) {
 app.get<{ Params: { id: string } }>('/api/bots/:id/files', async (req, reply) => {
   if (!one('SELECT id FROM bots WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bot nicht gefunden' })
   return listFiles(workspaceDir(req.params.id))
+})
+
+/** Eine Datei aus dem gemeinsamen Ordner /shared (Bibliothek einer Gruppe). */
+app.get<{ Querystring: { path?: string } }>('/api/shared/file', async (req, reply) => {
+  mkdirSync(SHARED_DIR, { recursive: true })
+  let full: string | null = null
+  try {
+    const real = req.query.path && !isAbsolute(req.query.path) ? realpathSync(join(SHARED_DIR, req.query.path)) : ''
+    if (real.startsWith(realpathSync(SHARED_DIR) + sep) && statSync(real).isFile()) full = real
+  } catch {
+    // gibt es nicht
+  }
+  if (!full) return reply.code(404).send({ error: 'Datei nicht gefunden' })
+  return sendFile(reply, full, basename(full), mimeOf(basename(full)))
 })
 
 /** Der Ordner /shared, den alle Bots sehen. */

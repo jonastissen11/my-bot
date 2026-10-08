@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, extname, isAbsolute, join, sep } from 'node:path'
 import { DATA_DIR, db } from './db.js'
-import { workspaceDir } from './memory.js'
+import { SHARED_DIR, workspaceDir } from './memory.js'
 
 /** Hochgeladene Dateien liegen unter data/uploads/<id>/. Beim Senden werden sie in den Ordner „Eingang“ der Bots kopiert. */
 export const UPLOAD_DIR = join(DATA_DIR, 'uploads')
@@ -104,6 +104,61 @@ export function cleanupOldUploads(maxAgeMs = 24 * 3_600_000): void {
       // egal
     }
   }
+}
+
+/**
+ * Findet eine Datei, die ein Bot zeigen will: relativ zu seinem Ordner, mit dem Pfad im Arbeitsrechner (/workspaces/<id>/…, /shared/…)
+ * oder mit dem echten Pfad. Nur Dateien aus seinem eigenen Ordner oder /shared; Verknüpfungen nach draußen zählen nicht.
+ */
+export function resolveBotFile(botId: string, path: string): string | null {
+  const own = workspaceDir(botId)
+  const p = path.trim().replaceAll('\\', '/')
+  if (!p) return null
+  const full = p.startsWith(`/workspaces/${botId}/`)
+    ? join(own, p.slice(`/workspaces/${botId}/`.length))
+    : p.startsWith('/shared/')
+      ? join(SHARED_DIR, p.slice('/shared/'.length))
+      : isAbsolute(p)
+        ? p
+        : join(own, p)
+  try {
+    const real = realpathSync(full)
+    const inside = [own, SHARED_DIR].some((root) => existsSync(root) && real.startsWith(realpathSync(root) + sep))
+    return inside && statSync(real).isFile() ? real : null
+  } catch {
+    return null
+  }
+}
+
+/** Höchstens so viele Dateien zeigt ein Bot pro Antwort. */
+export const MAX_SHARED_FILES = 10
+
+/**
+ * Dateien, die ein Bot im Chat zeigt (Werkzeug datei_zeigen): Sie werden wie Uploads abgelegt, damit Karte, Vorschau und Bibliothek
+ * den Stand von damals zeigen, auch wenn der Bot die Datei später ändert oder löscht.
+ */
+export function shareBotFiles(botId: string, paths: string[]): { files: Attachment[]; missing: string[] } {
+  const files: Attachment[] = []
+  const missing: string[] = []
+  const seen = new Set<string>()
+  for (const path of paths) {
+    const real = resolveBotFile(botId, path)
+    if (!real || statSync(real).size > MAX_UPLOAD_BYTES) {
+      missing.push(path)
+      continue
+    }
+    if (seen.has(real) || files.length >= MAX_SHARED_FILES) continue
+    seen.add(real)
+    const id = randomUUID()
+    const name = safeName(basename(real))
+    const dir = join(UPLOAD_DIR, id)
+    mkdirSync(dir, { recursive: true })
+    copyFileSync(real, join(dir, 'data'))
+    const info: Attachment = { id, name, saved: name, size: statSync(real).size, mime: mimeOf(name) }
+    writeFileSync(join(dir, 'meta.json'), JSON.stringify(info))
+    files.push(info)
+  }
+  return { files, missing }
 }
 
 /**

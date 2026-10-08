@@ -117,6 +117,27 @@ export const isImageMime = (mime: string) => mime.startsWith('image/') && mime !
 export const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 export const fileUrl = (id: string) => `/api/uploads/${id}`
 export const botFileUrl = (botId: string, path: string) => `/api/bots/${botId}/file?path=${encodeURIComponent(path)}`
+export const sharedFileUrl = (path: string) => `/api/shared/file?path=${encodeURIComponent(path)}`
+
+/** Was die Dateivorschau zeigen kann; alles andere gibt es nur zum Herunterladen. */
+export type PreviewKind = 'image' | 'pdf' | 'markdown' | 'table' | 'text' | 'none'
+const TEXT_EXT = /\.(txt|csv|tsv|json|jsonl|log|ya?ml|toml|ini|xml|html?|svg|css|js|mjs|ts|tsx|jsx|py|sh|sql|rb|go|rs|java|c|h|cpp|ics|vcf|env)$/i
+export function previewKind(name: string, mime = ''): PreviewKind {
+  if (isImageMime(mime) || /\.(png|jpe?g|gif|webp)$/i.test(name)) return 'image'
+  if (mime === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf'
+  if (/\.(md|markdown)$/i.test(name)) return 'markdown'
+  if (/\.(csv|tsv)$/i.test(name)) return 'table'
+  if (mime.startsWith('text/') || TEXT_EXT.test(name) || !/\.[^./]+$/.test(name)) return 'text'
+  return 'none'
+}
+
+/** Eine Datei, die ein Bot im Chat gezeigt hat (Bibliothek). */
+export interface LibraryFile extends Attachment {
+  messageId: string
+  chatId: string
+  botId: string | null
+  created_at: number
+}
 
 export const parseSteps = (m: Message): Step[] => {
   try {
@@ -250,6 +271,8 @@ export const api = {
   screen: (botId: string) => request<{ slot: number; password: string }>(`/bots/${botId}/screen`, { method: 'POST' }),
   botThread: (a: string, b: string) => request<BotThreadMessage[]>(`/bots/${a}/with/${b}`),
   sharedFiles: () => request<WorkspaceFile[]>('/shared/files'),
+  library: (by: { bot: string } | { chat: string }) =>
+    request<LibraryFile[]>(`/library?${'bot' in by ? `bot=${encodeURIComponent(by.bot)}` : `chat=${encodeURIComponent(by.chat)}`}`),
   settings: () => request<Settings>('/settings'),
   saveSettings: (s: Partial<Settings>) => request<Settings>('/settings', json('PUT', s)),
   runProactive: () => request<{ started: boolean }>('/proactive/run', { method: 'POST' }),

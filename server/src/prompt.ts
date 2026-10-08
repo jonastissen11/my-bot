@@ -19,6 +19,8 @@ function attachedFiles(m: Message): string {
     const list = JSON.parse(m.attachments) as { saved: string; mime: string; size: number }[]
     if (list.length === 0) return ''
     const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
+    // Dateien eines Bots hat er selbst im Chat gezeigt (datei_zeigen); die des Nutzers liegen im Eingang der Bots
+    if (m.author === 'bot') return `\n[Im Chat gezeigte Dateien: ${list.map((a) => `${a.saved} (${kb(a.size)})`).join(', ')}]`
     return `\n[Angehängte Dateien im Ordner Eingang/: ${list.map((a) => `${a.saved} (${a.mime}, ${kb(a.size)})`).join(', ')}]`
   } catch {
     return ''
@@ -175,6 +177,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
           : []),
         '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
         `- routine_anlegen: für Regelmäßiges (tägliche Zusammenfassungen), einmalige Erinnerungen („erinnere mich morgen um 9“) und Ereignisse (bei neuen Mails, vor Terminen, per Link). Bestätige danach kurz, was und wann.`,
+        `- datei_zeigen: Hast du für ${userName} eine Datei erstellt oder bearbeitet (Bericht, Tabelle, Bild …), zeig sie damit; sie erscheint als Karte mit Vorschau im Chat. Nenne sie in deiner Antwort nur beim Namen, ohne Pfad.`,
         `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort.`,
         `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt.`,
         `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: arbeite selbstständig, fasse das Ergebnis kurz zusammen, frag nur, wenn es nicht anders geht.`,

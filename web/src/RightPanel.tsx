@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react'
-import { api, botFileUrl, type Bot, type Conversation, type ProviderInfo, type WorkspaceFile } from './api'
+import { api, botFileUrl, fileUrl, sharedFileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type ProviderInfo, type WorkspaceFile } from './api'
 import { Avatar, GroupAvatar } from './Avatar'
 import { BotForm } from './BotForm'
 import { ComputerTab } from './ComputerTab'
+import { FileIcon, FilePreview, groupByDate, type FileRef } from './Files'
 import { RoutinesTab } from './RoutinesTab'
 
 type Tab = 'details' | 'library' | 'computer' | 'members'
-
-const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 ** 2).toFixed(1)} MB`)
 
 interface Props {
   conversation: Conversation
@@ -61,7 +60,7 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
           </div>
         )}
         {!bot && tab === 'details' && <GroupDetails conversation={conversation} onChanged={onChanged} onDeleted={onDeleted} />}
-        {tab === 'library' && <Library botId={bot?.id} revision={revision} />}
+        {tab === 'library' && <Library botId={bot?.id} chatId={conversation.id} revision={revision} />}
         {bot && tab === 'computer' && (
           <ComputerTab bot={bot} />
         )}
@@ -117,33 +116,78 @@ function GroupDetails({ conversation, onChanged, onDeleted }: { conversation: Co
   )
 }
 
-/** Dateien eines Bots; ohne botId der gemeinsame Ordner aller Teammates (Gruppen). */
-function Library({ botId, revision }: { botId?: string; revision: number }) {
-  const [files, setFiles] = useState<WorkspaceFile[] | null>(null)
-  useEffect(() => {
-    ;(botId ? api.files(botId) : api.sharedFiles()).then(setFiles).catch(() => setFiles([]))
-  }, [botId, revision])
+/**
+ * Bibliothek: Dateien, die Bots im Chat gezeigt haben, nach Datum (Heute, Gestern …). Antippen öffnet die Vorschau.
+ * Darunter aufklappbar alles, was im Ordner liegt (beim Bot sein Arbeitsordner, bei Gruppen der gemeinsame Ordner).
+ */
+function Library({ botId, chatId, revision }: { botId?: string; chatId: string; revision: number }) {
+  const [shown, setShown] = useState<LibraryFile[] | null>(null)
+  const [folder, setFolder] = useState<WorkspaceFile[] | null>(null)
+  const [open, setOpen] = useState(false)
+  const [preview, setPreview] = useState<FileRef | null>(null)
 
-  if (!files) return <p className="muted">Lade …</p>
-  if (files.length === 0) {
-    return (
-      <p className="muted">
-        {botId ? 'Noch keine Dateien. Dateien, die dieser Teammate erstellt, erscheinen hier.' : 'Noch keine gemeinsamen Dateien. Teammates können sie im Ordner /shared ablegen.'}
-      </p>
-    )
-  }
+  useEffect(() => {
+    api.library(botId ? { bot: botId } : { chat: chatId }).then(setShown).catch(() => setShown([]))
+  }, [botId, chatId, revision])
+  useEffect(() => {
+    if (open) (botId ? api.files(botId) : api.sharedFiles()).then(setFolder).catch(() => setFolder([]))
+  }, [open, botId, revision])
+
+  if (!shown) return <p className="panel-empty">Lade …</p>
+  const time = (t: number) =>
+    new Date(t).toLocaleString('de-DE', Date.now() - t < 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' })
   return (
-    <ul className="files">
-      {files.map((f) => (
-        <li key={f.path}>
-          {botId ? (
-            <a className="file-name" href={botFileUrl(botId, f.path)} download={f.path.split('/').pop()} title="Herunterladen">{f.path}</a>
-          ) : (
-            <span className="file-name">{f.path}</span>
-          )}
-          <span className="muted">{formatSize(f.size)}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="library">
+      {shown.length === 0 ? (
+        <p className="panel-empty">
+          {botId ? 'Dateien, die dieser Teammate erstellt und dir zeigt, erscheinen hier.' : 'Dateien, die Teammates in dieser Gruppe zeigen, erscheinen hier.'}
+        </p>
+      ) : (
+        groupByDate(shown, (f) => f.created_at).map(([label, items]) => (
+          <section key={label}>
+            <h4>{label}</h4>
+            {items.map((f) => (
+              <button key={f.id + f.messageId} className="lib-row" onClick={() => setPreview({ name: f.name, url: fileUrl(f.id), size: f.size, mime: f.mime })}>
+                <FileIcon name={f.name} size={32} />
+                <span className="lib-text">
+                  <strong>{f.name}</strong>
+                  <span className="muted">{formatBytes(f.size)} · {time(f.created_at)}</span>
+                </span>
+              </button>
+            ))}
+          </section>
+        ))
+      )}
+
+      <button className="lib-folder" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span>{open ? '▾' : '▸'}</span> {botId ? 'Alles im Ordner des Bots' : 'Gemeinsamer Ordner'}
+      </button>
+      {open &&
+        (!folder ? (
+          <p className="panel-empty">Lade …</p>
+        ) : folder.length === 0 ? (
+          <p className="panel-empty">{botId ? 'Der Ordner ist noch leer.' : 'Noch keine gemeinsamen Dateien. Teammates können sie im Ordner /shared ablegen.'}</p>
+        ) : (
+          groupByDate(folder, (f) => f.modified).map(([label, items]) => (
+            <section key={label}>
+              <h4>{label}</h4>
+              {items.map((f) => (
+                <button
+                  key={f.path}
+                  className="lib-row"
+                  onClick={() => setPreview({ name: f.path.split('/').pop()!, url: botId ? botFileUrl(botId, f.path) : sharedFileUrl(f.path), size: f.size })}
+                >
+                  <FileIcon name={f.path} size={32} />
+                  <span className="lib-text">
+                    <strong>{f.path}</strong>
+                    <span className="muted">{formatBytes(f.size)} · {time(f.modified)}</span>
+                  </span>
+                </button>
+              ))}
+            </section>
+          ))
+        ))}
+      {preview && <FilePreview file={preview} onClose={() => setPreview(null)} />}
+    </div>
   )
 }

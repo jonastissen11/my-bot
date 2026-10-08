@@ -3,6 +3,7 @@ import Markdown from 'react-markdown'
 import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseQuestion, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
+import { FileCard, FilePreview } from './Files'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog } from './RoutinesTab'
 import { useLongPress } from './mobile'
@@ -90,27 +91,23 @@ interface Pending {
   error?: string
 }
 
-/** Angehängte Dateien einer Nachricht: Bilder als Vorschau (Klick = groß), alles andere als Download-Chip. */
-function AttachmentList({ items, onImage }: { items: Attachment[]; onImage: (a: Attachment) => void }) {
+/** Dateien einer Nachricht: Bilder als Vorschau, alles andere als Dateikarte. Antippen öffnet die große Vorschau. */
+function AttachmentList({ items, onOpen, side }: { items: Attachment[]; onOpen: (a: Attachment) => void; side: 'user' | 'bot' }) {
   const images = items.filter((a) => isImageMime(a.mime))
   const others = items.filter((a) => !isImageMime(a.mime))
   return (
-    <div className="attachments">
+    <div className={`attachments ${side}`}>
       {images.length > 0 && (
         <div className="att-images">
           {images.map((a) => (
-            <button key={a.id} className="att-image" onClick={() => onImage(a)} title={a.name}>
+            <button key={a.id} className="att-image" onClick={() => onOpen(a)} title={a.name}>
               <img src={fileUrl(a.id)} alt={a.name} loading="lazy" />
             </button>
           ))}
         </div>
       )}
       {others.map((a) => (
-        <a key={a.id} className="att-file" href={fileUrl(a.id)} download={a.name} title="Herunterladen">
-          <span className="att-icon">📄</span>
-          <span className="att-name">{a.name}</span>
-          <span className="muted">{formatBytes(a.size)}</span>
-        </a>
+        <FileCard key={a.id} file={{ name: a.name, url: fileUrl(a.id), size: a.size, mime: a.mime }} onOpen={() => onOpen(a)} />
       ))}
     </div>
   )
@@ -510,7 +507,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       )
       return
     }
-    const userFiles = parseAttachments(m)
+    const files = parseAttachments(m)
+    const userFiles = m.author === 'user' ? files : []
     const sends = parseSteps(m).filter((s) => s.kind === 'send')
     const approval = parseApproval(m)
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
@@ -541,6 +539,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             {actions}
           </div>
         )}
+        {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
         {reactionRow}
         {approval && (
@@ -587,7 +586,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             </div>
           )}
           {!routineName && reactionRow}
-          {userFiles.length > 0 && <AttachmentList items={userFiles} onImage={setLightbox} />}
+          {userFiles.length > 0 && <AttachmentList items={userFiles} onOpen={setLightbox} side="user" />}
         </div>,
       )
     } else {
@@ -835,16 +834,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       )}
       {routineError && <div className="top-banner banner">{routineError}</div>}
 
-      {lightbox && (
-        <div className="lightbox" onClick={() => setLightbox(null)}>
-          <img src={fileUrl(lightbox.id)} alt={lightbox.name} onClick={(e) => e.stopPropagation()} />
-          <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
-            <span>{lightbox.name}</span>
-            <a className="pill-btn" href={fileUrl(lightbox.id)} download={lightbox.name}>Herunterladen</a>
-            <button className="pill-btn" onClick={() => setLightbox(null)}>Schließen</button>
-          </div>
-        </div>
-      )}
+      {lightbox && <FilePreview file={{ name: lightbox.name, url: fileUrl(lightbox.id), size: lightbox.size, mime: lightbox.mime }} onClose={() => setLightbox(null)} />}
     </div>
   )
 }

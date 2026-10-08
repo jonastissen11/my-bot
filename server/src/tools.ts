@@ -17,6 +17,8 @@ interface ToolSpec {
   inputSchema: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
   /** Antwort an den Bot; {feld} wird durch das Argument ersetzt. */
   reply: string
+  /** Name eines Arguments, das eine vorhandene Datei sein muss (prüft der MCP-Server im Arbeitsrechner). */
+  checkFile?: string
 }
 
 /** Verbundene Apps, deren Aktionen erst nach Jonas' Freigabe laufen (Mails senden, Termine löschen). */
@@ -107,6 +109,15 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
       reply: 'Die Frage steht als Karte im Chat. Beende jetzt deine Antwort, du wirst mit Jonas Antwort geweckt.',
     },
     {
+      name: 'datei_zeigen',
+      description:
+        'Zeig Jonas eine fertige Datei, die du erstellt oder bearbeitet hast (Text, Tabelle, PDF, Bild …). Sie erscheint als Karte mit Vorschau im Chat ' +
+        'und in seiner Bibliothek. Ein Aufruf pro Datei; pfad relativ zu deinem Ordner oder unter /shared. Erwähne die Datei danach nur kurz beim Namen.',
+      inputSchema: { type: 'object', properties: { pfad: { type: 'string', description: 'Pfad der Datei, z. B. bericht.pdf' } }, required: ['pfad'] },
+      reply: 'Die Datei {pfad} erscheint als Karte im Chat.',
+      checkFile: 'pfad',
+    },
+    {
       name: 'freigabe_anfragen',
       description:
         'Frag Jonas um Erlaubnis, bevor du etwas Unumkehrbares tust (Nachrichten oder Mails an Dritte senden, Käufe, Löschen, Termine für andere). ' +
@@ -184,6 +195,12 @@ process.stdin.on('data', (d) => {
       if (missing.length) { text('Es fehlt: ' + missing.join(', '), true); continue; }
       const bad = Object.entries(tool.inputSchema.properties).find(([k, p]) => p.enum && args[k] != null && !p.enum.includes(args[k]));
       if (bad) { text('Ungültig: ' + bad[0] + ' = ' + args[bad[0]] + '. Möglich: ' + bad[1].enum.join(', '), true); continue; }
+      if (tool.checkFile) {
+        const p = String(args[tool.checkFile]).trim();
+        let found = false;
+        try { found = require('fs').statSync(require('path').resolve(p)).isFile(); } catch {}
+        if (!found) { text('Keine Datei unter ' + p + '. Gib den Pfad relativ zu deinem Ordner (' + process.cwd() + ') oder unter /shared an.', true); continue; }
+      }
       text(tool.reply.replace(/\\{(\\w+)\\}/g, (_, k) => String(args[k] == null ? '' : args[k])));
     }
     else if (m.method === 'ping') ok({});
@@ -211,6 +228,8 @@ export interface ToolActions {
   approvals: ApprovalAction[]
   /** Rückfragen mit Antwortknöpfen. */
   questions: Question[]
+  /** Dateien, die der Bot im Chat zeigen will (Pfade wie angegeben). */
+  files: string[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -220,7 +239,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -256,6 +275,9 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
         if (q) actions.questions.push(q)
         break
       }
+      case 'datei_zeigen':
+        if (str(a.pfad)) actions.files.push(str(a.pfad))
+        break
       case 'mail_senden':
         if (str(a.an) && str(a.text)) {
           const mail = { an: str(a.an), text: String(a.text).trim(), betreff: str(a.betreff) || undefined, cc: str(a.cc) || undefined, antwort_auf: str(a.antwort_auf) || undefined }
