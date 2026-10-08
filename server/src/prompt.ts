@@ -1,4 +1,5 @@
-import type { Bot, Message } from './db.js'
+import { db, type Bot, type Message } from './db.js'
+import { parseQuestion } from './questions.js'
 import type { Step } from './providers/types.js'
 import { readMemory } from './memory.js'
 
@@ -69,7 +70,17 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
       return `[Antwort von ${nameOf(m.bot_id)} ${forWhom}]: ${m.content}`
     }
     const routine = m.source?.startsWith('routine:') ? ` (automatische Routine „${m.source.slice(8)}“)` : ''
-    const who = m.author === 'user' ? `${userName}${routine}` : nameOf(m.bot_id)
+    // Antwort auf eine Rückfrage (Antwortknöpfe) bzw. auf eine bestimmte Nachricht
+    const answerTo = /^answer:(.+)$/.exec(m.source ?? '')?.[1]
+    const ref = answerTo ?? m.reply_to
+    const refMsg = ref ? (db.prepare('SELECT * FROM messages WHERE id = ?').get(ref) as Message | undefined) : undefined
+    const refText = (refMsg ? parseQuestion(refMsg)?.text || refMsg.content : '').replace(/\s+/g, ' ').slice(0, 120)
+    const context = answerTo
+      ? `, Antwort auf ${refMsg?.bot_id === bot.id ? 'deine' : `${nameOf(refMsg?.bot_id)}s`} Frage „${refText}“`
+      : refMsg
+        ? `, antwortet auf ${refMsg.author === 'user' ? 'seine eigene Nachricht' : refMsg.bot_id === bot.id ? 'deine Nachricht' : `die Nachricht von ${nameOf(refMsg.bot_id)}`} „${refText}…“`
+        : ''
+    const who = m.author === 'user' ? `${userName}${routine}${context}` : nameOf(m.bot_id)
     // Nachrichten und Aufträge, die ein Bot verschickt hat, damit er (und das Team) sich daran erinnert.
     let sent = ''
     try {
@@ -82,7 +93,19 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
     } catch {
       // kaputte Schritte ignorieren
     }
-    return `[${who}]: ${m.content}${sent}${attachedFiles(m)}`
+    // Rückfrage mit Antwortknöpfen, die ein Bot gestellt hat
+    const q = parseQuestion(m)
+    const asked = q
+      ? `\n(${m.bot_id === bot.id ? 'Du hast' : `${nameOf(m.bot_id)} hat`} ${userName} gefragt: „${q.text}“ – Antworten: ${q.options.join(' | ')}${q.multiple ? ' (mehrere möglich)' : ''}${q.status === 'dismissed' ? ' – er hat die Frage geschlossen, ohne zu antworten' : ''})`
+      : ''
+    let reacted = ''
+    try {
+      const list = m.reactions ? (JSON.parse(m.reactions) as string[]) : []
+      if (list.length) reacted = `\n(${userName} hat darauf mit ${list.join(' ')} reagiert)`
+    } catch {
+      // kaputte Reaktionen ignorieren
+    }
+    return `[${who}]: ${m.content}${asked}${sent}${attachedFiles(m)}${reacted}`
   })
 }
 
@@ -152,6 +175,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
           : []),
         '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
         `- routine_anlegen: für Regelmäßiges (tägliche Zusammenfassungen), einmalige Erinnerungen („erinnere mich morgen um 9“) und Ereignisse (bei neuen Mails, vor Terminen, per Link). Bestätige danach kurz, was und wann.`,
+        `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort.`,
         `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt.`,
         `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: arbeite selbstständig, fasse das Ergebnis kurz zusammen, frag nur, wenn es nicht anders geht.`,
       ]

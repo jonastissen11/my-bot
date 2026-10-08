@@ -113,6 +113,8 @@ export function startRound(opts: {
   instruction?: string
   /** Antwortet der Bot nur mit „[nichts]“, verschwindet die Antwort spurlos: kein Chat-Eintrag, keine Benachrichtigung. */
   quietIfNothing?: boolean
+  /** Nachricht, auf die der Nutzer antwortet. */
+  replyTo?: string
   onFinish?: (result: { ok: boolean; error: string }) => void
 }): void {
   const { chat } = opts
@@ -197,7 +199,18 @@ export function startRound(opts: {
     if (!runs.has(chat.id)) for (const hook of idleHooks) hook(chat.id)
     if (watched) return
     const prefix = opts.label ? `⏰ ${opts.label} · ` : ''
-    if (approval) {
+    const asked = lastMessageId
+      ? ((db.prepare('SELECT question FROM messages WHERE id = ?').get(lastMessageId) as { question: string | null } | undefined)?.question ?? null)
+      : null
+    if (asked && !approval) {
+      let text = ''
+      try {
+        text = (JSON.parse(asked) as { text: string }).text
+      } catch {
+        // kaputte Frage: Standardtext
+      }
+      notify({ title: `${prefix}${lastBot} hat eine Frage`, body: snippet(text || 'Bitte antworten'), chatId: chat.id, botId: lastBotId })
+    } else if (approval) {
       notify({ title: `${prefix}${lastBot} braucht eine Freigabe`, body: snippet(approval), chatId: chat.id, botId: lastBotId, approvalMessageId: approvalMessageId || undefined })
     } else if (failure) {
       notify({ title: `${prefix}${lastBot || 'Fehler'}`, body: snippet(failure), chatId: chat.id, botId: lastBotId || undefined })
@@ -209,7 +222,7 @@ export function startRound(opts: {
     }
   }
 
-  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction })
+  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction, replyTo: opts.replyTo })
     .catch((e) => emit({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
     .finally(finish)
 }

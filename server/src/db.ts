@@ -73,6 +73,10 @@ addColumn('messages', 'source', 'TEXT') // z. B. 'routine:Morgenbriefing' für a
 addColumn('messages', 'approval', 'TEXT') // JSON {text, status} einer Freigabe-Anfrage
 addColumn('messages', 'attachments', 'TEXT') // JSON-Liste angehängter Dateien (siehe uploads.ts)
 addColumn('messages', 'steps', 'TEXT') // JSON-Liste der Arbeitsschritte (Befehle, Dateiänderungen …)
+addColumn('messages', 'question', 'TEXT') // JSON-Rückfrage eines Bots mit Antwortknöpfen (siehe questions.ts)
+addColumn('messages', 'reactions', 'TEXT') // JSON-Liste der Emoji-Reaktionen des Nutzers
+addColumn('messages', 'reply_to', 'TEXT') // Nachricht, auf die der Nutzer antwortet
+addColumn('chats', 'read_at', 'INTEGER NOT NULL DEFAULT 0') // zuletzt gelesen (für den „NEU“-Trenner)
 
 // Früher gab es Claude-Aliasse („sonnet“ = immer die neueste). Jetzt feste Versionen, damit klar ist, welches Modell arbeitet.
 db.exec(`
@@ -130,5 +134,8 @@ export interface Message {
   attachments: string | null
   source: string | null
   approval: string | null
+  question?: string | null
+  reactions?: string | null
+  reply_to?: string | null
   created_at: number
 }

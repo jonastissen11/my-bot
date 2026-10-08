@@ -2,6 +2,7 @@ import type { Bot } from './db.js'
 import type { Markers } from './memory.js'
 import type { McpServer } from './providers/mcp.js'
 import type { ApprovalAction } from './apps/google.js'
+import { makeQuestion, type Question } from './questions.js'
 
 // Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
 // Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
@@ -86,6 +87,24 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
         required: ['name', 'aufgabe'],
       },
       reply: 'Routine „{name}“ ist angelegt. Bestätige Jonas kurz, was und wann.',
+    },
+    {
+      name: 'frage_stellen',
+      description:
+        'Stell Jonas eine Frage mit Antwortknöpfen, wenn du eine Entscheidung oder Auswahl von ihm brauchst (statt sie als Text zu schreiben). ' +
+        '2 bis 8 kurze Antworten; mehrfach=true, wenn mehrere passen können. Eine eigene Antwort kann er immer tippen. ' +
+        'Danach beende deine Antwort; du wirst mit seiner Antwort geweckt.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          frage: { type: 'string', description: 'Die Frage, kurz und klar.' },
+          optionen: { type: 'array', items: { type: 'string' }, description: 'Die Antwortmöglichkeiten, je wenige Wörter.' },
+          mehrfach: { type: 'boolean', description: 'Mehrere Antworten erlaubt.' },
+          erklaerung: { type: 'string', description: 'Optional ein Satz Zusammenhang.' },
+        },
+        required: ['frage', 'optionen'],
+      },
+      reply: 'Die Frage steht als Karte im Chat. Beende jetzt deine Antwort, du wirst mit Jonas Antwort geweckt.',
     },
     {
       name: 'freigabe_anfragen',
@@ -190,6 +209,8 @@ export interface ToolActions {
   delegations: { to: string; task: string }[]
   /** Aktionen, die erst nach Jonas' Freigabe laufen (Mail senden, Termin löschen). */
   approvals: ApprovalAction[]
+  /** Rückfragen mit Antwortknöpfen. */
+  questions: Question[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -199,7 +220,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -230,6 +251,11 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       case 'freigabe_anfragen':
         if (str(a.was)) markers.approvals.push(str(a.was))
         break
+      case 'frage_stellen': {
+        const q = makeQuestion(a)
+        if (q) actions.questions.push(q)
+        break
+      }
       case 'mail_senden':
         if (str(a.an) && str(a.text)) {
           const mail = { an: str(a.an), text: String(a.text).trim(), betreff: str(a.betreff) || undefined, cc: str(a.cc) || undefined, antwort_auf: str(a.antwort_auf) || undefined }

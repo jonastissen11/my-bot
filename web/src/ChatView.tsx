@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Routine, type Step } from './api'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseQuestion, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog } from './RoutinesTab'
+import { useLongPress } from './mobile'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -206,6 +207,13 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
   const [routineEdit, setRoutineEdit] = useState<{ routine: Routine } | null>(null)
   const [routineError, setRoutineError] = useState('')
+  /** Nachricht, auf die du gerade antwortest (Zitat über dem Eingabefeld). */
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  /** Menü einer Nachricht (Reaktionen, Antworten, Kopieren). */
+  const [msgMenu, setMsgMenu] = useState<{ x: number; y: number; m: Message } | null>(null)
+  /** Ab hier ist es neu seit deinem letzten Besuch („NEU“-Trenner); null = nichts Neues. */
+  const [newSince, setNewSince] = useState<number | null>(null)
+  const longPress = useLongPress()
 
   /** Öffnet die Routine eines Bots dieses Chats zum Bearbeiten (die Nachricht kennt nur ihren Namen). */
   const openRoutine = async (name: string) => {
@@ -269,8 +277,18 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
   // Die Antworten laufen auf dem Server; hier hören wir nur zu. Beim Öffnen kommt zuerst der aktuelle Stand.
   useEffect(() => {
-    load()
-    api.patchChat(chatId, { unread: false }).then(() => onChangedRef.current()).catch(() => {})
+    // Erst laden (Stand „ungelesen seit …“ für den NEU-Trenner merken), dann als gelesen markieren
+    setNewSince(null)
+    setReplyTo(null)
+    api
+      .chat(chatId)
+      .then((c) => {
+        setChat(c)
+        setNewSince(c.unread ? (c.read_at ?? 0) : null)
+        return api.patchChat(chatId, { unread: false })
+      })
+      .then(() => onChangedRef.current())
+      .catch((e) => setError(e.message))
     return watchChat(chatId, (e) => {
       switch (e.type) {
         case 'snapshot':
@@ -378,16 +396,41 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     setInput('')
     setError('')
     setNotes([])
+    const quoted = replyTo
+    setReplyTo(null)
     try {
-      await api.send(chatId, content, readyIds)
+      await api.send(chatId, content, readyIds, quoted?.id)
       files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl))
       setFiles([])
       load()
     } catch (e) {
       setError((e as Error).message)
       setInput(content)
+      setReplyTo(quoted)
     }
   }
+
+  const answer = (m: Message, body: { answers?: string[]; custom?: string; dismiss?: boolean }) => {
+    setError('')
+    api.answer(chatId, m.id, body).then(load).catch((e: Error) => setError(e.message))
+  }
+
+  const react = (m: Message, emoji: string) => api.react(m.id, emoji).then(load).catch((e: Error) => setError(e.message))
+
+  const startReply = (m: Message) => {
+    setReplyTo(m)
+    textarea.current?.focus()
+  }
+
+  /** Menü einer Nachricht an einer Bildschirmstelle (Rechtsklick, Langdruck oder ☺-Knopf). */
+  const openMsgMenu = (m: Message, x: number, y: number) => setMsgMenu({ x, y, m })
+  const msgHandlers = (m: Message) => ({
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault()
+      openMsgMenu(m, e.clientX, e.clientY)
+    },
+    ...longPress.bind((x, y) => openMsgMenu(m, x, y)),
+  })
 
   const decide = (m: Message, decision: 'approve' | 'reject') => {
     setError('')
@@ -419,13 +462,21 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     )
 
   const rows: React.ReactNode[] = []
-  const messages = chat.messages
+  // Antworten auf Rückfragen stehen in der Fragekarte, nicht als eigene Blase
+  const messages = chat.messages.filter((m) => !m.source?.startsWith('answer:'))
+  const byId = new Map(chat.messages.map((m) => [m.id, m]))
+  let newShown = false
   messages.forEach((m, i) => {
     const prev = messages[i - 1]
     const next = messages[i + 1]
     const bot = botById(m.bot_id)
     const newBlock = !prev || m.created_at - prev.created_at > GAP || new Date(m.created_at).toDateString() !== new Date(prev.created_at).toDateString()
     if (newBlock) rows.push(<div key={`sep-${m.id}`} className="separator">{separatorLabel(m.created_at)}</div>)
+    // „NEU“: ab der ersten Bot-Nachricht seit deinem letzten Besuch
+    if (!newShown && newSince !== null && m.author === 'bot' && m.created_at > newSince) {
+      newShown = true
+      rows.push(<div key={`new-${m.id}`} className="new-divider"><span>NEU</span></div>)
+    }
 
     // Ein Bot ist gescheitert (Absturz, Limit …): bleibt sichtbar, damit klar ist, warum er geschwiegen hat
     if (m.source === 'error') {
@@ -465,16 +516,33 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
     const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
+    const question = parseQuestion(m)
+    const reactions = parseReactions(m)
+    const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
+    const actions = (
+      <div className="hover-actions">
+        <button title="Reagieren" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMsgMenu(m, r.left, r.bottom + 4) }}>☺</button>
+        <button title="Antworten" onClick={() => startReply(m)}>↩</button>
+        <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
+      </div>
+    )
+    const reactionRow = reactions.length > 0 && (
+      <div className="reactions">
+        {reactions.map((r) => (
+          <button key={r} className="reaction" title="Reaktion entfernen" onClick={() => react(m, r)}>{r}</button>
+        ))}
+      </div>
+    )
     const body = (
       <>
         {m.content && (
-          <div className="bubble-row">
+          <div className="bubble-row" id={`msg-${m.id}`} {...msgHandlers(m)}>
             <div className="bubble"><Rich text={m.content} bots={bots} fileBot={m.author === 'bot' ? m.bot_id : null} /></div>
-            <div className="hover-actions">
-              <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
-            </div>
+            {actions}
           </div>
         )}
+        {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
+        {reactionRow}
         {approval && (
           <div className={`approval ${approval.status}`}>
             <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
@@ -501,10 +569,24 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             </button>
           )}
           {m.content && !routineName && (
-            <div className="bubble-row">
-              <div className="bubble"><Rich text={m.content} bots={bots} /></div>
+            <div className="bubble-row" id={`msg-${m.id}`} {...msgHandlers(m)}>
+              <div className="bubble">
+                {quoted && (
+                  <button
+                    className="quote"
+                    title="Zur Nachricht springen"
+                    onClick={() => document.getElementById(`msg-${quoted.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  >
+                    <strong>{quoted.author === 'user' ? 'Du' : (botById(quoted.bot_id) ?? allBots.find((b) => b.id === quoted.bot_id))?.name ?? 'Bot'}</strong>
+                    <span>{(parseQuestion(quoted)?.text || quoted.content).replace(/\s+/g, ' ').slice(0, 140)}</span>
+                  </button>
+                )}
+                <Rich text={m.content} bots={bots} />
+              </div>
+              {actions}
             </div>
           )}
+          {!routineName && reactionRow}
           {userFiles.length > 0 && <AttachmentList items={userFiles} onImage={setLightbox} />}
         </div>,
       )
@@ -617,6 +699,15 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             <strong>/model</strong> <span className="muted">Modell wechseln</span>
           </button>
         )}
+        {replyTo && (
+          <div className="reply-chip">
+            <span className="grow">
+              ↩ Antwort an <strong>{replyTo.author === 'user' ? 'dich' : allBots.find((b) => b.id === replyTo.bot_id)?.name ?? 'Bot'}</strong>:{' '}
+              <span className="muted">{(parseQuestion(replyTo)?.text || replyTo.content).replace(/\s+/g, ' ').slice(0, 90)}</span>
+            </span>
+            <button className="icon" title="Nicht mehr antworten" onClick={() => setReplyTo(null)}>✕</button>
+          </div>
+        )}
         {files.length > 0 && (
           <div className="pending-files">
             {files.map((f) => (
@@ -699,6 +790,25 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         </form>
       </div>
 
+      {msgMenu && (
+        <ContextMenu
+          x={msgMenu.x}
+          y={msgMenu.y}
+          onClose={() => setMsgMenu(null)}
+          header={
+            <div className="emoji-row">
+              {REACTIONS.slice(0, 6).map((r) => (
+                <button key={r} className={parseReactions(msgMenu.m).includes(r) ? 'on' : ''} onClick={() => { react(msgMenu.m, r); setMsgMenu(null) }}>{r}</button>
+              ))}
+            </div>
+          }
+          items={[
+            { label: 'Antworten', icon: '↩', onClick: () => startReply(msgMenu.m) },
+            { label: 'Kopieren', icon: '⧉', onClick: () => copy(msgMenu.m.id, msgMenu.m.content) },
+            { label: 'Weitere Reaktionen', icon: '☺', submenu: REACTIONS.slice(6).map((r) => ({ label: r, onClick: () => react(msgMenu.m, r) })) },
+          ]}
+        />
+      )}
       {menu && (
         <ContextMenu
           x={menu.x}
@@ -733,6 +843,73 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             <a className="pill-btn" href={fileUrl(lightbox.id)} download={lightbox.name}>Herunterladen</a>
             <button className="pill-btn" onClick={() => setLightbox(null)}>Schließen</button>
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const LETTERS = 'ABCDEFGH'
+
+/**
+ * Rückfrage eines Bots mit Antwortknöpfen (wie bei Grok Bot): Einzelauswahl schickt sofort, Mehrfachauswahl mit „Senden“,
+ * eigene Antwort per Enter; ✕ schließt die Frage ohne Antwort. Danach zeigt die Karte nur noch die Antwort mit Häkchen.
+ */
+function QuestionCard({ q, busy, onAnswer }: { q: Question; busy: boolean; onAnswer: (b: { answers?: string[]; custom?: string; dismiss?: boolean }) => void }) {
+  const [picked, setPicked] = useState<string[]>([])
+  const [custom, setCustom] = useState('')
+  if (q.status === 'dismissed') {
+    return (
+      <div className="question done">
+        <div className="q-head"><strong>{q.text}</strong></div>
+        <span className="muted">Ohne Antwort geschlossen</span>
+      </div>
+    )
+  }
+  if (q.status === 'answered') {
+    return (
+      <div className="question done">
+        <div className="q-head"><strong>{q.text}</strong></div>
+        <div className="q-options">
+          {(q.answers ?? []).map((a) => (
+            <div key={a} className="q-option chosen"><span className="grow">{a}</span><span className="q-check">✓</span></div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+  const toggle = (o: string) => setPicked((p) => (p.includes(o) ? p.filter((x) => x !== o) : [...p, o]))
+  const submit = () => (picked.length || custom.trim()) && onAnswer({ answers: picked, custom: custom.trim() || undefined })
+  return (
+    <div className="question">
+      <div className="q-head">
+        <strong>{q.text}</strong>
+        <button className="icon" title="Frage schließen" onClick={() => onAnswer({ dismiss: true })}>✕</button>
+      </div>
+      {q.hint && <div className="q-hint muted">{q.hint}</div>}
+      {q.multiple && <div className="q-hint muted">Mehrere Antworten möglich</div>}
+      <div className="q-options">
+        {q.options.map((o, i) => (
+          <button key={o} className={`q-option ${picked.includes(o) ? 'on' : ''}`} disabled={busy} onClick={() => (q.multiple ? toggle(o) : onAnswer({ answers: [o] }))}>
+            <span className="q-key">{LETTERS[i]}</span>
+            <span className="grow">{o}</span>
+            {picked.includes(o) && <span className="q-check">✓</span>}
+          </button>
+        ))}
+      </div>
+      {q.custom && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <input className="q-custom" placeholder="Eigene Antwort eingeben" value={custom} disabled={busy} onChange={(e) => setCustom(e.target.value)} />
+        </form>
+      )}
+      {q.multiple && (
+        <div className="q-actions">
+          <button className="pill-btn on" disabled={busy || (!picked.length && !custom.trim())} onClick={submit}>Senden</button>
         </div>
       )}
     </div>

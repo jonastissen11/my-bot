@@ -194,7 +194,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Marketplace wie bei Grok Bot** (2026-10-07): Suche, Bereiche, „Hinzufügen“/„✓ Hinzugefügt“, „N installiert ›“, rund 20 Apps im Katalog; der Server prüft selbst, welche sich verbinden lassen. Live getestet ist bisher nur Notion.
    - ✅ **Schriftgrößen wie bei Grok Bot** (Seitenleiste, Chat, Eingabefeld; gemessen an Jonas' Screenshot) und schlichter Knopf „Apps verbinden“.
    - ✅ **Gmail, Google Kalender, Google Drive** (2026-10-07): eigene Google-Anbindung für alle Anbieter, Mails senden und Termine löschen nur nach Freigabe. Einrichtung: [docs/google.md](docs/google.md). Getestet gegen ein nachgebautes Google und im Arbeitsrechner; der Durchlauf mit Jonas' echtem Konto steht noch aus.
-   - Offen: weitere Apps, Antworten/Reaktionen auf Nachrichten
+   - ✅ **Rückfragen mit Antwortknöpfen, Reaktionen und Antworten** (2026-10-08, nach Codex' Grok-Bot-Analyse): Bots fragen mit dem Werkzeug `frage_stellen` als Karte im Chat (A/B/C, Mehrfachauswahl, eigene Antwort, ✕ schließt); deine Antwort geht an den Bot, der weitermacht (`server/src/questions.ts`). Jede Nachricht hat Reaktionen (👍 ❤️ …) und „Antworten“ mit Zitat (Rechtsklick, Langdruck am Handy oder Knöpfe beim Drüberfahren); die Bots sehen beides. „NEU“-Trenner ab der ersten ungelesenen Bot-Nachricht.
+   - Offen: weitere Apps
 9. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.
    - ✅ **Desktop-App als Client eines entfernten Servers** (Tray → *Mit entferntem Server verbinden…*). Läuft seit 2026-10-05 auf Jonas' Laptop mit dem Heimserver.

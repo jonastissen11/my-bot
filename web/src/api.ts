@@ -51,8 +51,40 @@ export interface Message {
   approval?: string | null
   /** JSON-Liste angehängter Dateien (siehe Attachment). */
   attachments?: string | null
+  /** JSON-Rückfrage mit Antwortknöpfen (siehe Question). */
+  question?: string | null
+  /** JSON-Liste deiner Emoji-Reaktionen. */
+  reactions?: string | null
+  /** Nachricht, auf die du antwortest. */
+  reply_to?: string | null
   created_at: number
 }
+/** Rückfrage eines Bots mit Antwortknöpfen. */
+export interface Question {
+  text: string
+  options: string[]
+  multiple: boolean
+  custom: boolean
+  hint?: string
+  status: 'open' | 'answered' | 'dismissed'
+  answers?: string[]
+}
+export const parseQuestion = (m: Message): Question | null => {
+  try {
+    return m.question ? (JSON.parse(m.question) as Question) : null
+  } catch {
+    return null
+  }
+}
+export const parseReactions = (m: Message): string[] => {
+  try {
+    return m.reactions ? (JSON.parse(m.reactions) as string[]) : []
+  } catch {
+    return []
+  }
+}
+/** Schnelle Reaktionen (erste sechs) und weitere. */
+export const REACTIONS = ['👍', '👎', '❤️', '😂', '🎉', '😮', '🙏', '🔥', '✅', '👀']
 export interface Approval {
   text: string
   status: 'pending' | 'approved' | 'rejected'
@@ -99,6 +131,9 @@ export interface ChatDetail {
   kind: 'dm' | 'group'
   bots: Bot[]
   messages: Message[]
+  unread?: number
+  /** Zuletzt gelesen (für den „NEU“-Trenner) */
+  read_at?: number
 }
 export interface ProviderInfo {
   id: string
@@ -235,8 +270,11 @@ export const api = {
   patchChat: (id: string, patch: ChatPatch) => request<unknown>(`/chats/${id}`, json('PATCH', patch)),
   deleteChat: (id: string) => request<unknown>(`/chats/${id}`, { method: 'DELETE' }),
   chat: (id: string) => request<ChatDetail>(`/chats/${id}`),
-  send: (chatId: string, content: string, attachments: string[] = []) =>
-    request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments })),
+  send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string) =>
+    request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),
+  answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>
+    request<Question>(`/chats/${chatId}/questions/${messageId}`, json('POST', body)),
+  react: (messageId: string, emoji: string) => request<{ reactions: string[] }>(`/messages/${messageId}/reactions`, json('POST', { emoji })),
   /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */
   /** Schickt eine Aufnahme (WAV) zur Spracherkennung im Arbeitsrechner und liefert den erkannten Text. */
   dictate: async (wav: Blob): Promise<string> => {

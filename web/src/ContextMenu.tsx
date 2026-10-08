@@ -10,7 +10,7 @@ export interface MenuItem {
 }
 
 /** Schwebendes Menü an einer Bildschirmposition (Rechtsklick oder Button). Schließt bei Klick daneben oder Escape. */
-export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
+export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; onClose: () => void; header?: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ x: props.x, y: props.y })
   const [open, setOpen] = useState<number | null>(null)
@@ -48,6 +48,7 @@ export function ContextMenu(props: { x: number; y: number; items: MenuItem[]; on
 
   return (
     <div ref={ref} className="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+      {props.header}
       {props.items.map((item, i) => (
         <div key={i}>
           {item.divider && <div className="menu-divider" />}
