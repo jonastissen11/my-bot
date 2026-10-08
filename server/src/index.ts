@@ -813,7 +813,7 @@ app.get<{ Params: { id: string } }>('/api/messages/:id/login', async (req, reply
   }
 })
 
-app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string, string>; dismiss?: boolean } }>('/api/messages/:id/login', async (req, reply) => {
+app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string, string>; dismiss?: boolean; done?: boolean } }>('/api/messages/:id/login', async (req, reply) => {
   const message = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
   const login = message && parseLogin(message)
   const chat = message && one<Chat>('SELECT * FROM chats WHERE id = ?', message.chat_id)
@@ -825,6 +825,15 @@ app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string
     return { status: 'dismissed' }
   }
   if (isRunning(chat.id)) return reply.code(409).send({ error: 'Der Bot arbeitet gerade noch' })
+  // Bildschirm übernommen und „Fertig“ getippt: Bot wecken, er schaut selbst nach
+  if (login.mode === 'screen') {
+    if (!req.body?.done) return reply.code(400).send({ error: 'Unbekannte Aktion' })
+    setLoginStatus(message.id, 'done')
+    changed()
+    const content = `Ich bin an deinem Bildschirm fertig („${login.service}“). Schau nach, ob es geklappt hat, und mach weiter.`
+    startRound({ chat, bots: botsOfChat(chat.id), content, source: `login:${message.id}`, userName: userName(), to: message.bot_id })
+    return { status: 'done' }
+  }
   const host = String(req.body?.host ?? '')
   try {
     await fillLogin(message.bot_id, host, req.body?.values ?? {})

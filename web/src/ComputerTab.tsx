@@ -106,7 +106,7 @@ function UpdateCard({ status, onChanged }: { status: ComputerStatus; onChanged: 
  * „Übernehmen“ schaltet Maus und Tastatur frei, zum Beispiel für Anmeldungen, Codes oder CAPTCHAs, und zeigt den Bildschirm
  * groß im ganzen Fenster von My Bot (wie bei Grok Bot, kein Vollbild über den ganzen Monitor).
  */
-function ScreenView({ bot }: { bot: Bot }) {
+export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim Steuern „Fertig“ statt „Zurückgeben“. */ onDone?: () => void; /** Im Chat: Knöpfe immer sichtbar, ohne Unterschrift. */ inline?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const rfbRef = useRef<InstanceType<typeof RFB> | null>(null)
   const [phase, setPhase] = useState<'starting' | 'live' | 'error'>('starting')
@@ -222,7 +222,7 @@ function ScreenView({ bot }: { bot: Bot }) {
 
   return (
     <div className="screen-wrap">
-      <div className={`screen-frame ${control ? 'control' : ''} ${big ? 'big' : ''}`}>
+      <div className={`screen-frame ${control ? 'control' : ''} ${big ? 'big' : ''} ${inline ? 'inline' : ''}`}>
         <div ref={host} className="screen-host" />
         {phase !== 'live' && (
           <div className="screen-message">
@@ -242,9 +242,13 @@ function ScreenView({ bot }: { bot: Bot }) {
         )}
         {phase === 'live' && (
           <div className="screen-toolbar">
-            <button className={`pill-btn ${control ? '' : 'on'}`} onClick={control ? giveBack : takeOver}>
-              {control ? 'Zurückgeben' : 'Übernehmen'}
-            </button>
+            {control && onDone ? (
+              <button className="pill-btn on" onClick={() => { giveBack(); onDone() }}>Fertig</button>
+            ) : (
+              <button className={`pill-btn ${control ? '' : 'on'}`} onClick={control ? giveBack : takeOver}>
+                {control ? 'Zurückgeben' : 'Übernehmen'}
+              </button>
+            )}
             {control && touch && (
               <button className="pill-btn" title="Tastatur" onClick={() => keyInput.current?.focus()}>⌨ Tastatur</button>
             )}
@@ -270,7 +274,7 @@ function ScreenView({ bot }: { bot: Bot }) {
           />
         )}
       </div>
-      <span className="muted screen-caption">Bildschirm von {bot.name}</span>
+      {!inline && <span className="muted screen-caption">Bildschirm von {bot.name}</span>}
     </div>
   )
 }

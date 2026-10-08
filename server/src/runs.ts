@@ -206,7 +206,11 @@ export function startRound(opts: {
     const loginRow = lastMessageId ? (db.prepare('SELECT login FROM messages WHERE id = ?').get(lastMessageId) as { login: string | null } | undefined) : undefined
     const login = loginRow ? parseLogin(loginRow) : null
     if (login && !approval) {
-      notify({ title: `${prefix}${lastBot} möchte, dass du dich anmeldest`, body: `Bei ${login.service} anmelden · sicheres Formular`, chatId: chat.id, botId: lastBotId })
+      notify(
+        login.mode === 'screen'
+          ? { title: `${prefix}${lastBot} braucht dich kurz an seinem Bildschirm`, body: login.service, chatId: chat.id, botId: lastBotId }
+          : { title: `${prefix}${lastBot} möchte, dass du dich anmeldest`, body: `Bei ${login.service} anmelden · sicheres Formular`, chatId: chat.id, botId: lastBotId },
+      )
     } else if (asked && !approval) {
       let text = ''
       try {

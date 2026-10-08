@@ -17,6 +17,8 @@ export interface LoginRequest {
   /** Symbol der Seite als data:-URL, falls verfügbar. */
   icon?: string
   status: 'open' | 'done' | 'dismissed'
+  /** 'screen': Du übernimmst kurz seinen Bildschirm (z. B. „Mit Google anmelden“, CAPTCHA); sonst das Formular. */
+  mode?: 'form' | 'screen'
 }
 
 export interface LoginField {
@@ -41,9 +43,15 @@ export const parseLogin = (m: Pick<Message, 'login'>): LoginRequest | null => {
   }
 }
 
-export function makeLogin(a: { dienst?: unknown }): { service: string } | null {
+export function makeLogin(a: { dienst?: unknown }): { service: string; mode: 'form' } | null {
   const service = typeof a.dienst === 'string' ? a.dienst.trim().slice(0, 60) : ''
-  return service ? { service } : null
+  return service ? { service, mode: 'form' } : null
+}
+
+/** Bitte, kurz den Bildschirm zu übernehmen (Werkzeug bildschirm_anfragen); grund ist der Titel der Karte. */
+export function makeScreenRequest(a: { grund?: unknown }): { service: string; mode: 'screen' } | null {
+  const service = typeof a.grund === 'string' ? a.grund.trim().replace(/\s+/g, ' ').slice(0, 80) : ''
+  return service ? { service, mode: 'screen' } : null
 }
 
 /** Sucht die sichtbaren Eingabefelder der Anmeldung, markiert sie und liefert Adresse, Felder und Symbol der Seite. */

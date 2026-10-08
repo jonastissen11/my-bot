@@ -3,7 +3,7 @@ import type { Markers } from './memory.js'
 import type { McpServer } from './providers/mcp.js'
 import type { ApprovalAction } from './apps/google.js'
 import { makeQuestion, type Question } from './questions.js'
-import { makeLogin } from './logins.js'
+import { makeLogin, makeScreenRequest } from './logins.js'
 
 // Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
 // Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
@@ -135,6 +135,19 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
             },
             reply: 'Jonas hat das sichere Formular für {dienst}. Sag ihm in einem Satz Bescheid und beende jetzt deine Antwort; du wirst geweckt, sobald er fertig ist.',
           },
+          {
+            name: 'bildschirm_anfragen',
+            description:
+              'Bitte Jonas, kurz deinen Bildschirm zu übernehmen, für alles, was das sichere Formular nicht kann: „Anmelden mit Google/Apple/Facebook“, CAPTCHAs, ' +
+              'Bestätigungen per Handy-App. Bereite die Seite vor (z. B. Anmeldeseite offen). Er sieht deinen Bildschirm live im Chat, übernimmt und tippt „Fertig“. ' +
+              'Danach beende deine Antwort; du wirst geweckt, wenn er fertig ist.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { grund: { type: 'string', description: 'Kurzer Titel, was er tun soll, z. B. „Mit Google bei About You anmelden“' } },
+              required: ['grund'],
+            },
+            reply: 'Jonas sieht deinen Bildschirm jetzt im Chat. Sag ihm in einem Satz, was zu tun ist, und beende jetzt deine Antwort; du wirst geweckt, sobald er fertig ist.',
+          },
         ]
       : []),
     {
@@ -251,7 +264,7 @@ export interface ToolActions {
   /** Dateien, die der Bot im Chat zeigen will (Pfade wie angegeben). */
   files: string[]
   /** Anmeldungen im eigenen Browser (sicheres Formular). */
-  logins: { service: string }[]
+  logins: { service: string; mode: 'form' | 'screen' }[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -300,6 +313,11 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       case 'anmeldung_anfragen': {
         const login = makeLogin(a)
         if (login) actions.logins.push(login)
+        break
+      }
+      case 'bildschirm_anfragen': {
+        const request = makeScreenRequest(a)
+        if (request) actions.logins.push(request)
         break
       }
       case 'datei_zeigen':

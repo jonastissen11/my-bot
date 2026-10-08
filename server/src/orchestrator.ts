@@ -347,7 +347,7 @@ export async function runRound(opts: {
       if (actions.logins[0] && !question) {
         const page = await inspectLogin(bot.id).catch(() => null)
         closeOpenLogins(chat.id)
-        login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open' }
+        login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open', mode: actions.logins[0].mode }
       }
       const messageId =
         markers.text || steps.length || approval || question || shared.files.length || login
