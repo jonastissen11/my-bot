@@ -19,6 +19,7 @@ import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { usageView } from './usage.js'
+import { desktopUpdates } from './desktopUpdate.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
 import { plainText, search } from './search.js'
@@ -61,7 +62,9 @@ app.addHook('onRequest', async (req, reply) => {
   if (req.url.startsWith('/api/apps/callback')) return
   // Routinen „per Link“: abgesichert über den Schlüssel im Link (siehe webhookKey)
   if (req.url.startsWith('/api/hooks/')) return
-  if (!tokenOk(cookieToken(req.headers.cookie))) return reply.code(401).send({ error: 'Nicht angemeldet' })
+  // Die Desktop-App holt ihre Updates ohne Fenster-Cookies (eigene Sitzung von electron-updater): dort gilt derselbe Schlüssel als Bearer
+  const bearer = req.url.startsWith('/api/desktop-update/') ? /^Bearer ([0-9a-f]+)$/.exec(req.headers.authorization ?? '')?.[1] : undefined
+  if (!tokenOk(cookieToken(req.headers.cookie)) && !tokenOk(bearer)) return reply.code(401).send({ error: 'Nicht angemeldet' })
 })
 
 // Jede ändernde Anfrage meldet der Oberfläche (auch in anderen Tabs), dass sie neu laden soll.
@@ -236,6 +239,15 @@ app.get('/api/updates', async () => ({
 app.post('/api/updates/run', async () => {
   void runUpdatesOnce().catch((e) => console.warn('Update des Arbeitsrechners:', e instanceof Error ? e.message : e))
   return { started: true }
+})
+
+// Updates der Windows-App (siehe desktopUpdate.ts): latest.yml und Installer des neuesten Windows-Releases
+app.get<{ Params: { name: string } }>('/api/desktop-update/:name', async (req, reply) => {
+  const file = await desktopUpdates.file(req.params.name)
+  if (!file) return reply.code(404).send({ error: 'Kein Update verfügbar' })
+  reply.header('Cache-Control', 'no-store')
+  reply.header('Content-Length', statSync(file).size)
+  return reply.type(file.endsWith('.yml') ? 'text/yaml; charset=utf-8' : 'application/octet-stream').send(createReadStream(file))
 })
 
 app.get('/api/providers', async () => {
