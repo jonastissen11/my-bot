@@ -7,6 +7,8 @@ export interface Bot {
   model: string
   color: string
   shape: string
+  /** Stand des eigenen Profilbilds; leer = Figur */
+  avatar?: string
   /** Der Hauptbot (Stern) */
   primary?: boolean
 }
@@ -341,6 +343,14 @@ export const api = {
   bots: () => request<Bot[]>('/bots'),
   createBot: (b: Partial<Bot>) => request<Bot & { chatId: string }>('/bots', json('POST', b)),
   updateBot: (id: string, b: Partial<Bot>) => request<Bot>(`/bots/${id}`, json('PATCH', b)),
+  uploadAvatar: async (id: string, image: Blob): Promise<Bot> => {
+    const res = await fetch(`/api/bots/${id}/avatar`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: image })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`)
+    return data as Bot
+  },
+  removeAvatar: (id: string) => request<Bot>(`/bots/${id}/avatar`, { method: 'DELETE' }),
+  startOnboarding: (id: string) => request<unknown>(`/bots/${id}/onboarding`, { method: 'POST' }),
   deleteBot: (id: string) => request<unknown>(`/bots/${id}`, { method: 'DELETE' }),
   memory: (id: string) => request<{ content: string }>(`/bots/${id}/memory`),
   saveMemory: (id: string, content: string) => request<unknown>(`/bots/${id}/memory`, json('PUT', { content })),

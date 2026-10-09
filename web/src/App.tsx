@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
+import { PALETTE, SHAPES } from './Avatar'
 import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
 import { ChatView } from './ChatView'
 import { RightPanel } from './RightPanel'
-import { GroupDialog, NewBotDialog, PromptDialog, SettingsDialog } from './Dialogs'
+import { GroupDialog, PromptDialog, SettingsDialog } from './Dialogs'
 import { Marketplace } from './Marketplace'
 import { NewChatPalette } from './NewChatPalette'
 import { PairView } from './PairView'
@@ -16,7 +17,6 @@ import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 
 type Dialog =
-  | { type: 'bot' }
   | { type: 'group' }
   | { type: 'connections' }
   | { type: 'settings' }
@@ -178,13 +178,33 @@ export function App() {
 
   const close = () => setDialog(null)
 
+  /** Neuer Bot sofort (wie bei Grok Bot): ohne Formular anlegen, der Bot stellt sich im Chat vor und lernt dich kennen. */
+  const newBot = async () => {
+    close()
+    try {
+      const provider = providers[0]?.id ?? 'claude'
+      const created = await api.createBot({
+        name: 'Neuer Teammate',
+        provider,
+        model: providers[0]?.models[0]?.id ?? '',
+        color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
+        shape: SHAPES[Math.floor(Math.random() * SHAPES.length)].id,
+      })
+      await reload()
+      select(created.chatId)
+      await api.startOnboarding(created.id)
+    } catch (e) {
+      alert((e as Error).message)
+    }
+  }
+
   const palette = dialog?.type === 'palette' && (
     <NewChatPalette
       bots={bots}
       conversations={conversations}
       onClose={close}
       onOpen={select}
-      onNewBot={() => setDialog({ type: 'bot' })}
+      onNewBot={newBot}
       onNewGroup={() => setDialog({ type: 'group' })}
     />
   )
@@ -245,17 +265,6 @@ export function App() {
         />
       )}
 
-      {dialog?.type === 'bot' && (
-        <NewBotDialog
-          providers={providers}
-          onClose={close}
-          onCreated={async (chatId) => {
-            close()
-            await reload()
-            select(chatId)
-          }}
-        />
-      )}
       {dialog?.type === 'group' && (
         <GroupDialog
           bots={bots}

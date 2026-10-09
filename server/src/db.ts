@@ -72,6 +72,7 @@ function addColumn(table: string, column: string, ddl: string): void {
 }
 addColumn('bots', 'color', "TEXT NOT NULL DEFAULT ''")
 addColumn('bots', 'shape', "TEXT NOT NULL DEFAULT ''") // Form des Avatars (leer = aus der ID)
+addColumn('bots', 'avatar', "TEXT NOT NULL DEFAULT ''") // Stand des eigenen Profilbilds (leer = keine Figur ersetzt, siehe profile.ts)
 addColumn('bots', 'screen_slot', 'INTEGER') // Nummer des eigenen Bildschirms im Arbeitsrechner
 addColumn('chats', 'kind', "TEXT NOT NULL DEFAULT 'group'") // 'dm' = der eine Chat eines Bots, 'group' = Gruppenchat
 addColumn('chats', 'pinned', 'INTEGER NOT NULL DEFAULT 0')
@@ -106,6 +107,8 @@ export interface Bot {
   model: string
   color: string
   shape: string
+  /** Stand des eigenen Profilbilds; leer = Figur */
+  avatar: string
   created_at: number
 }
 export interface Chat {

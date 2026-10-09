@@ -79,6 +79,7 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .link:hover { color: var(--text); }
 
 .avatar { flex: none; display: block; }
+.avatar-photo { border-radius: 50%; object-fit: cover; }
 .group-avatar { position: relative; flex: none; }
 .group-count { position: absolute; right: 0; bottom: 0; font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 0 4px #000; }
 
@@ -873,3 +874,7 @@ html.theme-apple .search-palette { background: rgba(28, 28, 30, .9); border-colo
 .app-skills-hint { margin: -4px 0 4px; font-size: 13px; }
 .skill-row.static { cursor: default; }
 .skill-row.static:hover { background: none; }
+
+/* Profilbild hochladen */
+.photo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.photo-row input[type=file] { display: none; }
