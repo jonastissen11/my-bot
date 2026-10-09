@@ -47,16 +47,6 @@ jobs:
             codesign --verify --deep --strict --verbose=2 "$app"
           done
 
-      # Nur beim Veröffentlichen von Hand: Bei Pull Requests würde jeder Push ein paar hundert MB belegen (GitHub gibt nur 500 MB frei)
-      - name: Als Artifact ablegen
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: My-Bot-Mac
-          path: desktop/release/*.dmg
-          if-no-files-found: error
-          retention-days: 3
-
       - name: Als Release veröffentlichen
         if: github.event_name == 'workflow_dispatch'
         env:

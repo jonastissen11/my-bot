@@ -54,16 +54,6 @@ jobs:
           cat desktop/release/latest.yml
           grep -q "^path: My-Bot-Setup-" desktop/release/latest.yml
 
-      # Nur beim Veröffentlichen von Hand: Bei Pull Requests würde jeder Push ein paar hundert MB belegen (GitHub gibt nur 500 MB frei)
-      - name: Installer als Artifact ablegen
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: My-Bot-Setup
-          path: desktop/release/*.exe
-          if-no-files-found: error
-          retention-days: 3
-
       - name: Als Release veröffentlichen
         if: github.event_name == 'workflow_dispatch'
         shell: bash
