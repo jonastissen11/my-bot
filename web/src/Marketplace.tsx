@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { SkillEditor, SkillList } from './Skills'
-import { api, type AppInfo, type Bot } from './api'
+import { SkillEditor, SkillIcon, SkillList } from './Skills'
+import { api, type AppInfo, type AppTool, type Bot } from './api'
 import { Avatar } from './Avatar'
 
 // Marketplace „Apps verbinden“ nach dem Vorbild von Grok Bot: Suche, Bereiche mit Karten, „Hinzufügen“ / „✓ Hinzugefügt“
@@ -297,6 +297,28 @@ function AppDetail(props: { app: AppInfo; bots: Bot[]; waiting: boolean; onConne
         </div>
       )}
 
+      {app.connected && <ToolSwitches app={app} />}
+
+      {app.skills.length > 0 && (
+        <div className="market-bots">
+          <div className="market-section-head">
+            <h3>{app.skills.length} {app.skills.length === 1 ? 'Skill' : 'Skills'}</h3>
+          </div>
+          <p className="muted app-skills-hint">{app.connected ? 'Im Chat mit / starten; Bots mit Zugriff nutzen sie auch von selbst.' : `Kommen mit, sobald ${app.label} verbunden ist.`}</p>
+          <div className="skill-list">
+            {app.skills.map((s) => (
+              <div key={s.slug} className="skill-row static">
+                <span className="skill-badge small"><SkillIcon /></span>
+                <span className="skill-head-text">
+                  <strong>{s.name}</strong>
+                  <span className="muted">/{s.slug} · {s.description}</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {app.connected && (
         <div className="market-bots">
           <div className="market-section-head">
@@ -312,6 +334,64 @@ function AppDetail(props: { app: AppInfo; bots: Bot[]; waiting: boolean; onConne
               </button>
             ))}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Werkzeuge einer App mit einem Schalter je Werkzeug (wie bei Grok Bot „30 von 30 aktiviert“). Abgeschaltete Werkzeuge sieht
+ * kein Bot, und Aufrufe werden abgewiesen. „Nur lesen“ lässt alles an, was laut App nichts verändert.
+ */
+function ToolSwitches({ app }: { app: AppInfo }) {
+  const [tools, setTools] = useState<AppTool[] | null>(null)
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.appTools(app.id).then(setTools).catch((e: Error) => setError(e.message))
+  }, [app.id])
+
+  const save = (next: AppTool[]) => {
+    setTools(next)
+    setError('')
+    api.setAppTools(app.id, next.filter((t) => !t.enabled).map((t) => t.name)).catch((e: Error) => setError(e.message))
+  }
+  const on = tools?.filter((t) => t.enabled).length ?? 0
+  return (
+    <div className="market-bots">
+      <div className="market-section-head">
+        <h3>Werkzeuge</h3>
+        {tools && tools.length > 0 && (
+          <span className="tool-quick">
+            {tools.some((t) => t.readOnly) && <button className="link" onClick={() => save(tools.map((t) => ({ ...t, enabled: t.readOnly })))}>Nur lesen</button>}
+            <button className="link" onClick={() => save(tools.map((t) => ({ ...t, enabled: true })))}>Alle</button>
+          </span>
+        )}
+      </div>
+      {error && <p className="muted">{error}</p>}
+      {!tools && !error && <p className="muted">Lade …</p>}
+      {tools && tools.length > 0 && (
+        <div className="tool-card">
+          <button className="tool-card-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+            <span>{on} von {tools.length} aktiviert</span>
+            <span className={`chev ${open ? '' : 'closed'}`}>⌄</span>
+          </button>
+          {open &&
+            tools.map((t) => (
+              <label key={t.name} className="tool-row" title={t.description}>
+                <span className="tool-text">
+                  <span>{t.title}</span>
+                  <span className="muted">{t.readOnly ? 'liest nur' : 'kann ändern'}{t.title !== t.name ? ` · ${t.name}` : ''}</span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="switch"
+                  checked={t.enabled}
+                  onChange={() => save(tools.map((x) => (x.name === t.name ? { ...x, enabled: !x.enabled } : x)))}
+                />
+              </label>
+            ))}
         </div>
       )}
     </div>

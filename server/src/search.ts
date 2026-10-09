@@ -2,7 +2,7 @@ import { db, type Message, type Routine } from './db.js'
 import { describeSchedule } from './schedule.js'
 import { parseSchedule } from './routines.js'
 import type { Attachment } from './uploads.js'
-import type { Skill } from './skills.js'
+import { allSkills, type Skill } from './skills.js'
 
 // Globale Suche (wie bei Grok Bot, Strg+K): Nachrichten, Dateien, Routinen und Skills in einer Liste.
 // Chats und Bots sucht die Oberfläche selbst (sie kennt sie schon), ebenso die Aktionen.
@@ -12,14 +12,17 @@ const LIMIT = 8
 /** Für LIKE: %, _ und \ wörtlich nehmen. */
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
-/** Ausschnitt um die Fundstelle herum. */
-export function snippet(text: string, q: string, width = 110): string {
-  // Markdown nur als Text: Links ohne Adresse, ohne Sternchen, Rauten, Backticks
-  const flat = text
+/** Markdown nur als Text: Links ohne Adresse, ohne Sternchen, Rauten, Backticks; alles in einer Zeile. */
+export const plainText = (text: string) =>
+  text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[*_`#>]+/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+
+/** Ausschnitt um die Fundstelle herum. */
+export function snippet(text: string, q: string, width = 110): string {
+  const flat = plainText(text)
   const i = flat.toLowerCase().indexOf(q.toLowerCase())
   if (i < 0 || flat.length <= width) return flat.slice(0, width)
   const start = Math.max(0, Math.min(i - Math.floor(width / 3), flat.length - width))
@@ -74,6 +77,10 @@ export function search(raw: string) {
       .prepare(`SELECT * FROM skills WHERE name LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR instructions LIKE ? ESCAPE '\\' ORDER BY name COLLATE NOCASE LIMIT ?`)
       .all(pattern, pattern, pattern, pattern, LIMIT) as unknown as Skill[]
   ).map((s) => ({ id: s.id, name: s.name, slug: s.slug, description: s.description }))
+  const lower = q.toLowerCase()
+  for (const s of allSkills().filter((s) => s.app && `${s.name} ${s.slug} ${s.description}`.toLowerCase().includes(lower)).slice(0, LIMIT)) {
+    skills.push({ id: s.id, name: s.name, slug: s.slug, description: s.description })
+  }
 
   return { messages, files, routines, skills }
 }

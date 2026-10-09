@@ -5,6 +5,9 @@ import { api, type Bot, type Skill } from './api'
 // Private Skills wie bei Grok Bot: Rezepte für wiederkehrende Aufgaben. Der Editor ist ein großer Dialog (Name, Beschreibung,
 // Anweisungen, Speichern, Skill löschen); die Liste steht im Marketplace unter „Apps und Skills verwalten“.
 
+const APP_LABELS: Record<string, string> = { gmail: 'Gmail', gcal: 'Google Kalender', gdrive: 'Google Drive', notion: 'Notion', linear: 'Linear' }
+const appLabel = (id: string) => APP_LABELS[id] ?? id
+
 export const SkillIcon = ({ size = 18 }: { size?: number }) => (
   <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
     <path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7z" />
@@ -46,7 +49,8 @@ export function SkillEditor({ skillId, bots, onClose, onBack }: { skillId: strin
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onClose])
 
-  const changed = skill ? name !== skill.name || description !== skill.description || instructions !== skill.instructions : !!(name.trim() && instructions.trim())
+  const readOnly = !!skill?.app
+  const changed = readOnly ? false : skill ? name !== skill.name || description !== skill.description || instructions !== skill.instructions : !!(name.trim() && instructions.trim())
   const creator = skill?.created_by ? bots?.find((b) => b.id === skill.created_by)?.name : null
 
   const save = async () => {
@@ -89,24 +93,25 @@ export function SkillEditor({ skillId, bots, onClose, onBack }: { skillId: strin
               <span className="skill-badge"><SkillIcon size={24} /></span>
               <span className="skill-head-text">
                 <strong>{name || 'Neuer Skill'}</strong>
-                <span className="muted">Privater Skill{creator ? ` · angelegt von ${creator}` : ''}{skill ? ` · im Chat mit /${skill.slug}` : ''}</span>
+                <span className="muted">{readOnly ? `Skill der App ${appLabel(skill!.app!)}` : 'Privater Skill'}{creator ? ` · angelegt von ${creator}` : ''}{skill ? ` · im Chat mit /${skill.slug}` : ''}</span>
               </span>
               <span className="grow" />
-              {skill && <button className="skill-delete" onClick={remove}>Skill löschen</button>}
+              {skill && !readOnly && <button className="skill-delete" onClick={remove}>Skill löschen</button>}
             </div>
             <label className="field">
               Name
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="z. B. Wochenbericht" />
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="z. B. Wochenbericht" readOnly={readOnly} />
             </label>
             <label className="field">
               Beschreibung
-              <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} placeholder="Wann passt dieser Skill? Ein Satz." />
+              <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} placeholder="Wann passt dieser Skill? Ein Satz." readOnly={readOnly} />
             </label>
             <label className="field skill-instructions">
               Anweisungen
               <textarea
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
+                readOnly={readOnly}
                 placeholder={'# Zweck\nWas soll am Ende herauskommen?\n\n## Angaben\n- Was der Bot von dir braucht\n\n## Schritte\n1. …\n2. …'}
               />
             </label>
@@ -114,8 +119,8 @@ export function SkillEditor({ skillId, bots, onClose, onBack }: { skillId: strin
         )}
         {error && <div className="banner">{error}</div>}
         <div className="skill-foot">
-          <span className="muted grow">{!skill && !missing ? 'Du kannst auch einfach deinen Bot bitten, einen Skill für dich anzulegen.' : ''}</span>
-          {!missing && <button disabled={!changed || busy} onClick={save}>{busy ? 'Speichert …' : 'Speichern'}</button>}
+          <span className="muted grow">{!skill && !missing ? 'Du kannst auch einfach deinen Bot bitten, einen Skill für dich anzulegen.' : readOnly ? 'Kommt mit der App und lässt sich nicht ändern.' : ''}</span>
+          {!missing && !readOnly && <button disabled={!changed || busy} onClick={save}>{busy ? 'Speichert …' : 'Speichern'}</button>}
         </div>
       </div>
     </div>,
