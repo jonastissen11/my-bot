@@ -1,7 +1,7 @@
 import type { Executor, ModelOption, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
-import { agyMcpConfig, allServers } from './mcp.js'
+import { agyMcpConfig, allServers, type McpServers } from './mcp.js'
 import { TOOL_SERVER } from '../tools.js'
 
 // Google-Modelle über die Antigravity CLI (`agy`), angemeldet mit deinem Google-Konto (Google AI Pro/Ultra).
@@ -52,6 +52,32 @@ export function parseAgyModels(out: string): ModelOption[] {
   return models
 }
 
+/**
+ * Kurzübersicht der My-Bot-Werkzeuge für den Prompt. Antigravity zeigt dem Modell MCP-Werkzeuge nur über das allgemeine
+ * call_mcp_tool; die Parameter liest das Modell sonst vor jedem Aufruf erst aus einer Datei nach (eine Modellrunde mehr).
+ */
+export function mybotToolHint(servers: McpServers): string {
+  const server = servers[TOOL_SERVER]
+  if (server?.type !== 'stdio') return ''
+  let specs: any[] = []
+  try {
+    specs = JSON.parse(server.env.MYBOT_TOOLS ?? '[]')
+  } catch {}
+  if (!Array.isArray(specs) || !specs.length) return ''
+  const lines = specs.map((t) => {
+    const props = t?.inputSchema?.properties ?? {}
+    const required: string[] = t?.inputSchema?.required ?? []
+    const params = Object.entries(props).map(([name, p]: [string, any]) => {
+      const type = Array.isArray(p?.enum)
+        ? p.enum.map((v: unknown) => JSON.stringify(v)).join(' | ')
+        : p?.type === 'array' && typeof p.items?.type === 'string' ? `${p.items.type}[]` : String(p?.type ?? 'string')
+      return `${name}${required.includes(name) ? '' : '?'}: ${type}`
+    })
+    return `- ${t.name}(${params.join(', ')})`
+  })
+  return `Werkzeuge von My Bot: über call_mcp_tool mit ServerName „${TOOL_SERVER}“ aufrufen. Die Parameter stehen hier (? = freiwillig), du musst sie nicht erst nachlesen:\n${lines.join('\n')}`
+}
+
 /** Übersetzt einen Antigravity-Werkzeugaufruf in einen anzeigbaren Schritt. */
 function toolStep(id: string, tool: any, status: Step['status']): Step {
   const name = String(tool?.name ?? 'Werkzeug')
@@ -93,27 +119,44 @@ export const antigravityProvider: Provider = {
     return [{ id: '', label: 'Standard (laut Antigravity)' }, ...models]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall }) {
+  resumable: true,
+
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, session, onSession }) {
     // Prompt als NDJSON über stdin (keine Längenbegrenzung der Kommandozeile); stdin endet danach, die CLI beendet sich.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json']
+    // Durchgehendes Gespräch: Antigravity speichert jedes Gespräch im eigenen Ordner des Bots, `--conversation` setzt es fort
+    const resume = session?.resume
+    if (resume) {
+      assertSafeModel(resume) // nur harmlose Zeichen, die Kennung landet in der Befehlszeile
+      args.push('--conversation', resume)
+    }
     // Im Container darf Antigravity alles (der Container ist die Sandbox); auf dem PC nur planen, nichts ausführen.
     args.push(...(exec.sandboxed ? ['--dangerously-skip-permissions'] : ['--mode', 'plan']))
     if (model) {
       assertSafeModel(model)
       args.push('--model', model)
     }
-    const content = `${exec.sandboxed ? SANDBOX_PROMPT : CHAT_PROMPT}\n\n${prompt}`
-    const stdin = `${JSON.stringify({ event: 'user', message: { content } })}\n`
 
     let segment = ''
     let response = ''
     let failure = ''
     const steps = new Map<string, Step>()
+    // Eine unbekannte Kennung startet stillschweigend ein neues, leeres Gespräch. Das merken wir am init-Ereignis
+    // und brechen ab, damit My Bot mit dem vollständigen Prompt neu anfängt (sonst fehlt dem Bot der ganze Verlauf).
+    const lost = new AbortController()
+    const stop = () => lost.abort()
+    if (signal.aborted) stop()
+    signal.addEventListener('abort', stop, { once: true })
+    let conversation = ''
 
     // Browser und Apps: Antigravity liest sie nur aus einer Datei im Arbeitsordner, die nach dem Lauf wieder verschwindet
     // (sie enthält die Zugangstokens der Apps).
     const servers = exec.sandboxed ? allServers(exec, apps) : {}
     const withConfig = Object.keys(servers).length > 0
+    // Beim Fortsetzen kennt das Gespräch Einleitung und Werkzeuge schon
+    const hint = resume ? '' : mybotToolHint(servers)
+    const content = resume ? prompt : `${exec.sandboxed ? SANDBOX_PROMPT : CHAT_PROMPT}\n\n${hint ? `${hint}\n\n` : ''}${prompt}`
+    const stdin = `${JSON.stringify({ event: 'user', message: { content } })}\n`
     if (withConfig) {
       await exec.run({
         command: 'sh',
@@ -127,7 +170,7 @@ export const antigravityProvider: Provider = {
       command: 'agy',
       args,
       stdin,
-      signal,
+      signal: lost.signal,
       onLine(line) {
         let ev: any
         try {
@@ -136,7 +179,15 @@ export const antigravityProvider: Provider = {
           return
         }
         // Jedes Ereignis trägt seine Daten unter seinem eigenen Namen: {event: 'init', init: {…}}, {event: 'step_update', step_update: {…}} …
+        if (lost.signal.aborted) return
         if (ev.event === 'init') {
+          // Die Kennung steht neben „init“, nicht darin (agy 1.3.2)
+          const id = ev.conversation_id ?? ev.init?.conversation_id
+          if (typeof id === 'string' && id) {
+            conversation = id
+            if (resume && id !== resume) return stop()
+            if (session) onSession?.(id)
+          }
           const m = ev.init?.model
           if (typeof m === 'string' && m) onModel?.(googleModelName(m))
           else if (model) onModel?.(googleModelName(model))
@@ -172,15 +223,23 @@ export const antigravityProvider: Provider = {
           }
         } else if (ev.event === 'result') {
           const r = ev.result ?? {}
+          // Falls init keine Kennung trug: das Ergebnis trägt sie auch
+          const id = r.conversation_id ?? ev.conversation_id
+          if (session && !conversation && typeof id === 'string' && id) onSession?.((conversation = id))
           if (r.status && r.status !== 'SUCCESS') failure = r.error || `Antigravity: ${r.status}`
-          else response = typeof r.response === 'string' ? r.response : ''
+          // Auch bei einem Fehler kann die Antwort vollständig sein (z. B. „The stream was interrupted“ nach fertigem Text)
+          if (typeof r.response === 'string') response = r.response
         }
       },
     })
-      .finally(() => withConfig && exec.run({ command: 'rm', args: ['-f', MCP_FILE] }).catch(() => {}))
+      .finally(async () => {
+        signal.removeEventListener('abort', stop)
+        if (withConfig) await exec.run({ command: 'rm', args: ['-f', MCP_FILE] }).catch(() => {})
+      })
 
     if (signal.aborted) return segment
-    if (failure && !segment) throw new Error(/auth/i.test(failure) ? 'Antigravity ist nicht eingeloggt (im Arbeitsrechner `agy` starten und anmelden)' : failure)
+    if (lost.signal.aborted) throw new Error('Antigravity kennt das Gespräch nicht mehr')
+    if (failure && !segment && !response) throw new Error(/auth/i.test(failure) ? 'Antigravity ist nicht eingeloggt (im Arbeitsrechner `agy` starten und anmelden)' : failure)
     if (result.code !== 0 && !segment && !response) {
       throw new Error(result.stderr.trim().slice(-500) || `agy beendete mit Code ${result.code}`)
     }

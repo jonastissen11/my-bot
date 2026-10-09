@@ -351,6 +351,98 @@ describe('Modellnamen', async () => {
   })
 })
 
+describe('Google-Bots (Antigravity)', async () => {
+  const { antigravityProvider } = await import('../src/providers/antigravity.js')
+
+  /** Arbeitsrechner zum Schein: merkt sich die Aufrufe von agy und spielt die Ereignisse ab (wie agy 1.3.2 sie schreibt). */
+  const fakeExec = (events: unknown[], calls: { args: string[]; stdin: string }[]) => ({
+    sandboxed: true,
+    cwd: '/workspaces/b',
+    async run(spec: any) {
+      if (spec.command !== 'agy') return { code: 0, stdout: '', stderr: '' }
+      calls.push({ args: spec.args, stdin: String(spec.stdin) })
+      for (const ev of events) {
+        if (spec.signal?.aborted) break
+        spec.onLine?.(JSON.stringify(ev))
+      }
+      return { code: 0, stdout: '', stderr: '' }
+    },
+  })
+  const run = (exec: any, session?: { resume?: string }) => {
+    let text = ''
+    let sessionId = ''
+    const done = antigravityProvider.run({
+      prompt: 'Hey',
+      model: '',
+      exec,
+      signal: new AbortController().signal,
+      onDelta: (t) => (text += t),
+      onSegmentEnd: () => {},
+      onStep: () => {},
+      session,
+      onSession: (id) => (sessionId = id),
+    })
+    return done.then((full) => ({ full, text, sessionId }))
+  }
+  const answer = (id: string, status = 'SUCCESS') => [
+    { event: 'init', conversation_id: id, init: { cwd: '/workspaces/b' } },
+    { event: 'step_update', step_update: { step_index: 1, step_type: 'agent_response', text_delta: 'Hallo!' } },
+    { event: 'result', result: { conversation_id: id, status, response: 'Hallo!', ...(status === 'SUCCESS' ? {} : { error: 'The stream was interrupted.' }) } },
+  ]
+
+  it('kann Gespräche fortsetzen', () => assert.equal(antigravityProvider.resumable, true))
+
+  it('neues Gespräch: meldet die Kennung, schickt die Einleitung mit', async () => {
+    const calls: any[] = []
+    const r = await run(fakeExec(answer('c-1'), calls), {})
+    assert.equal(r.sessionId, 'c-1')
+    assert.equal(r.full, 'Hallo!')
+    assert.ok(!calls[0].args.includes('--conversation'))
+    assert.match(JSON.parse(calls[0].stdin).message.content, /KI-Teammate[\s\S]*Hey$/)
+  })
+
+  it('Fortsetzen: --conversation mit der Kennung, nur das Neue im Prompt', async () => {
+    const calls: any[] = []
+    const r = await run(fakeExec(answer('c-1'), calls), { resume: 'c-1' })
+    assert.deepEqual(calls[0].args.slice(calls[0].args.indexOf('--conversation'), calls[0].args.indexOf('--conversation') + 2), ['--conversation', 'c-1'])
+    assert.equal(JSON.parse(calls[0].stdin).message.content, 'Hey')
+    assert.equal(r.sessionId, 'c-1')
+  })
+
+  it('unbekannte Kennung (agy fängt still neu an): Fehler, damit My Bot mit vollem Prompt neu startet', async () => {
+    let text = ''
+    await assert.rejects(
+      antigravityProvider.run({
+        prompt: 'Hey',
+        model: '',
+        exec: fakeExec(answer('c-neu'), []) as any,
+        signal: new AbortController().signal,
+        onDelta: (t) => (text += t),
+        onSegmentEnd: () => {},
+        onStep: () => {},
+        session: { resume: 'c-alt' },
+      }),
+      /kennt das Gespräch nicht mehr/,
+    )
+    assert.equal(text, '', 'vom neuen, leeren Gespräch darf nichts im Chat landen')
+  })
+
+  it('neues Gespräch: Parameter der My-Bot-Werkzeuge stehen im Prompt (spart das Nachlesen)', async () => {
+    const { toolServer } = await import('../src/tools.js')
+    const { mybotToolHint } = await import('../src/providers/antigravity.js')
+    const hint = mybotToolHint({ mybot: toolServer([{ id: 'm', name: 'Mila', role: 'Style' }] as any, { routines: ['Morgen'] }) })
+    assert.match(hint, /- merken\(notiz: string\)/)
+    assert.match(hint, /- teammate_beauftragen\(an: "Mila", auftrag: string\)/)
+    assert.match(hint, /- frage_stellen\(frage: string, optionen: string\[\]/)
+    assert.equal(mybotToolHint({}), '')
+  })
+
+  it('vollständige Antwort trotz Fehlerstatus gilt als Antwort', async () => {
+    const r = await run(fakeExec(answer('c-1', 'ERROR'), []), { resume: 'c-1' })
+    assert.equal(r.full, 'Hallo!')
+  })
+})
+
 describe('My-Bot-Werkzeuge', async () => {
   const { spawn } = await import('node:child_process')
   const { applyToolCalls, splitClaudeToolName, toolServer, toolSpecs } = await import('../src/tools.js')
