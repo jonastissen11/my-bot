@@ -438,6 +438,12 @@ html.screen-big .right-body, html.screen-big .messages { -webkit-mask-image: non
 .desktop .side-top, .desktop .topbar, .desktop .right-top, .desktop .palette-bar { -webkit-app-region: drag; }
 .desktop .side-top > *, .desktop .topbar > *, .desktop .right-top > *, .desktop .palette-bar > * { -webkit-app-region: no-drag; }
 .desktop .side-top .grow { -webkit-app-region: drag; }
+/* Großer Bildschirm des Bots: Electron lässt Zieh-Flächen auch dann greifen, wenn etwas darüberliegt.
+   Die Leisten darunter würden sonst Klicks oben im Bildschirm schlucken (z. B. neuer Tab im Browser).
+   Zum Verschieben des Fensters dient dann nur der freie Streifen über dem Bildschirm. */
+html.desktop.screen-big :is(.side-top, .side-top .grow, .topbar, .right-top, .palette-bar, .rail-top) { -webkit-app-region: no-drag; }
+.desktop .screen-frame.big, .desktop .screen-frame.big .screen-toolbar { -webkit-app-region: drag; }
+.desktop .screen-frame.big > *, .desktop .screen-frame.big .screen-toolbar > * { -webkit-app-region: no-drag; }
 .desktop .topbar { padding-top: 6px; height: 56px; }
 .chat:has(.chat-head) .messages { padding-top: 132px; }
 .desktop .topbar:has(.chat-head) { height: auto; padding-top: 10px; }
