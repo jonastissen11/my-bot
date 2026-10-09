@@ -181,6 +181,21 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .right-top { padding: 14px 16px 0; }
 .right-head { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 16px 12px; text-align: center; }
 .right-head h2 { margin: 10px 0 0; font-size: 20px; }
+/* Kopf beim Bot: Figur, Name und Label lassen sich direkt anklicken und ändern */
+.avatar-edit { position: relative; background: none; border: 0; padding: 0; border-radius: 50%; line-height: 0; cursor: pointer; }
+.avatar-pen { position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: 13px; line-height: 24px; text-align: center; opacity: 0; transition: opacity .15s; }
+.avatar-edit:hover .avatar-pen, .avatar-edit:focus-visible .avatar-pen, .avatar-edit.on .avatar-pen { opacity: 1; }
+@media (hover: none) { .avatar-pen { opacity: 1; } } /* am Handy gibt es kein Darüberfahren: Stift immer zeigen */
+.inline-edit { background: none; border: 1px solid transparent; border-radius: 10px; text-align: center; padding: 2px 8px; width: 100%; cursor: text; }
+@supports (field-sizing: content) { .inline-edit { width: auto; max-width: 100%; min-width: 6ch; field-sizing: content; } }
+.inline-edit:hover { background: var(--surface); }
+.inline-edit:focus { background: var(--surface); border-color: #3a3a40; }
+.inline-name { margin-top: 8px; font-size: 20px; font-weight: 700; }
+.inline-label { font-size: 13px; color: var(--muted); }
+.inline-label::placeholder { color: var(--muted); }
+.look-pop { margin-top: 10px; background: #151517; border: 1px solid var(--border); border-radius: 16px; padding: 12px; width: 100%; text-align: left; }
+.look-pop .shapes, .look-pop .swatches, .look-pop .photo-row { justify-content: center; }
+.look-field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .tabs { display: flex; justify-content: center; gap: 4px; padding: 0 12px 12px; }
 .tabs button { background: none; border: 0; color: var(--muted); padding: 6px 14px; border-radius: 999px; font-size: 14px; }
 .tabs button:hover { color: var(--text); }
@@ -282,7 +297,16 @@ textarea { resize: vertical; }
 .row { display: flex; align-items: center; gap: 8px; }
 .primary-toggle { align-self: flex-start; }
 .routine-last.bad { color: #ff9a9e; }
-.routine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.routine-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+/* kompakte Liste wie bei Grok Bot: Name, Zeitplan, Schalter; Antippen öffnet die Details */
+.routine-row { display: flex; align-items: center; gap: 12px; background: #151517; border: 1px solid var(--border); border-radius: 16px; padding: 11px 14px; cursor: pointer; outline: none; }
+.routine-row:hover, .routine-row:focus-visible { background: #1b1b1e; }
+.routine-row.off .routine-text { opacity: .55; }
+.routine-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.routine-text strong { font-weight: 500; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.routine-text .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.routine-detail-block { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.routine-full-prompt { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .add-routine { align-self: flex-start; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; cursor: pointer; }
 .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; margin: 0; cursor: pointer; }
@@ -373,7 +397,7 @@ button.me:hover { filter: brightness(1.15); }
 .mention { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; vertical-align: middle; }
 .mention .avatar { display: inline-block; }
 .details { display: flex; flex-direction: column; gap: 22px; }
-.details h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 500; }
+.details h4 { margin: 0 0 10px 2px; font-size: 14px; color: var(--muted); font-weight: 400; }
 .member { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; }
 
 /* ---------- Private Nachrichten zwischen Teammates ---------- */
@@ -599,7 +623,7 @@ html.keyboard .app.mobile .composer-wrap { padding-bottom: 8px; }
   .market-grid { grid-template-columns: 1fr; }
   .dialog.market { height: 92%; }
   /* 16 px verhindert, dass iOS beim Antippen eines Feldes hineinzoomt */
-  input, textarea, select, .composer textarea { font-size: 16px; }
+  input, textarea, select, .composer textarea, .inline-label { font-size: 16px; }
   .overlay { place-items: end center; padding: 0; }
   .dialog { width: 100%; max-height: 92%; border-radius: 22px 22px 0 0; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
   .menu { min-width: 230px; max-width: calc(100vw - 16px); }
@@ -873,10 +897,10 @@ html.theme-apple .search-palette { background: rgba(28, 28, 30, .9); border-colo
 .tool-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); cursor: pointer; }
 .tool-text { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
 .tool-text .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.switch { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px; background: #3a3a40; position: relative; flex: none; cursor: pointer; transition: background .15s; margin: 0; }
-.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.switch:checked { background: #0a84ff; }
-.switch:checked::after { transform: translateX(16px); }
+input.switch { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px; background: #3a3a40; position: relative; flex: none; cursor: pointer; transition: background .15s; margin: 0; }
+input.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+input.switch:checked { background: #0a84ff; }
+input.switch:checked::after { transform: translateX(16px); }
 .app-skills-hint { margin: -4px 0 4px; font-size: 13px; }
 .skill-row.static { cursor: default; }
 .skill-row.static:hover { background: none; }

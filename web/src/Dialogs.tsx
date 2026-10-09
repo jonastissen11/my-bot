@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { currentTheme, setTheme, type Theme } from './theme'
 import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
@@ -6,13 +7,15 @@ import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
+  // direkt in <body>, damit kein Elternteil den Dialog abschneidet (z. B. die ausgeblendeten Ränder im rechten Panel)
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}>
       <div className="dialog" role="dialog" aria-label={props.title}>
         <h2>{props.title}</h2>
         {props.children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
