@@ -286,7 +286,22 @@ describe('Push-Anmeldung', () => {
 })
 
 describe('Diktieren', async () => {
-  const { cleanTranscript, isWav } = await import('../src/dictation.js')
+  const { cleanTranscript, cleanPrompt, decodePrompt, isWav } = await import('../src/dictation.js')
+
+  it('bereinigt das Vorwort und kürzt es von vorne', () => {
+    assert.equal(cleanPrompt(' Peter,\n Sören.\u0000 Hallo '), 'Peter, Sören. Hallo')
+    assert.equal(cleanPrompt(42), '')
+    const long = cleanPrompt(`Anfang ${'wort '.repeat(200)}Ende`)
+    assert.ok(long.length <= 400 && long.endsWith('Ende') && !long.includes('Anfang'))
+    assert.ok(long.startsWith('wort'), 'schneidet an einer Wortgrenze')
+  })
+
+  it('liest das Vorwort URL-kodiert aus dem Kopf der Anfrage', () => {
+    assert.equal(decodePrompt(encodeURIComponent('Sören, Jürgen. Grüße')), 'Sören, Jürgen. Grüße')
+    assert.equal(decodePrompt('%E0%A4%A'), '')
+    assert.equal(decodePrompt(undefined), '')
+    assert.equal(decodePrompt(['a', 'b']), '')
+  })
 
   it('fügt Zeilen zusammen und entfernt Markierungen für Stille und Geräusche', () => {
     assert.equal(cleanTranscript(' Hallo zusammen.\n Wie geht es euch?\n'), 'Hallo zusammen. Wie geht es euch?')

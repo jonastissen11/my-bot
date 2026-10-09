@@ -265,6 +265,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [recSeconds, setRecSeconds] = useState(0)
   const [level, setLevel] = useState(0)
   const recording = useRef<Recording | null>(null)
+  const inputRef = useRef('')
+  inputRef.current = input
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
@@ -277,14 +279,14 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     setDictation('idle')
   }
 
-  /** Beendet die Aufnahme, lässt sie im Arbeitsrechner erkennen und hängt den Text an die Eingabe an. */
+  /** Beendet die Aufnahme, wartet auf die Erkennung im Arbeitsrechner und hängt den Text an die Eingabe an. */
   async function finishDictation() {
     const rec = recording.current
     if (!rec) return
     recording.current = null
     setDictation('transcribing')
     try {
-      const text = await api.dictate(await rec.stop())
+      const text = await rec.stop()
       if (text) setInput((v) => (v && !/\s$/.test(v) ? `${v} ${text}` : v + text))
       else setError('Ich habe nichts verstanden. Sprich bitte etwas näher am Mikrofon.')
     } catch (e) {
@@ -300,7 +302,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     if (dictation !== 'idle') return
     setError('')
     try {
-      recording.current = await startRecording()
+      // Vorwort für die Erkennung: Namen der Bots im Chat und der Text, der schon im Eingabefeld steht
+      recording.current = await startRecording({ context: () => ({ names: (chat?.bots ?? []).map((b) => b.name), text: inputRef.current }) })
       setRecSeconds(0)
       setLevel(0)
       setDictation('recording')

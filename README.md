@@ -163,8 +163,11 @@ Die Abschnitte **Gruppen**, **Privat** und deine eigenen Bereiche lassen sich pe
 
 Rechts im Eingabefeld sitzt ein **Mikrofon**: Klick startet die Aufnahme (roter Knopf, Zeit läuft mit, der Rand zeigt die Lautstärke), noch ein Klick beendet sie, `Esc` bricht ab. Der erkannte Text landet im Eingabefeld, du kannst ihn vor dem Senden noch ändern.
 
-- Die Spracherkennung ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), Modell „small“) läuft **offline im Arbeitsrechner**: keine Cloud, kein Abo-Kontingent. 20 Sekunden Sprache brauchen auf dem Heimserver (i5-8400) etwa 6–7 Sekunden.
-- Die Oberfläche wandelt die Aufnahme vorher in WAV (16 kHz, mono) um und schickt sie an `POST /api/dictation`. Höchstens 5 Minuten pro Aufnahme, immer nur eine Erkennung gleichzeitig.
+- Die Spracherkennung ([whisper.cpp](https://github.com/ggml-org/whisper.cpp), Modell „small“) läuft **offline im Arbeitsrechner**: keine Cloud, kein Abo-Kontingent. Sie nutzt alle Kerne bis auf einen und die gründlichere Strahlsuche (5 Kandidaten), das gibt weniger Verhörer.
+- **Schon beim Sprechen:** Die Oberfläche nimmt roh auf und schickt längere Aufnahmen an Sprechpausen (ab 8 Sekunden, spätestens nach 25) in Stücken los. Nach dem Beenden muss nur noch das letzte Stück erkannt werden, auch lange Diktate sind so nach wenigen Sekunden da. Stille am Anfang und Ende wird abgeschnitten (weniger Rechenzeit, keine erfundenen Sätze).
+- **Vorwort:** Jedes Stück bekommt die Namen der Bots im Chat und den Text davor (Eingabefeld und bisher Erkanntes, höchstens 200 Zeichen) mit. So schreibt whisper Namen richtig und behält über die Stücke hinweg den Zusammenhang.
+- Die Oberfläche wandelt jedes Stück in WAV (16 kHz, mono) um und schickt es an `POST /api/dictation` (Vorwort URL-kodiert im Kopf `X-Dictation-Prompt`). Höchstens 5 Minuten pro Aufnahme, immer nur eine Erkennung gleichzeitig.
+- **Am Handy** bleibt das Mikrofon nach einer Aufnahme noch 3 Minuten offen (Mikrofon-Symbol in der Statusleiste), damit nicht jede Aufnahme neu um Erlaubnis fragt; geht die App in den Hintergrund, wird es sofort freigegeben. Dauerhaft erlauben: Android/Chrome bei der Frage „Bei jedem Besuch zulassen“ wählen (oder Schloss-Symbol → Berechtigungen → Mikrofon → Zulassen); iPhone: Einstellungen → Apps → Safari → Mikrofon → „Erlauben“.
 - Sprache: Deutsch. Andere Sprache oder automatische Erkennung mit `DICTATION_LANGUAGE=en` bzw. `auto` (z. B. in `~/.config/mybot.env`).
 - Das Mikrofon geht nur über HTTPS oder `localhost` (am Handy also über die Tailscale-Adresse). Beim ersten Mal fragt der Browser nach der Erlaubnis, in der Desktop-App ein eigenes Fenster („Darf My Bot dein Mikrofon benutzen?“). Ein „Erlauben“ merkt sich die App, nach „Nicht erlauben“ fragt sie beim nächsten Klick wieder.
 - Ältere Arbeitsrechner haben die Spracherkennung noch nicht. Dann erscheint im Reiter **Computer** der Hinweis *Update für den Arbeitsrechner verfügbar* → **Aktualisieren** (einige Minuten, braucht rund 5 GB freien Speicher; das alte Image wird danach gelöscht).
@@ -217,7 +220,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Apple-Look** (2026-10-08, Jonas' Wunsch): zweite Optik wie iMessage mit Glas-Effekt (durchscheinende, verschwommene Knöpfe und Leisten, Chat läuft unter Kopfzeile und Eingabefeld durch, blaue/graue Sprechblasen, Apple-Schrift). Umschalten unter **Einstellungen → Aussehen**, gilt pro Gerät; auf iPhone/iPad ohne Wahl voreingestellt. Echtes Liquid Glass (Lichtbrechung) geht nur in einer nativen App.
    - Offen: **native iOS-App** mit echtem Liquid Glass (braucht einen Mac mit Apple-Chip für Xcode 27 oder ein bezahltes Apple-Konto zum Bauen in der Cloud; Jonas' iMac hat Intel).
 10. Sprache (von Jonas gewünscht, wie bei Grok Bot rechts im Eingabefeld):
-   - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren).
+   - ✅ **Diktierfunktion** (Mikrofon): lokale Spracherkennung mit whisper.cpp im Arbeitsrechner, siehe [Diktieren](#diktieren). 2026-10-09 verbessert: Erkennung schon beim Sprechen, gründlichere Suche, Namen im Chat als Vorwort, Mikrofon am Handy bleibt kurz offen.
    - Offen: **Sprachanruf** (Wellen-Symbol) als Dauergespräch mit Sprachausgabe. Noch nicht gebaut, daher bewusst kein Knopf in der Oberfläche.
 11. Modelle (von Jonas am 2026-10-06 gewünscht):
    - ✅ **Genaue Modellnamen** statt „Sonnet (Alias)“ und **Wechsel per `/model`** im Chat statt Auswahlliste, siehe [Modell wechseln](#modell-wechseln).
