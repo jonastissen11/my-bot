@@ -878,3 +878,13 @@ html.theme-apple .search-palette { background: rgba(28, 28, 30, .9); border-colo
 /* Profilbild hochladen */
 .photo-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .photo-row input[type=file] { display: none; }
+
+/* Nutzung der Abos */
+.usage-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border, rgba(255,255,255,.12)); border-radius: 12px; margin: 6px 0; }
+.usage-line { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+.usage-bar { height: 6px; border-radius: 3px; background: rgba(127,127,127,.25); overflow: hidden; margin-top: 4px; }
+.usage-bar span { display: block; height: 100%; border-radius: 3px; background: #30d158; }
+.usage-bar span.warm { background: #ff9f0a; }
+.usage-bar span.hot { background: #ff453a; }
+.usage-blocked { color: #ff453a; font-size: 13px; }
+.usage-at { font-size: 12px; }

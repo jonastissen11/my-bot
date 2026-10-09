@@ -3,6 +3,7 @@ import { currentTheme, setTheme, type Theme } from './theme'
 import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
+import { UsageSection } from './Usage'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
   return (
@@ -99,6 +100,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <ThemeRow />
       <PrimaryBotRow />
+      <UsageSection />
       <UpdatesRow />
       <NotificationRow />
       <PairRow />

@@ -18,6 +18,7 @@ import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
+import { usageView } from './usage.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
 import { plainText, search } from './search.js'
@@ -224,6 +225,8 @@ app.route<{ Params: { id: string }; Querystring: { key?: string; text?: string }
 const providerExecutor = async () => ((await computerReady()) ? containerExecutor() : hostExecutor(process.cwd()))
 
 /** Updates der KI-Programme im Arbeitsrechner: Stand und „Jetzt aktualisieren“ (siehe updates.ts). */
+app.get('/api/usage', async () => usageView())
+
 app.get('/api/updates', async () => ({
   packages: (await computerReady()) ? await packageStates() : [],
   last: lastUpdate(),

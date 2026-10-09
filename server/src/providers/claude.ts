@@ -5,6 +5,7 @@ import { getSetting } from '../settings.js'
 import { randomUUID } from 'node:crypto'
 import { allServers, claudeMcpArgs, claudeMcpConfig } from './mcp.js'
 import { TOOL_SERVER, splitClaudeToolName } from '../tools.js'
+import { parseClaudeLimit, recordUsage } from '../usage.js'
 
 const SANDBOX_PROMPT = 'Du arbeitest als persönlicher KI-Teammate. Rolle und Gedächtnis stehen im Nutzer-Prompt. Antworte immer in der Sprache des Nutzers.'
 const CHAT_PROMPT = 'Du bist ein hilfsbereiter KI-Teammate. Die Rolle steht im Nutzer-Prompt.'
@@ -162,6 +163,8 @@ export const claudeProvider: Provider = {
             steps.set(step.id, done)
             onStep(done)
           }
+        } else if (ev.type === 'rate_limit_event') {
+          recordUsage('claude', parseClaudeLimit(ev))
         } else if (ev.type === 'result') {
           if (ev.is_error) failure = typeof ev.result === 'string' ? ev.result : 'Claude meldete einen Fehler'
           else finalText = typeof ev.result === 'string' ? ev.result : ''

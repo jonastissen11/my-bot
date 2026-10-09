@@ -3,6 +3,7 @@ import { api, type Bot, type Conversation, type Section } from './api'
 import { Avatar, GroupAvatar, SettingsIcon } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { useLongPress } from './mobile'
+import { highestUsage } from './Usage'
 
 interface Props {
   bots: Bot[]
@@ -176,14 +177,18 @@ export function Sidebar(p: Props) {
 
   const accountMenu = (e: React.MouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
-    setMenu({
-      x: r.left,
-      y: r.top - 100,
-      items: [
-        { label: 'Einstellungen', icon: '⚙', onClick: p.onSettings },
-        { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
-      ],
-    })
+    const open = (used: number | null) =>
+      setMenu({
+        x: r.left,
+        y: r.top - (used === null ? 100 : 148),
+        items: [
+          ...(used === null ? [] : [{ label: `Nutzung ${Math.round(used)} %`, icon: '📊', onClick: p.onSettings }]),
+          { label: 'Einstellungen', icon: '⚙', onClick: p.onSettings },
+          { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
+        ],
+      })
+    // Wie bei Grok Bot steht die Nutzung im Konto-Menü; ohne Angabe öffnet es sich gleich
+    api.usage().then((u) => open(highestUsage(u))).catch(() => open(null))
   }
 
   // Schmale Leiste wie bei Grok Bot: nur Avatare, Bereiche durch Linien getrennt; Name beim Drüberfahren
