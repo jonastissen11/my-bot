@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { db, type Routine } from './db.js'
-import { describeSchedule, isEventSchedule, nextRun, validateSchedule, type Schedule } from './schedule.js'
+import { describeSchedule, isEventSchedule, nextRun, scheduleFromAttrs, validateSchedule, type Schedule } from './schedule.js'
 import { changed } from './events.js'
 import { webhookKey } from './auth.js'
 
@@ -60,4 +60,42 @@ export function updateRoutine(
   )
   changed()
   return db.prepare('SELECT * FROM routines WHERE id = ?').get(id) as unknown as Routine
+}
+
+/** Was ein Bot mit einer seiner Routinen tun will (Werkzeug routine_aendern). */
+export interface RoutineEdit {
+  name: string
+  action: 'pausieren' | 'fortsetzen' | 'loeschen' | 'aendern'
+  /** Neuer Zeitplan wie bei routine_anlegen (at, days, every, once, on, query, before); leer = Zeitplan bleibt. */
+  attrs: Record<string, string>
+  prompt?: string
+  newName?: string
+}
+
+export const routinesOf = (botId: string): Routine[] =>
+  db.prepare('SELECT * FROM routines WHERE bot_id = ? ORDER BY created_at').all(botId) as unknown as Routine[]
+
+/** Führt die Änderung aus, nur an Routinen dieses Bots. Gibt eine kurze Beschreibung zurück oder wirft einen verständlichen Fehler. */
+export function applyRoutineEdit(botId: string, edit: RoutineEdit): string {
+  const wanted = edit.name.trim().toLowerCase()
+  const routine = routinesOf(botId).find((r) => r.name.trim().toLowerCase() === wanted)
+  if (!routine) throw new Error(`Du hast keine Routine „${edit.name}“`)
+  switch (edit.action) {
+    case 'pausieren':
+      updateRoutine(routine.id, { enabled: false })
+      return `Routine pausiert: ${routine.name}`
+    case 'fortsetzen':
+      updateRoutine(routine.id, { enabled: true })
+      return `Routine läuft wieder: ${routine.name}`
+    case 'loeschen':
+      db.prepare('DELETE FROM routines WHERE id = ?').run(routine.id)
+      changed()
+      return `Routine gelöscht: ${routine.name}`
+    case 'aendern': {
+      const schedule = Object.keys(edit.attrs).length ? scheduleFromAttrs(edit.attrs) : undefined
+      if (!schedule && !edit.prompt && !edit.newName) throw new Error('Es fehlt, was sich ändern soll (Zeit, Aufgabe oder Name)')
+      const updated = updateRoutine(routine.id, { schedule, prompt: edit.prompt, name: edit.newName })!
+      return `Routine geändert: ${updated.name} (${describeSchedule(parseSchedule(updated))})`
+    }
+  }
 }

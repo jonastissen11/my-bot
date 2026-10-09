@@ -3,6 +3,8 @@ import { parseQuestion } from './questions.js'
 import { parseLogin } from './logins.js'
 import type { Step } from './providers/types.js'
 import { readMemory } from './memory.js'
+import { parseSchedule, routinesOf } from './routines.js'
+import { describeSchedule } from './schedule.js'
 
 const HISTORY_LIMIT = 40
 
@@ -185,6 +187,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
           : []),
         '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
         `- routine_anlegen: für Regelmäßiges (tägliche Zusammenfassungen), einmalige Erinnerungen („erinnere mich morgen um 9“) und Ereignisse (bei neuen Mails, vor Terminen, per Link). Bestätige danach kurz, was und wann.`,
+        `- routine_aendern: deine eigenen Routinen pausieren, fortsetzen, löschen oder Zeit, Aufgabe oder Namen ändern (deine Liste steht am Ende jedes Auftrags). Bittet ${userName} darum, mach es gleich, statt ihn in die App zu schicken. Routinen von Teammates ändert nur der Teammate selbst.`,
         `- datei_zeigen: Hast du für ${userName} eine Datei erstellt oder bearbeitet (Bericht, Tabelle, Bild …), zeig sie damit; sie erscheint als Karte mit Vorschau im Chat. Nenne sie in deiner Antwort nur beim Namen, ohne Pfad.`,
         `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort.`,
         `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt.`,
@@ -238,8 +241,16 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
 }
 
 const memorySection = (botId: string) => `# Dein Gedächtnis\n${readMemory(botId).trim() || '(noch leer)'}`
+/** Die eigenen Routinen des Bots, damit er weiß, was er mit routine_aendern ändern kann (steht frisch in jedem Auftrag). */
+function routineList(bot: Bot): string {
+  const list = routinesOf(bot.id)
+  if (!list.length) return ''
+  const lines = list.map((r) => `- ${r.name}: ${describeSchedule(parseSchedule(r))}${r.enabled ? '' : ' (pausiert)'}`)
+  return `Deine Routinen:\n${lines.join('\n')}\n\n`
+}
+
 const closing = (bot: Bot, instruction?: string) =>
-  `${instruction ? `${instruction}\n\n` : ''}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
 
 /** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
 export function buildPrompt(opts: PromptOptions): string {

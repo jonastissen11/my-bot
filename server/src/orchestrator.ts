@@ -6,7 +6,7 @@ import { MarkerStreamFilter, appendMemory, extractMarkers, readMemory } from './
 import { executorFor, touchScreen } from './screens.js'
 import { buildFollowUp, buildPrompt, promptHeader } from './prompt.js'
 import { dropSession, hash, latestMessage, newMessages, saveSession, usableSession } from './sessions.js'
-import { createRoutine } from './routines.js'
+import { applyRoutineEdit, createRoutine, routinesOf } from './routines.js'
 import { describeSchedule, scheduleFromAttrs } from './schedule.js'
 import { changed, notify } from './events.js'
 import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
@@ -169,7 +169,7 @@ export async function runRound(opts: {
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal'), browser: !!exec.display }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name) }) }
         : {}
       const toolCalls: ToolCall[] = []
       const history = db
@@ -293,6 +293,15 @@ export async function runRound(opts: {
           upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine angelegt: ${name} (${describeSchedule(schedule)})`, status: 'done' })
         } catch (e) {
           upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine „${name}“ nicht angelegt: ${e instanceof Error ? e.message : e}`, status: 'error' })
+        }
+      }
+
+      // Änderungen an eigenen Routinen (pausieren, fortsetzen, löschen, Zeit oder Aufgabe ändern)
+      for (const [i, edit] of actions.routineEdits.entries()) {
+        try {
+          upsert({ id: `routine-edit-${i}`, kind: 'tool', title: applyRoutineEdit(bot.id, edit), status: 'done' })
+        } catch (e) {
+          upsert({ id: `routine-edit-${i}`, kind: 'tool', title: `Routine „${edit.name}“ nicht geändert: ${e instanceof Error ? e.message : e}`, status: 'error' })
         }
       }
 

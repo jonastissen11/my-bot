@@ -4,6 +4,7 @@ import type { McpServer } from './providers/mcp.js'
 import type { ApprovalAction } from './apps/google.js'
 import { makeQuestion, type Question } from './questions.js'
 import { makeLogin, makeScreenRequest } from './logins.js'
+import type { RoutineEdit } from './routines.js'
 
 // Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
 // Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
@@ -28,6 +29,8 @@ export interface ToolOptions {
   gcal?: boolean
   /** Der Bot hat einen eigenen Browser (Bildschirm im Arbeitsrechner). */
   browser?: boolean
+  /** Namen seiner eigenen Routinen (nur die kann er ändern). */
+  routines?: string[]
 }
 
 /** Die Werkzeuge für einen Bot; `team` sind die Teammates, die er erreichen kann. */
@@ -93,6 +96,34 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
       },
       reply: 'Routine „{name}“ ist angelegt. Bestätige Jonas kurz, was und wann.',
     },
+    ...(opts.routines?.length
+      ? [
+          {
+            name: 'routine_aendern',
+            description:
+              'Ändere eine deiner eigenen Routinen (Liste unten im Auftrag): pausieren, fortsetzen, loeschen, oder aendern (neue Zeit wie bei routine_anlegen, neue aufgabe oder neuer_name). ' +
+              'Routinen von Teammates kannst du nicht ändern; bitte dafür den Teammate.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: {
+                name: { type: 'string', enum: opts.routines, description: 'Name der Routine' },
+                aktion: { type: 'string', enum: ['pausieren', 'fortsetzen', 'loeschen', 'aendern'] },
+                aufgabe: { type: 'string', description: 'Bei aendern: neue vollständige Aufgabe.' },
+                neuer_name: { type: 'string' },
+                uhrzeit: { type: 'string', description: 'Bei aendern: neue Uhrzeit HH:MM.' },
+                tage: { type: 'string', description: 'Leer = täglich; „werktags“ oder „mo,mi,fr“.' },
+                alle: { type: 'string', description: 'Stattdessen fester Abstand, z. B. 30m oder 2h.' },
+                einmal: { type: 'string', description: 'Stattdessen einmalig, Ortszeit wie 2026-10-09T09:00.' },
+                bei: { type: 'string', enum: ['mail', 'termin', 'link'] },
+                filter: { type: 'string' },
+                minuten_vorher: { type: 'string' },
+              },
+              required: ['name', 'aktion'],
+            },
+              reply: 'Erledigt: {aktion} bei „{name}“. Bestätige Jonas kurz, was sich geändert hat.',
+          },
+        ]
+      : []),
     {
       name: 'frage_stellen',
       description:
@@ -263,6 +294,8 @@ export interface ToolActions {
   questions: Question[]
   /** Dateien, die der Bot im Chat zeigen will (Pfade wie angegeben). */
   files: string[]
+  /** Änderungen an eigenen Routinen. */
+  routineEdits: RoutineEdit[]
   /** Anmeldungen im eigenen Browser (sicheres Formular). */
   logins: { service: string; mode: 'form' | 'screen' }[]
 }
@@ -274,7 +307,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -300,6 +333,28 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
         if (str(a.filter)) attrs.query = str(a.filter)
         if (str(a.minuten_vorher)) attrs.before = str(a.minuten_vorher)
         if (str(a.aufgabe)) markers.routines.push({ attrs, prompt: str(a.aufgabe) })
+        break
+      }
+      case 'routine_aendern': {
+        const action = str(a.aktion)
+        if (!str(a.name) || !['pausieren', 'fortsetzen', 'loeschen', 'aendern'].includes(action)) break
+        const attrs: Record<string, string> = {}
+        if (str(a.alle)) attrs.every = str(a.alle)
+        if (str(a.uhrzeit)) attrs.at = str(a.uhrzeit)
+        if (str(a.tage)) attrs.days = str(a.tage)
+        if (str(a.einmal)) attrs.once = str(a.einmal)
+        if (str(a.bei)) attrs.on = str(a.bei)
+        if (str(a.filter)) attrs.query = str(a.filter)
+        if (str(a.minuten_vorher)) attrs.before = str(a.minuten_vorher)
+        // Tage allein ändern nichts am Zeitplan (sie gehören zur Uhrzeit)
+        if (attrs.days && !attrs.at) delete attrs.days
+        actions.routineEdits.push({
+          name: str(a.name),
+          action: action as RoutineEdit['action'],
+          attrs,
+          prompt: str(a.aufgabe) || undefined,
+          newName: str(a.neuer_name) || undefined,
+        })
         break
       }
       case 'freigabe_anfragen':
