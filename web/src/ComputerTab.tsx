@@ -93,7 +93,7 @@ function UpdateCard({ status, onChanged }: { status: ComputerStatus; onChanged: 
   return (
     <div className="update-card">
       <strong>{status.busy ? 'Arbeitsrechner wird aktualisiert …' : 'Update für den Arbeitsrechner verfügbar'}</strong>
-      {!status.busy && <span className="muted">Neu: Spracherkennung fürs Diktieren. Das Aktualisieren dauert einige Minuten und braucht rund 5 GB freien Speicher.</span>}
+      {!status.busy && <span className="muted">Neu: Hintergrundbilder im WebP-Format auf den Desktops der Bots. Das Aktualisieren dauert einige Minuten und braucht rund 5 GB freien Speicher.</span>}
       {status.busy && <pre className="build-log">{status.log.slice(-6).join('\n')}</pre>}
       {(status.error || error) && <div className="banner">{status.error || error}</div>}
       {!status.busy && <button className="pill-btn on" onClick={update}>Aktualisieren</button>}
