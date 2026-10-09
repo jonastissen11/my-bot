@@ -93,22 +93,38 @@ export const antigravityProvider: Provider = {
     return [{ id: '', label: 'Standard (laut Antigravity)' }, ...models]
   },
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall }) {
+  resumable: true,
+
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, session, onSession }) {
     // Prompt als NDJSON über stdin (keine Längenbegrenzung der Kommandozeile); stdin endet danach, die CLI beendet sich.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json']
+    // Durchgehendes Gespräch: Antigravity speichert jedes Gespräch im eigenen Ordner des Bots, `--conversation` setzt es fort
+    const resume = session?.resume
+    if (resume) {
+      assertSafeModel(resume) // nur harmlose Zeichen, die Kennung landet in der Befehlszeile
+      args.push('--conversation', resume)
+    }
     // Im Container darf Antigravity alles (der Container ist die Sandbox); auf dem PC nur planen, nichts ausführen.
     args.push(...(exec.sandboxed ? ['--dangerously-skip-permissions'] : ['--mode', 'plan']))
     if (model) {
       assertSafeModel(model)
       args.push('--model', model)
     }
-    const content = `${exec.sandboxed ? SANDBOX_PROMPT : CHAT_PROMPT}\n\n${prompt}`
+    // Beim Fortsetzen kennt das Gespräch die Einleitung schon
+    const content = resume ? prompt : `${exec.sandboxed ? SANDBOX_PROMPT : CHAT_PROMPT}\n\n${prompt}`
     const stdin = `${JSON.stringify({ event: 'user', message: { content } })}\n`
 
     let segment = ''
     let response = ''
     let failure = ''
     const steps = new Map<string, Step>()
+    // Eine unbekannte Kennung startet stillschweigend ein neues, leeres Gespräch. Das merken wir am init-Ereignis
+    // und brechen ab, damit My Bot mit dem vollständigen Prompt neu anfängt (sonst fehlt dem Bot der ganze Verlauf).
+    const lost = new AbortController()
+    const stop = () => lost.abort()
+    if (signal.aborted) stop()
+    signal.addEventListener('abort', stop, { once: true })
+    let conversation = ''
 
     // Browser und Apps: Antigravity liest sie nur aus einer Datei im Arbeitsordner, die nach dem Lauf wieder verschwindet
     // (sie enthält die Zugangstokens der Apps).
@@ -127,7 +143,7 @@ export const antigravityProvider: Provider = {
       command: 'agy',
       args,
       stdin,
-      signal,
+      signal: lost.signal,
       onLine(line) {
         let ev: any
         try {
@@ -136,7 +152,14 @@ export const antigravityProvider: Provider = {
           return
         }
         // Jedes Ereignis trägt seine Daten unter seinem eigenen Namen: {event: 'init', init: {…}}, {event: 'step_update', step_update: {…}} …
+        if (lost.signal.aborted) return
         if (ev.event === 'init') {
+          const id = ev.init?.conversation_id
+          if (typeof id === 'string' && id) {
+            conversation = id
+            if (resume && id !== resume) return stop()
+            if (session) onSession?.(id)
+          }
           const m = ev.init?.model
           if (typeof m === 'string' && m) onModel?.(googleModelName(m))
           else if (model) onModel?.(googleModelName(model))
@@ -172,15 +195,22 @@ export const antigravityProvider: Provider = {
           }
         } else if (ev.event === 'result') {
           const r = ev.result ?? {}
+          // Falls init keine Kennung trug: das Ergebnis trägt sie auch
+          if (session && !conversation && typeof r.conversation_id === 'string' && r.conversation_id) onSession?.((conversation = r.conversation_id))
           if (r.status && r.status !== 'SUCCESS') failure = r.error || `Antigravity: ${r.status}`
-          else response = typeof r.response === 'string' ? r.response : ''
+          // Auch bei einem Fehler kann die Antwort vollständig sein (z. B. „The stream was interrupted“ nach fertigem Text)
+          if (typeof r.response === 'string') response = r.response
         }
       },
     })
-      .finally(() => withConfig && exec.run({ command: 'rm', args: ['-f', MCP_FILE] }).catch(() => {}))
+      .finally(async () => {
+        signal.removeEventListener('abort', stop)
+        if (withConfig) await exec.run({ command: 'rm', args: ['-f', MCP_FILE] }).catch(() => {})
+      })
 
     if (signal.aborted) return segment
-    if (failure && !segment) throw new Error(/auth/i.test(failure) ? 'Antigravity ist nicht eingeloggt (im Arbeitsrechner `agy` starten und anmelden)' : failure)
+    if (lost.signal.aborted) throw new Error('Antigravity kennt das Gespräch nicht mehr')
+    if (failure && !segment && !response) throw new Error(/auth/i.test(failure) ? 'Antigravity ist nicht eingeloggt (im Arbeitsrechner `agy` starten und anmelden)' : failure)
     if (result.code !== 0 && !segment && !response) {
       throw new Error(result.stderr.trim().slice(-500) || `agy beendete mit Code ${result.code}`)
     }
