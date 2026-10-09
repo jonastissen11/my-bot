@@ -11,7 +11,7 @@ import type { BotAccount } from './isolation.js'
 export const CONTAINER = process.env.MYBOT_CONTAINER || 'mybot-computer' // anderer Name nur für Tests
 export const IMAGE = 'mybot-computer:latest'
 /** Muss zu `LABEL mybot.computer.version` im Dockerfile passen. Erhöhen, wenn der Arbeitsrechner neu gebaut werden muss. */
-export const IMAGE_VERSION = '4'
+export const IMAGE_VERSION = '5'
 const BUILD_CONTEXT = process.env.MYBOT_COMPUTER_DIR || join(import.meta.dirname, '..', '..', 'computer')
 
 export type ContainerState = 'running' | 'stopped' | 'missing'
