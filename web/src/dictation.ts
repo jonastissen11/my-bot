@@ -20,11 +20,13 @@ const PAUSE_SECONDS = 0.6
 /** So viel Stille bleibt vor und nach der Sprache stehen, damit kein Wortanfang fehlt. */
 const PAD_SECONDS = 0.3
 /**
- * Am Handy bleibt das Mikrofon nach einer Aufnahme noch so lange offen. Manche Handys (vor allem iPhones mit der
- * installierten Web-App) fragen sonst bei jeder Aufnahme neu nach der Erlaubnis. Geht die App in den Hintergrund,
- * wird es sofort freigegeben.
+ * Am Handy bleibt das Mikrofon nach einer Aufnahme noch so lange offen, damit nicht jede Aufnahme neu um Erlaubnis
+ * fragt. Am iPhone bleibt es offen, bis die App in den Hintergrund geht: Die installierte Web-App merkt sich dort ein
+ * „Erlauben“ oft nur bis zum Schließen, so kommt die Frage nur einmal pro Öffnen der App.
+ * Geht die App in den Hintergrund, wird das Mikrofon immer sofort freigegeben.
  */
 const KEEP_MIC_MS = 3 * 60_000
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
 /** Mikrofon-Aufnahme geht nur über HTTPS (oder localhost). */
 export const canDictate = () => typeof window !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== 'undefined'
@@ -97,7 +99,7 @@ function doneWithMic() {
   recordingNow = false
   if (keepMic() && !document.hidden && mic) {
     mic.ctx.suspend().catch(() => {}) // spart Akku, bis zur nächsten Aufnahme
-    releaseTimer = setTimeout(releaseMic, KEEP_MIC_MS)
+    if (!isIos()) releaseTimer = setTimeout(releaseMic, KEEP_MIC_MS)
   } else releaseMic()
 }
 
