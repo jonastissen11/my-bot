@@ -50,7 +50,9 @@ jobs:
 
       - name: Update-Datei prüfen
         shell: bash
-        run: grep -q "^path: My-Bot-Setup-" desktop/release/latest.yml && cat desktop/release/latest.yml
+        run: |
+          cat desktop/release/latest.yml
+          grep -q "^path: My-Bot-Setup-" desktop/release/latest.yml
 
       # Nur beim Veröffentlichen von Hand: Bei Pull Requests würde jeder Push ein paar hundert MB belegen (GitHub gibt nur 500 MB frei)
       - name: Installer als Artifact ablegen
