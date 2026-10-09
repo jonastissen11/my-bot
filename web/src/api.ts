@@ -78,6 +78,14 @@ export const parseQuestion = (m: Message): Question | null => {
     return null
   }
 }
+/** Treffer der globalen Suche (Chats und Aktionen sucht die Oberfläche selbst). */
+export interface SearchResults {
+  messages: { id: string; chatId: string; chatTitle: string; author: 'user' | 'bot'; botId: string | null; text: string; createdAt: number }[]
+  files: { id: string; name: string; size: number; mime: string; messageId: string; chatId: string; chatTitle: string; fromBot: boolean; createdAt: number }[]
+  routines: { id: string; name: string; botId: string; botName: string; scheduleText: string; enabled: boolean }[]
+  skills: { id: string; name: string; slug: string; description: string }[]
+}
+
 /** Privater Skill: Rezept für eine wiederkehrende Aufgabe, im Chat mit /slug aufrufbar. */
 export interface Skill {
   id: string
@@ -335,6 +343,7 @@ export const api = {
   demo: (botId: string) => request<{ demo: { startedAt: number; steps: number } | null }>(`/bots/${botId}/demo`),
   startDemo: (botId: string) => request<{ startedAt: number }>(`/bots/${botId}/demo/start`, { method: 'POST' }),
   stopDemo: (botId: string, cancel = false) => request<unknown>(`/bots/${botId}/demo/stop`, json('POST', { cancel })),
+  search: (q: string) => request<SearchResults>(`/search?q=${encodeURIComponent(q)}`),
   skills: () => request<Skill[]>('/skills'),
   createSkill: (s: Pick<Skill, 'name' | 'description' | 'instructions'>) => request<Skill>('/skills', json('POST', s)),
   updateSkill: (id: string, s: Partial<Pick<Skill, 'name' | 'description' | 'instructions'>>) => request<Skill>(`/skills/${id}`, json('PATCH', s)),

@@ -19,6 +19,7 @@ import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { createSkill, deleteSkill, listSkills, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
+import { search } from './search.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
@@ -767,6 +768,10 @@ app.post<{ Params: { id: string }; Body: { cancel?: boolean } }>('/api/bots/:id/
   })
   return { steps: result.events.length }
 })
+
+// ---------- Globale Suche (Strg+K, siehe search.ts) ----------
+
+app.get<{ Querystring: { q?: string } }>('/api/search', async (req) => search(String(req.query.q ?? '')))
 
 // ---------- Private Skills ----------
 

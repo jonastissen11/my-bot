@@ -11,6 +11,9 @@ import { PairView } from './PairView'
 import { LoginScreen, useAuth } from './Login'
 import { isMobileNow, useIsMobile } from './mobile'
 import { useUpdateCheck } from './update'
+import { SearchPalette } from './SearchPalette'
+import { FilePreview, type FileRef } from './Files'
+import { SkillEditor } from './Skills'
 
 type Dialog =
   | { type: 'bot' }
@@ -18,6 +21,9 @@ type Dialog =
   | { type: 'connections' }
   | { type: 'settings' }
   | { type: 'palette' }
+  | { type: 'search' }
+  | { type: 'file'; file: FileRef }
+  | { type: 'skill'; skillId: string | null }
   | { type: 'section'; moveChatId?: string }
   | { type: 'rename'; conversation: Conversation }
   | { type: 'renameSection'; section: Section }
@@ -56,6 +62,11 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault()
         toggleNarrow()
+      }
+      // Strg+K (Mac: ⌘K): globale Suche
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setDialog((d) => (d?.type === 'search' ? null : { type: 'search' }))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -136,6 +147,9 @@ export function App() {
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
   }, [auth])
 
+  // Suchtreffer: diese Nachricht anspringen bzw. diese Routine öffnen, sobald der Chat geladen ist
+  const [focus, setFocus] = useState<{ chatId: string; messageId?: string; routineId?: string; at: number } | null>(null)
+
   const select = (id: string | null) => {
     setPair(null)
     setActiveId(id)
@@ -190,6 +204,7 @@ export function App() {
         onSelect={select}
         onChanged={reload}
         onNewChat={() => setDialog({ type: 'palette' })}
+        onSearch={() => setDialog({ type: 'search' })}
         onSettings={() => setDialog({ type: 'settings' })}
         onLogout={() => api.logout().finally(() => location.reload())}
         onNewSection={(moveChatId) => setDialog({ type: 'section', moveChatId })}
@@ -205,7 +220,7 @@ export function App() {
         {pair ? (
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
         ) : active ? (
-          <ChatView key={active.id} chatId={active.id} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} />
+          <ChatView key={active.id} chatId={active.id} focus={focus?.chatId === active.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} />
         ) : (
           <div className="empty">
             <h2>{conversations.length ? 'Wähle einen Teammate' : 'Willkommen'}</h2>
@@ -337,6 +352,27 @@ export function App() {
       )}
       {dialog?.type === 'settings' && <SettingsDialog providers={providers} status={status} onClose={close} />}
       {dialog?.type === 'connections' && <Marketplace bots={bots} onClose={close} />}
+      {dialog?.type === 'search' && (
+        <SearchPalette
+          conversations={conversations}
+          bots={bots}
+          onClose={close}
+          targets={{
+            onChat: (chatId, f) => {
+              select(chatId)
+              setFocus(f ? { chatId, ...f, at: Date.now() } : null)
+            },
+            // Nach dem Schließen der Suche öffnen (setDialog im selben Schritt würde sonst überschrieben)
+            onFile: (file) => setTimeout(() => setDialog({ type: 'file', file })),
+            onSkill: (skillId) => setTimeout(() => setDialog({ type: 'skill', skillId })),
+            onSettings: () => setTimeout(() => setDialog({ type: 'settings' })),
+            onConnections: () => setTimeout(() => setDialog({ type: 'connections' })),
+            onNewChat: () => setTimeout(() => setDialog({ type: 'palette' })),
+          }}
+        />
+      )}
+      {dialog?.type === 'file' && <FilePreview file={dialog.file} onClose={close} />}
+      {dialog?.type === 'skill' && <SkillEditor skillId={dialog.skillId} bots={bots} onClose={close} />}
     </div>
   )
 }

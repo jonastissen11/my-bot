@@ -18,6 +18,8 @@ interface Props {
   onOpenConnections: () => void
   onSettings: () => void
   onLogout: () => void
+  /** Globale Suche öffnen (Strg+K). */
+  onSearch: () => void
   /** Schmale Leiste nur mit den Avataren (am Computer, Strg+B). */
   narrow?: boolean
   onToggleNarrow?: () => void
@@ -62,7 +64,6 @@ const loadCollapsed = (): Record<string, boolean> => {
 }
 
 export function Sidebar(p: Props) {
-  const [query, setQuery] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
   const [showHidden, setShowHidden] = useState(false)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed)
@@ -74,11 +75,8 @@ export function Sidebar(p: Props) {
   const botsOf = (c: Conversation) => c.botIds.map(botOf).filter((b): b is Bot => !!b)
   const roleOf = (c: Conversation) => (c.kind === 'dm' ? botsOf(c)[0]?.role ?? '' : '')
 
-  const q = query?.trim().toLowerCase()
-  const matches = (c: Conversation) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q)
-
-  const visible = p.conversations.filter((c) => !c.hidden && matches(c))
-  const hidden = p.conversations.filter((c) => c.hidden && matches(c))
+  const visible = p.conversations.filter((c) => !c.hidden)
+  const hidden = p.conversations.filter((c) => c.hidden)
   const pinned = visible.filter((c) => c.pinned).sort((a, b) => a.pinnedAt - b.pinnedAt)
   const rest = visible.filter((c) => !c.pinned)
 
@@ -218,6 +216,7 @@ export function Sidebar(p: Props) {
           ))}
         </div>
         <footer className="rail-foot">
+          <button className="rail-btn" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
           <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
           <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
           <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
@@ -267,7 +266,7 @@ export function Sidebar(p: Props) {
   const renderBlock = (b: Block) => {
     // Feste Abschnitte ohne Chats verschwinden, eigene Bereiche bleiben sichtbar (zum Befüllen, Umbenennen, Löschen).
     if (b.items.length === 0 && !b.custom) return null
-    const isCollapsed = !!collapsed[b.key] && !q
+    const isCollapsed = !!collapsed[b.key]
     const attention = isCollapsed && b.items.some((c) => c.unread || c.running)
     const canDrop = (c: Conversation | null) => !!c && b.accepts(c) && (c.sectionId ?? null) !== b.target
     return (
@@ -314,22 +313,11 @@ export function Sidebar(p: Props) {
   return (
     <aside className="sidebar">
       <div className="side-top">
-        {query === null ? (
-          <span className="grow" />
-        ) : (
-          <input
-            className="search"
-            autoFocus
-            placeholder="Suchen …"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setQuery(null)}
-          />
-        )}
-        {p.onToggleNarrow && query === null && (
+        <span className="grow" />
+        {p.onToggleNarrow && (
           <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
         )}
-        <button className="circle" title="Suchen" onClick={() => setQuery(query === null ? '' : null)}>⌕</button>
+        <button className="circle" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
         <button className="circle" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
       </div>
 

@@ -835,3 +835,41 @@ describe('Aufgabe beibringen', async () => {
     assert.match(text, /Nimm nur Schritte auf, die in der Aufnahme vorkommen/)
   })
 })
+
+describe('Globale Suche', async () => {
+  const { db } = await import('../src/db.js')
+  const { search, snippet } = await import('../src/search.js')
+  const { createRoutine } = await import('../src/routines.js')
+  db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('g-bot', 'Sofia', 'codex', 0)").run()
+  db.prepare("INSERT INTO chats (id, kind, title, created_at) VALUES ('g-chat', 'dm', 'Sofia', 0)").run()
+  const msg = (id: string, content: string, extra: { attachments?: string; source?: string } = {}) =>
+    db.prepare("INSERT INTO messages (id, chat_id, author, bot_id, content, attachments, source, created_at) VALUES (?, 'g-chat', 'bot', 'g-bot', ?, ?, ?, ?)").run(id, content, extra.attachments ?? null, extra.source ?? null, Date.now())
+  msg('g1', 'Der Zahnarzttermin ist am Dienstag um 9 Uhr, bitte Versichertenkarte mitnehmen.')
+  msg('g2', 'Hier die Rechnung', { attachments: JSON.stringify([{ id: 'f1', name: 'Rechnung-Zahnarzt.pdf', saved: 'x', size: 1200, mime: 'application/pdf' }]) })
+  msg('g3', '100% sicher', { source: 'answer:x' })
+  createRoutine('g-bot', 'Zahnpflege erinnern', 'Erinnere Jonas abends', { type: 'daily', time: '21:00', days: [] })
+
+  it('findet Nachrichten, Dateien und Routinen zu einem Wort', () => {
+    const r = search('zahnarzt')
+    assert.equal(r.messages[0].id, 'g1')
+    assert.match(r.messages[0].text, /Zahnarzttermin/)
+    assert.deepEqual(r.files.map((f) => f.name), ['Rechnung-Zahnarzt.pdf'])
+    assert.equal(search('zahnpflege').routines[0].name, 'Zahnpflege erinnern')
+    assert.match(search('zahnpflege').routines[0].scheduleText, /21:00/)
+  })
+
+  it('kurze Suchbegriffe und Platzhalterzeichen', () => {
+    assert.equal(search('z').messages.length, 0)
+    // % ist kein Platzhalter, und versteckte Antworten auf Rückfragen tauchen nicht auf
+    assert.equal(search('0%').messages.length, 0)
+    assert.equal(search('_').messages.length, 0)
+  })
+
+  it('Ausschnitt um die Fundstelle', () => {
+    const long = 'a '.repeat(100) + 'Treffer' + ' b'.repeat(100)
+    const s = snippet(long, 'treffer', 40)
+    assert.match(s, /^….*Treffer.*…$/)
+    assert.ok(s.length <= 42)
+    assert.equal(snippet('Noch **3 Tickets** offen: [TK-3](https://notion.so/x)', 'tickets'), 'Noch 3 Tickets offen: TK-3')
+  })
+})
