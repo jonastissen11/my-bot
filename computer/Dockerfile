@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ripgrep jq unzip zip less procps tree nano \
       build-essential \
       xvfb x11vnc openbox novnc websockify xdotool x11-utils x11-xserver-utils dbus-x11 \
-      tint2 pcmanfm lxterminal mousepad gpicview xdg-utils adwaita-icon-theme \
+      tint2 pcmanfm lxterminal mousepad gpicview xdg-utils adwaita-icon-theme webp-pixbuf-loader \
       chromium fonts-liberation fonts-noto-color-emoji fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
@@ -58,7 +58,7 @@ WORKDIR /workspaces
 
 # Version des Arbeitsrechners; muss zu IMAGE_VERSION in server/src/computer.ts passen. Ist sie älter, bietet die App ein Update an.
 # Steht am Ende, damit ein Versionswechsel nicht alle Schichten neu baut.
-LABEL mybot.computer.version="4"
+LABEL mybot.computer.version="5"
 
 # Ein schon vorhandenes Volume /auth bekommt neue Unterordner nicht aus dem Image, deshalb beim Start anlegen.
 CMD ["sh", "-c", "mkdir -p /auth/gemini && exec sleep infinity"]
