@@ -261,6 +261,21 @@ export interface ComputerStatus {
   log: string[]
 }
 /** Updates der KI-Programme im Arbeitsrechner (siehe server/src/updates.ts). */
+export interface UsageWindow {
+  id: string
+  label: string
+  /** Wie voll, 0 bis 100 */
+  used: number
+  /** Zurücksetzen (ms) */
+  resetsAt: number
+}
+export interface ProviderUsage {
+  at: number
+  windows: UsageWindow[]
+  blocked: boolean
+  /** Höchster Füllstand der Fenster */
+  highest: number
+}
 export interface UpdateStatus {
   packages: { npm: string; label: string; installed: string | null; latest: string | null }[]
   last: { at: number; changes: { label: string; from: string | null; to: string }[]; newModels: string[]; error?: string } | null
@@ -372,6 +387,7 @@ export const api = {
   createSkill: (s: Pick<Skill, 'name' | 'description' | 'instructions'>) => request<Skill>('/skills', json('POST', s)),
   updateSkill: (id: string, s: Partial<Pick<Skill, 'name' | 'description' | 'instructions'>>) => request<Skill>(`/skills/${id}`, json('PATCH', s)),
   deleteSkill: (id: string) => request<unknown>(`/skills/${id}`, { method: 'DELETE' }),
+  usage: () => request<Record<string, ProviderUsage | null>>('/usage'),
   updates: () => request<UpdateStatus>('/updates'),
   runUpdates: () => request<{ started: boolean }>('/updates/run', { method: 'POST' }),
   runProactive: () => request<{ started: boolean }>('/proactive/run', { method: 'POST' }),

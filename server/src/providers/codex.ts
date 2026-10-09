@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Executor, Provider, Step } from './types.js'
@@ -6,6 +6,7 @@ import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
 import { allServers, codexMcpArgs, codexMcpToml } from './mcp.js'
 import { TOOL_SERVER } from '../tools.js'
+import { lastCodexLimits, recordUsage } from '../usage.js'
 
 /** Entfernt den Shell-Wrapper (`bash -lc '…'`), den Codex um jeden Befehl legt. */
 function unwrapShell(command: string): string {
@@ -38,6 +39,31 @@ function stepFromItem(item: any, finished: boolean): Step | null {
     default:
       return null // reasoning, todo_list … zeigen wir nicht an
   }
+}
+
+/** Merkt sich den Stand der Limits aus der neuesten Sitzungsdatei (Codex schreibt ihn dort nach jeder Antwort mit). */
+async function recordCodexUsage(exec: Executor): Promise<void> {
+  try {
+    let text = ''
+    if (exec.sandboxed) {
+      const script = 'd="${CODEX_HOME:-$HOME/.codex}/sessions"; f=$(find "$d" -name "*.jsonl" -printf "%T@ %p\\n" 2>/dev/null | sort -n | tail -1 | cut -d" " -f2-); [ -n "$f" ] && grep "\\"rate_limits\\"" "$f" | tail -3'
+      text = (await exec.run({ command: 'sh', args: ['-c', script] })).stdout
+    } else {
+      const dir = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions')
+      const files: { path: string; time: number }[] = []
+      const walk = (d: string) => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const path = join(d, e.name)
+          if (e.isDirectory()) walk(path)
+          else if (e.name.endsWith('.jsonl')) files.push({ path, time: statSync(path).mtimeMs })
+        }
+      }
+      walk(dir)
+      const newest = files.sort((a, b) => b.time - a.time)[0]
+      if (newest) text = readFileSync(newest.path, 'utf8').split('\n').filter((l) => l.includes('"rate_limits"')).slice(-3).join('\n')
+    }
+    recordUsage('codex', lastCodexLimits(text))
+  } catch {}
 }
 
 /** Liest eine Datei aus dem Codex-Ordner (CODEX_HOME, sonst ~/.codex), im Arbeitsrechner per `cat`. */
@@ -169,6 +195,7 @@ export const codexProvider: Provider = {
     })
 
     const text = segment.join('\n\n')
+    if (session) await recordCodexUsage(exec) // ohne Sitzung (--ephemeral) gibt es keine Datei
     if (signal.aborted) return text
     if (result.code !== 0 && !text) {
       throw new Error(failure || result.stderr.trim().slice(-500) || `codex beendete mit Code ${result.code}`)
