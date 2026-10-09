@@ -61,6 +61,8 @@ export interface Message {
   reply_to?: string | null
   login?: string | null
   skill?: string | null
+  /** JSON {scheduledAt, reason}: die Routine lief später als geplant */
+  late?: string | null
   created_at: number
 }
 /** Rückfrage eines Bots mit Antwortknöpfen. */
@@ -107,6 +109,14 @@ export interface SkillLink {
   name: string
   slug: string
   created: boolean
+}
+export function parseLateInfo(m: Message): Late | null {
+  try {
+    const v = JSON.parse(m.late || 'null')
+    return v && typeof v.scheduledAt === 'number' ? (v as Late) : null
+  } catch {
+    return null
+  }
 }
 export const parseSkillLink = (m: Message): SkillLink | null => {
   try {
@@ -309,6 +319,15 @@ export interface Routine {
   nextRunAt: number | null
   lastRunAt: number | null
   lastStatus: string
+  /** Der letzte Lauf kam später als geplant */
+  lastLate: Late | null
+  /** Fällig, wartet aber, bis der Bot frei ist */
+  waiting: boolean
+}
+/** Eine Routine, die später als geplant lief: der Bot war beschäftigt, oder My Bot war nicht erreichbar. */
+export interface Late {
+  scheduledAt: number
+  reason: 'busy' | 'offline'
 }
 /** Eine private Nachricht zwischen zwei Bots. */
 export interface BotThreadMessage {

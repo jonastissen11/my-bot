@@ -3,7 +3,7 @@ import { parseQuestion } from './questions.js'
 import { parseLogin } from './logins.js'
 import type { Step } from './providers/types.js'
 import { readMemory } from './memory.js'
-import { parseSchedule, routinesOf } from './routines.js'
+import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
 
@@ -75,7 +75,10 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
       const forWhom = result[1] === bot.id ? 'auf deinen Auftrag, nur an dich' : `auf den Auftrag von ${nameOf(result[1])}`
       return `[Antwort von ${nameOf(m.bot_id)} ${forWhom}]: ${m.content}`
     }
-    const routine = m.source?.startsWith('routine:') ? ` (automatische Routine „${m.source.slice(8)}“)` : ''
+    const late = parseLate(m.late)
+    const routine = m.source?.startsWith('routine:')
+      ? ` (automatische Routine „${m.source.slice(8)}“${late ? `, eigentlich für ${new Date(late.scheduledAt).toLocaleString('de-DE', { weekday: 'long', hour: '2-digit', minute: '2-digit' })} geplant, ${late.reason === 'busy' ? 'du warst da beschäftigt' : 'der Server war da nicht erreichbar'}; sag das kurz, wenn es für die Aufgabe wichtig ist` : ''})`
+      : ''
     // Antwort auf eine Rückfrage (Antwortknöpfe) bzw. auf eine bestimmte Nachricht
     const answerTo = /^answer:(.+)$/.exec(m.source ?? '')?.[1]
     const ref = answerTo ?? m.reply_to

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type Routine, type Schedule } from './api'
+import { api, type Late, type Routine, type Schedule } from './api'
 import { Modal } from './Dialogs'
 
 const DAYS = [
@@ -9,7 +9,14 @@ const DAYS = [
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-function formatWhen(ts: number | null): string {
+/** „4 Min. später als geplant (der Bot war beschäftigt)“ */
+export function lateText(late: Late, startedAt: number): string {
+  const min = Math.max(1, Math.round((startedAt - late.scheduledAt) / 60_000))
+  const span = min < 60 ? `${min} Min.` : min < 24 * 60 ? `${Math.floor(min / 60)} Std.${min % 60 ? ` ${min % 60} Min.` : ''}` : `${Math.round(min / 60 / 24)} Tage`
+  return `${span} später als geplant (${late.reason === 'busy' ? 'der Bot war beschäftigt' : 'My Bot war nicht erreichbar'})`
+}
+
+export function formatWhen(ts: number | null): string {
   if (!ts) return '–'
   const d = new Date(ts)
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
@@ -62,13 +69,14 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
           </div>
           <div className="muted routine-meta">
             {r.scheduleText}
-            {!r.enabled ? ' · pausiert' : r.nextRunAt ? ` · nächster Lauf ${formatWhen(r.nextRunAt)}` : r.event ? '' : ' · vorbei'}
+            {!r.enabled ? ' · pausiert' : r.waiting ? ' · wartet, bis der Bot frei ist' : r.nextRunAt ? ` · nächster Lauf ${formatWhen(r.nextRunAt)}` : r.event ? '' : ' · vorbei'}
           </div>
           <div className="routine-prompt">{r.prompt}</div>
           {r.webhookUrl && <WebhookLink url={r.webhookUrl} />}
           {r.lastRunAt && (
             <div className={`routine-last ${r.lastStatus.startsWith('Fehler') ? 'bad' : ''}`}>
               Zuletzt {formatWhen(r.lastRunAt)} · {r.lastStatus === 'ok' ? 'erledigt' : r.lastStatus}
+              {r.lastLate && ` · ${lateText(r.lastLate, r.lastRunAt)}`}
             </div>
           )}
           <div className="routine-actions">

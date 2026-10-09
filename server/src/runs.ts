@@ -116,6 +116,8 @@ export function startRound(opts: {
   quietIfNothing?: boolean
   /** Nachricht, auf die der Nutzer antwortet. */
   replyTo?: string
+  /** Verspätung einer Routine (JSON, siehe scheduler.ts). */
+  late?: string
   onFinish?: (result: { ok: boolean; error: string }) => void
 }): void {
   const { chat } = opts
@@ -231,7 +233,7 @@ export function startRound(opts: {
     }
   }
 
-  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction, replyTo: opts.replyTo })
+  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction, replyTo: opts.replyTo, late: opts.late })
     .catch((e) => emit({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
     .finally(finish)
 }

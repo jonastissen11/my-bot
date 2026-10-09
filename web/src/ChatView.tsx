@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLogin, parseQuestion, parseSkillLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
+import { formatWhen, lateText } from './RoutinesTab'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
@@ -579,6 +580,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const question = parseQuestion(m)
     const login = parseLogin(m)
     const skillLink = parseSkillLink(m)
+    const late = parseLateInfo(m)
     const reactions = parseReactions(m)
     const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
     const actions = (
@@ -636,6 +638,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             <button className="routine-chip" onClick={() => openRoutine(routineName)} title="Routine bearbeiten">
               ⏰ Routine „{routineName}“
             </button>
+          )}
+          {routineName && late && (
+            <div className="routine-late" title="Der Bot hat die Routine erst nach der geplanten Zeit gestartet">
+              Geplant {formatWhen(late.scheduledAt)} · {lateText(late, m.created_at)}
+            </div>
           )}
           {m.content && !routineName && (
             <div className="bubble-row" id={`msg-${m.id}`} {...msgHandlers(m)}>

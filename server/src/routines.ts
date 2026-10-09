@@ -9,6 +9,32 @@ export const publicUrl = () => (process.env.PUBLIC_URL?.trim() || `http://127.0.
 
 export const parseSchedule = (r: Pick<Routine, 'schedule'>): Schedule => JSON.parse(r.schedule) as Schedule
 
+/** Ab so viel Verspätung gilt eine Routine als verspätet (der Zeitgeber prüft alle 15 Sekunden). */
+export const LATE_AFTER_MS = 90_000
+/** Eine fällige Routine, die so lange nicht läuft, wartet sichtbar auf ihren Bot. */
+export const WAITING_AFTER_MS = 45_000
+
+/** Warum eine Routine zu spät kam: der Bot war beschäftigt, oder My Bot war nicht erreichbar (Server oder PC aus). */
+export interface Late {
+  scheduledAt: number
+  reason: 'busy' | 'offline'
+}
+
+/** Verspätung einer Routine, die für `scheduledAt` geplant war und jetzt startet; null, wenn sie pünktlich ist. */
+export function lateness(scheduledAt: number, startedAt: number, wasBusy: boolean): Late | null {
+  if (startedAt - scheduledAt <= LATE_AFTER_MS) return null
+  return { scheduledAt, reason: wasBusy ? 'busy' : 'offline' }
+}
+
+export function parseLate(text: string | null | undefined): Late | null {
+  try {
+    const v = JSON.parse(text || 'null')
+    return v && typeof v.scheduledAt === 'number' && (v.reason === 'busy' || v.reason === 'offline') ? v : null
+  } catch {
+    return null
+  }
+}
+
 /** API-Form einer Routine mit lesbarem Zeitplan. */
 export function routineView(r: Routine) {
   const schedule = parseSchedule(r)
@@ -27,6 +53,10 @@ export function routineView(r: Routine) {
     nextRunAt: r.enabled ? r.next_run_at : null,
     lastRunAt: r.last_run_at,
     lastStatus: r.last_status,
+    /** Der letzte Lauf kam später als geplant: {scheduledAt, reason} */
+    lastLate: parseLate(r.last_late),
+    /** Fällig, aber der Bot war beschäftigt: wartet auf ihn. */
+    waiting: !!r.enabled && r.next_run_at !== null && r.next_run_at < Date.now() - WAITING_AFTER_MS && !isEventSchedule(schedule),
   }
 }
 
