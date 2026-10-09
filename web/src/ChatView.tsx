@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { formatWhen, lateText } from './RoutinesTab'
 import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
@@ -270,6 +270,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  /** Ist der Verlauf schon einmal (sofort) nach unten gesprungen? */
+  const opened = useRef(false)
+  /** Steht man gerade unten? Dann bleibt man unten, auch wenn Bilder nachladen. */
+  const atBottom = useRef(true)
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
 
@@ -415,9 +421,38 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   // Beim Wechsel des Chats eine laufende Aufnahme verwerfen
   useEffect(() => () => cancelDictation(), [chatId])
 
-  useEffect(() => {
+  // Beim Öffnen sofort (vor dem ersten Bild) ganz unten anfangen, statt von oben herunterzuscrollen.
+  // Danach gleiten neue Nachrichten sanft ins Bild.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    if (!opened.current) {
+      opened.current = true
+      el.scrollTop = el.scrollHeight
+      return
+    }
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chat?.messages.length, speaker?.text])
+  }, [!!chat, chat?.messages.length, speaker?.text])
+
+  // Bilder und Vorschauen laden erst nach dem Öffnen und machen den Verlauf länger:
+  // Wer unten steht, bleibt unten (wer hochgescrollt hat, wird nicht zurückgeholt).
+  useEffect(() => {
+    const el = scroller.current
+    const content = inner.current
+    if (!el || !content) return
+    const onScroll = () => {
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    }
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) el.scrollTop = el.scrollHeight
+    })
+    el.addEventListener('scroll', onScroll, { passive: true })
+    observer.observe(content)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      observer.disconnect()
+    }
+  }, [!!chat])
 
   if (!chat) return <div className="empty">{error || 'Lade …'}</div>
 
@@ -737,8 +772,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         </button>
       </div>
 
-      <div className="messages">
-        <div className="messages-inner">
+      <div className="messages" ref={scroller}>
+        <div className="messages-inner" ref={inner}>
           {chat.messages.length === 0 && !busy && (
             <div className="intro">
               {group ? <GroupAvatar bots={bots} size={72} /> : bots[0] && <Avatar bot={bots[0]} size={72} />}
