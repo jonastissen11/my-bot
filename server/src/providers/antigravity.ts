@@ -1,7 +1,7 @@
 import type { Executor, ModelOption, Provider, Step } from './types.js'
 import { clip } from './types.js'
 import { assertSafeModel } from './cli.js'
-import { agyMcpConfig, allServers } from './mcp.js'
+import { agyMcpConfig, allServers, type McpServers } from './mcp.js'
 import { TOOL_SERVER } from '../tools.js'
 
 // Google-Modelle über die Antigravity CLI (`agy`), angemeldet mit deinem Google-Konto (Google AI Pro/Ultra).
@@ -50,6 +50,32 @@ export function parseAgyModels(out: string): ModelOption[] {
     models.push({ id: m[1], label: label && label.length < 60 ? label : googleModelName(m[1]) })
   }
   return models
+}
+
+/**
+ * Kurzübersicht der My-Bot-Werkzeuge für den Prompt. Antigravity zeigt dem Modell MCP-Werkzeuge nur über das allgemeine
+ * call_mcp_tool; die Parameter liest das Modell sonst vor jedem Aufruf erst aus einer Datei nach (eine Modellrunde mehr).
+ */
+export function mybotToolHint(servers: McpServers): string {
+  const server = servers[TOOL_SERVER]
+  if (server?.type !== 'stdio') return ''
+  let specs: any[] = []
+  try {
+    specs = JSON.parse(server.env.MYBOT_TOOLS ?? '[]')
+  } catch {}
+  if (!Array.isArray(specs) || !specs.length) return ''
+  const lines = specs.map((t) => {
+    const props = t?.inputSchema?.properties ?? {}
+    const required: string[] = t?.inputSchema?.required ?? []
+    const params = Object.entries(props).map(([name, p]: [string, any]) => {
+      const type = Array.isArray(p?.enum)
+        ? p.enum.map((v: unknown) => JSON.stringify(v)).join(' | ')
+        : p?.type === 'array' && typeof p.items?.type === 'string' ? `${p.items.type}[]` : String(p?.type ?? 'string')
+      return `${name}${required.includes(name) ? '' : '?'}: ${type}`
+    })
+    return `- ${t.name}(${params.join(', ')})`
+  })
+  return `Werkzeuge von My Bot: über call_mcp_tool mit ServerName „${TOOL_SERVER}“ aufrufen. Die Parameter stehen hier (? = freiwillig), du musst sie nicht erst nachlesen:\n${lines.join('\n')}`
 }
 
 /** Übersetzt einen Antigravity-Werkzeugaufruf in einen anzeigbaren Schritt. */
@@ -110,9 +136,6 @@ export const antigravityProvider: Provider = {
       assertSafeModel(model)
       args.push('--model', model)
     }
-    // Beim Fortsetzen kennt das Gespräch die Einleitung schon
-    const content = resume ? prompt : `${exec.sandboxed ? SANDBOX_PROMPT : CHAT_PROMPT}\n\n${prompt}`
-    const stdin = `${JSON.stringify({ event: 'user', message: { content } })}\n`
 
     let segment = ''
     let response = ''
@@ -130,6 +153,10 @@ export const antigravityProvider: Provider = {
     // (sie enthält die Zugangstokens der Apps).
     const servers = exec.sandboxed ? allServers(exec, apps) : {}
     const withConfig = Object.keys(servers).length > 0
+    // Beim Fortsetzen kennt das Gespräch Einleitung und Werkzeuge schon
+    const hint = resume ? '' : mybotToolHint(servers)
+    const content = resume ? prompt : `${exec.sandboxed ? SANDBOX_PROMPT : CHAT_PROMPT}\n\n${hint ? `${hint}\n\n` : ''}${prompt}`
+    const stdin = `${JSON.stringify({ event: 'user', message: { content } })}\n`
     if (withConfig) {
       await exec.run({
         command: 'sh',

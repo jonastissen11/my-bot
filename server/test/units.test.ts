@@ -427,6 +427,16 @@ describe('Google-Bots (Antigravity)', async () => {
     assert.equal(text, '', 'vom neuen, leeren Gespräch darf nichts im Chat landen')
   })
 
+  it('neues Gespräch: Parameter der My-Bot-Werkzeuge stehen im Prompt (spart das Nachlesen)', async () => {
+    const { toolServer } = await import('../src/tools.js')
+    const { mybotToolHint } = await import('../src/providers/antigravity.js')
+    const hint = mybotToolHint({ mybot: toolServer([{ id: 'm', name: 'Mila', role: 'Style' }] as any, { routines: ['Morgen'] }) })
+    assert.match(hint, /- merken\(notiz: string\)/)
+    assert.match(hint, /- teammate_beauftragen\(an: "Mila", auftrag: string\)/)
+    assert.match(hint, /- frage_stellen\(frage: string, optionen: string\[\]/)
+    assert.equal(mybotToolHint({}), '')
+  })
+
   it('vollständige Antwort trotz Fehlerstatus gilt als Antwort', async () => {
     const r = await run(fakeExec(answer('c-1', 'ERROR'), []), { resume: 'c-1' })
     assert.equal(r.full, 'Hallo!')
