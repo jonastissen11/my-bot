@@ -21,6 +21,8 @@ interface ToolSpec {
   reply: string
   /** Name eines Arguments, das eine vorhandene Datei sein muss (prüft der MCP-Server im Arbeitsrechner). */
   checkFile?: string
+  /** Antwort je nach Wert eines Arguments (z. B. die Anweisungen des gewählten Skills). */
+  replies?: { arg: string; map: Record<string, string> }
 }
 
 /** Verbundene Apps, deren Aktionen erst nach Jonas' Freigabe laufen (Mails senden, Termine löschen). */
@@ -31,6 +33,8 @@ export interface ToolOptions {
   browser?: boolean
   /** Namen seiner eigenen Routinen (nur die kann er ändern). */
   routines?: string[]
+  /** Private Skills: Kurzname → Anweisungen (für skill_verwenden). */
+  skills?: Record<string, string>
 }
 
 /** Die Werkzeuge für einen Bot; `team` sind die Teammates, die er erreichen kann. */
@@ -124,6 +128,38 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
           },
         ]
       : []),
+    ...(opts.skills && Object.keys(opts.skills).length
+      ? [
+          {
+            name: 'skill_verwenden',
+            description:
+              'Hol dir die Anweisungen eines privaten Skills von Jonas (Liste unten im Auftrag), wenn eine Aufgabe dazu passt. Danach halte dich an die Schritte.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { name: { type: 'string', enum: Object.keys(opts.skills), description: 'Kurzname des Skills' } },
+              required: ['name'],
+            },
+            reply: '',
+            replies: { arg: 'name', map: opts.skills },
+          },
+        ]
+      : []),
+    {
+      name: 'skill_speichern',
+      description:
+        'Speichere ein Rezept für eine wiederkehrende Aufgabe als privaten Skill von Jonas (oder überarbeite einen mit demselben Namen), wenn er darum bittet oder ihr gerade etwas erarbeitet habt, ' +
+        'das sich wiederholen wird. Anweisungen in Markdown: Zweck, benötigte Angaben, nummerierte Schritte, Ergebnis. Alle Bots können ihn danach nutzen, Jonas startet ihn mit /name.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Kurzer Name, z. B. „Wochenbericht“.' },
+          beschreibung: { type: 'string', description: 'Ein Satz, wann der Skill passt.' },
+          anweisungen: { type: 'string', description: 'Die vollständigen Anweisungen (Markdown).' },
+        },
+        required: ['name', 'beschreibung', 'anweisungen'],
+      },
+      reply: 'Der Skill „{name}“ ist gespeichert und erscheint im /-Menü. Sag Jonas kurz Bescheid.',
+    },
     {
       name: 'frage_stellen',
       description:
@@ -259,6 +295,7 @@ process.stdin.on('data', (d) => {
       if (missing.length) { text('Es fehlt: ' + missing.join(', '), true); continue; }
       const bad = Object.entries(tool.inputSchema.properties).find(([k, p]) => p.enum && args[k] != null && !p.enum.includes(args[k]));
       if (bad) { text('Ungültig: ' + bad[0] + ' = ' + args[bad[0]] + '. Möglich: ' + bad[1].enum.join(', '), true); continue; }
+      if (tool.replies) { const v = String(args[tool.replies.arg]); text(tool.replies.map[v] || 'Unbekannt: ' + v, !tool.replies.map[v]); continue; }
       if (tool.checkFile) {
         const p = String(args[tool.checkFile]).trim();
         let found = false;
@@ -296,6 +333,8 @@ export interface ToolActions {
   files: string[]
   /** Änderungen an eigenen Routinen. */
   routineEdits: RoutineEdit[]
+  /** Skills, die der Bot speichern will. */
+  skills: { name: string; description: string; instructions: string }[]
   /** Anmeldungen im eigenen Browser (sicheres Formular). */
   logins: { service: string; mode: 'form' | 'screen' }[]
 }
@@ -307,7 +346,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -357,6 +396,11 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
         })
         break
       }
+      case 'skill_speichern':
+        if (str(a.name) && typeof a.anweisungen === 'string' && a.anweisungen.trim()) {
+          actions.skills.push({ name: str(a.name), description: str(a.beschreibung), instructions: a.anweisungen.trim() })
+        }
+        break
       case 'freigabe_anfragen':
         if (str(a.was)) markers.approvals.push(str(a.was))
         break

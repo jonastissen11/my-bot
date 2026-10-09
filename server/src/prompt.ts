@@ -5,6 +5,7 @@ import type { Step } from './providers/types.js'
 import { readMemory } from './memory.js'
 import { parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
+import { listSkills, parseSkillCall } from './skills.js'
 
 const HISTORY_LIMIT = 40
 
@@ -85,7 +86,8 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
       : refMsg
         ? `, antwortet auf ${refMsg.author === 'user' ? 'seine eigene Nachricht' : refMsg.bot_id === bot.id ? 'deine Nachricht' : `die Nachricht von ${nameOf(refMsg.bot_id)}`} „${refText}…“`
         : ''
-    const who = m.author === 'user' ? `${userName}${routine}${context}` : nameOf(m.bot_id)
+    const call = m.author === 'user' ? parseSkillCall(m.content) : null
+    const who = m.author === 'user' ? `${userName}${routine}${context}${call ? `, ruft den Skill „${call.skill.name}“ auf` : ''}` : nameOf(m.bot_id)
     // Nachrichten und Aufträge, die ein Bot verschickt hat, damit er (und das Team) sich daran erinnert.
     let sent = ''
     try {
@@ -187,6 +189,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
           : []),
         '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
         `- routine_anlegen: für Regelmäßiges (tägliche Zusammenfassungen), einmalige Erinnerungen („erinnere mich morgen um 9“) und Ereignisse (bei neuen Mails, vor Terminen, per Link). Bestätige danach kurz, was und wann.`,
+        `- skill_verwenden / skill_speichern: Private Skills sind Rezepte von ${userName} für wiederkehrende Aufgaben (Liste am Ende jedes Auftrags). Passt eine Aufgabe zu einem, hol dir mit skill_verwenden die Anweisungen und halte dich daran. Bittet ${userName} dich, dir etwas als Skill zu merken, oder habt ihr gerade einen Ablauf erarbeitet, der sich wiederholen wird, speichere ihn mit skill_speichern.`,
         `- routine_aendern: deine eigenen Routinen pausieren, fortsetzen, löschen oder Zeit, Aufgabe oder Namen ändern (deine Liste steht am Ende jedes Auftrags). Bittet ${userName} darum, mach es gleich, statt ihn in die App zu schicken. Routinen von Teammates ändert nur der Teammate selbst.`,
         `- datei_zeigen: Hast du für ${userName} eine Datei erstellt oder bearbeitet (Bericht, Tabelle, Bild …), zeig sie damit; sie erscheint als Karte mit Vorschau im Chat. Nenne sie in deiner Antwort nur beim Namen, ohne Pfad.`,
         `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort.`,
@@ -249,8 +252,15 @@ function routineList(bot: Bot): string {
   return `Deine Routinen:\n${lines.join('\n')}\n\n`
 }
 
+/** Die privaten Skills (Kurzname und wann sie passen); die Anweisungen holt sich der Bot mit skill_verwenden. */
+function skillList(): string {
+  const list = listSkills()
+  if (!list.length) return ''
+  return `Private Skills:\n${list.map((s) => `- ${s.slug}: ${s.name}${s.description ? ` – ${s.description}` : ''}`).join('\n')}\n\n`
+}
+
 const closing = (bot: Bot, instruction?: string) =>
-  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${skillList()}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
 
 /** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
 export function buildPrompt(opts: PromptOptions): string {

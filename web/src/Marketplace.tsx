@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SkillEditor, SkillList } from './Skills'
 import { api, type AppInfo, type Bot } from './api'
 import { Avatar } from './Avatar'
 
@@ -66,16 +67,20 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
   const [query, setQuery] = useState('')
   const [waiting, setWaiting] = useState<string | null>(null)
   const [error, setError] = useState('')
+  // Skill-Editor über dem Marketplace: null = zu, 'new' = neuer Skill, sonst die ID
+  const [skillEdit, setSkillEdit] = useState<string | null>(null)
+  const [skillRevision, setSkillRevision] = useState(0)
 
   const load = () => api.apps().then(setApps).catch((e) => setError(e.message))
   useEffect(() => {
     load()
   }, [])
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    // Ist der Skill-Editor offen, schließt Escape nur ihn
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !skillEdit && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, skillEdit])
 
   // Während die Anmeldung in einem anderen Fenster läuft: regelmäßig nachsehen, ob sie fertig ist; danach die Details öffnen,
   // damit du gleich auswählst, welche Bots die App benutzen dürfen.
@@ -169,14 +174,23 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
     )
 
   const renderBody = () => {
-    if (!apps) return null
+    // Die Skills brauchen die App-Liste nicht und erscheinen sofort
+    if (!apps) return view.type === 'installed' && !query.trim() ? <SkillList onOpen={setSkillEdit} onNew={() => setSkillEdit('new')} revision={skillRevision} /> : null
     const q = query.trim().toLowerCase()
     if (q) {
       const hits = sorted(apps.filter((a) => `${a.label} ${a.description}`.toLowerCase().includes(q)))
       return hits.length ? <div className="market-grid">{hits.map(card)}</div> : <p className="muted market-empty">Keine App gefunden.</p>
     }
     if (view.type === 'installed') {
-      return installed.length ? <div className="market-grid">{installed.map(card)}</div> : <p className="muted market-empty">Noch keine App hinzugefügt.</p>
+      return (
+        <>
+          <section className="market-section">
+            <div className="market-section-head"><h3>Installiert</h3></div>
+            {installed.length ? <div className="market-grid">{installed.map(card)}</div> : <p className="muted skill-empty">Noch keine App hinzugefügt.</p>}
+          </section>
+          <SkillList onOpen={setSkillEdit} onNew={() => setSkillEdit('new')} revision={skillRevision} />
+        </>
+      )
     }
     if (view.type === 'list') {
       const list = apps.filter((a) => (view.filter === 'featured' ? a.featured : a.category === view.filter))
@@ -194,7 +208,7 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
   }
 
   const detailApp = view.type === 'detail' ? apps?.find((a) => a.id === view.id) : undefined
-  const titleOf = (v: View): string => (v.type === 'installed' ? 'Installiert' : v.type === 'list' ? v.title : v.type === 'detail' ? titleOf(v.back) : 'Marketplace')
+  const titleOf = (v: View): string => (v.type === 'installed' ? 'Apps und Skills verwalten' : v.type === 'list' ? v.title : v.type === 'detail' ? titleOf(v.back) : 'Marketplace')
   const back = view.type === 'detail' ? view.back : view.type === 'home' ? null : ({ type: 'home' } as View)
 
   return (
@@ -228,7 +242,7 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
         {error && <div className="banner">{error}</div>}
 
         <div className="market-body">
-          {!apps && !error && <p className="muted market-empty">Lade …</p>}
+          {!apps && !error && view.type !== 'installed' && <p className="muted market-empty">Lade …</p>}
           {detailApp ? (
             <AppDetail app={detailApp} bots={bots} waiting={waiting === detailApp.id} onConnect={() => connect(detailApp)} onDisconnect={() => disconnect(detailApp)} onBots={(ids) => saveBots(detailApp, ids)} />
           ) : (
@@ -236,6 +250,16 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
           )}
         </div>
       </div>
+      {skillEdit && (
+        <SkillEditor
+          skillId={skillEdit === 'new' ? null : skillEdit}
+          bots={bots}
+          onClose={() => {
+            setSkillEdit(null)
+            setSkillRevision((n) => n + 1)
+          }}
+        />
+      )}
     </div>
   )
 }

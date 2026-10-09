@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLogin, parseQuestion, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLogin, parseQuestion, parseSkillLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
 import { LoginCard } from './LoginCard'
+import { SkillEditor, SkillIcon } from './Skills'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog } from './RoutinesTab'
 import { useLongPress } from './mobile'
@@ -200,6 +201,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [copied, setCopied] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [picker, setPicker] = useState(false)
+  // Private Skills fürs /-Menü und für die Anzeige von Skill-Aufrufen; skillEdit öffnet den Editor
+  const [skills, setSkills] = useState<Skill[]>([])
+  const [skillEdit, setSkillEdit] = useState<string | null>(null)
+  const [slashIndex, setSlashIndex] = useState(0)
+  const [slashClosed, setSlashClosed] = useState(false)
   const [files, setFiles] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
@@ -272,6 +278,30 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   }
 
   const load = () => api.chat(chatId).then(setChat).catch((e) => setError(e.message))
+  const loadSkills = () => api.skills().then(setSkills).catch(() => {})
+  useEffect(() => {
+    loadSkills()
+  }, [chatId])
+
+  // /-Menü: solange der Befehl getippt wird (noch kein Leerzeichen); /model plus passende Skills
+  const slashQuery = /^\/([^\s]*)$/.exec(input)?.[1]?.toLowerCase()
+  const slashItems: { key: string; title: string; hint: string; pick: () => void }[] =
+    slashQuery === undefined || slashClosed || picker
+      ? []
+      : [
+          { key: 'model', title: '/model', hint: 'Modell wechseln', pick: () => { setInput(''); setPicker(true) } },
+          ...skills.map((s) => ({ key: s.id, title: `/${s.slug}`, hint: s.description || s.name, pick: () => { setInput(`/${s.slug} `); textarea.current?.focus() } })),
+        ].filter((item) => item.title.slice(1).includes(slashQuery) || item.hint.toLowerCase().includes(slashQuery))
+  useEffect(() => {
+    setSlashIndex(0)
+    if (!input.startsWith('/')) setSlashClosed(false)
+  }, [input])
+  /** „/slug Rest“ → der Skill (falls es ihn gibt) und der Rest. */
+  const skillCall = (text: string) => {
+    const m = /^\/([a-z0-9-]+)(?:\s+([\s\S]*))?$/i.exec(text.trim())
+    const skill = m ? skills.find((s) => s.slug === m[1].toLowerCase()) : undefined
+    return skill ? { skill, rest: (m![2] ?? '').trim() } : null
+  }
 
   // Die Antworten laufen auf dem Server; hier hören wir nur zu. Beim Öffnen kommt zuerst der aktuelle Stand.
   useEffect(() => {
@@ -517,6 +547,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const sameNext = !!next && next.author === 'bot' && next.bot_id === m.bot_id && next.created_at - m.created_at <= GAP
     const question = parseQuestion(m)
     const login = parseLogin(m)
+    const skillLink = parseSkillLink(m)
     const reactions = parseReactions(m)
     const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
     const actions = (
@@ -544,6 +575,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
         {login && <LoginCard messageId={m.id} login={login} bot={bot} />}
+        {skillLink && (
+          <button className="skill-link" onClick={() => setSkillEdit(skillLink.id)}>
+            <SkillIcon size={16} /> Skill {skillLink.created ? 'gespeichert' : 'überarbeitet'}: <strong>{skillLink.name}</strong> <span className="muted">/{skillLink.slug} ›</span>
+          </button>
+        )}
         {reactionRow}
         {approval && (
           <div className={`approval ${approval.status}`}>
@@ -583,7 +619,19 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                     <span>{(parseQuestion(quoted)?.text || quoted.content).replace(/\s+/g, ' ').slice(0, 140)}</span>
                   </button>
                 )}
-                <Rich text={m.content} bots={bots} />
+                {(() => {
+                  const call = skillCall(m.content)
+                  return call ? (
+                    <>
+                      <button className="skill-chip" onClick={() => setSkillEdit(call.skill.id)} title="Skill ansehen">
+                        <SkillIcon size={15} /> {call.skill.name}
+                      </button>
+                      {call.rest && <Rich text={call.rest} bots={bots} />}
+                    </>
+                  ) : (
+                    <Rich text={m.content} bots={bots} />
+                  )
+                })()}
               </div>
               {actions}
             </div>
@@ -694,10 +742,25 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             }}
           />
         )}
-        {!picker && input.length > 1 && input.startsWith('/') && '/model'.startsWith(input.toLowerCase()) && (
-          <button type="button" className="slash-hint" onClick={() => { setInput(''); setPicker(true) }}>
-            <strong>/model</strong> <span className="muted">Modell wechseln</span>
-          </button>
+        {slashItems.length > 0 && (
+          <div className="slash-menu" role="listbox" aria-label="Befehle und Skills">
+            {slashItems.map((item, i) => (
+              <button
+                key={item.key}
+                type="button"
+                role="option"
+                aria-selected={i === slashIndex}
+                className={`slash-item ${i === slashIndex ? 'on' : ''}`}
+                onMouseEnter={() => setSlashIndex(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={item.pick}
+              >
+                <span className="slash-icon">{item.key === 'model' ? '⚙' : <SkillIcon size={16} />}</span>
+                <strong>{item.title}</strong>
+                <span className="muted">{item.hint}</span>
+              </button>
+            ))}
+          </div>
         )}
         {replyTo && (
           <div className="reply-chip">
@@ -753,6 +816,23 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               }
             }}
             onKeyDown={(e) => {
+              if (slashItems.length > 0) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  setSlashIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : slashItems.length - 1)) % slashItems.length)
+                  return
+                }
+                if (e.key === 'Enter' || e.key === 'Tab') {
+                  e.preventDefault()
+                  slashItems[Math.min(slashIndex, slashItems.length - 1)].pick()
+                  return
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setSlashClosed(true)
+                  return
+                }
+              }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 send()
@@ -821,6 +901,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         />
       )}
 
+      {skillEdit && (
+        <SkillEditor
+          skillId={skillEdit}
+          bots={allBots}
+          onClose={() => {
+            setSkillEdit(null)
+            loadSkills()
+          }}
+        />
+      )}
       {routineEdit && (
         <RoutineDialog
           routine={routineEdit.routine}
