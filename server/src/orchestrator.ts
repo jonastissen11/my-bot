@@ -19,6 +19,15 @@ import { describeAction, eventTitle, type ApprovalAction } from './apps/google.j
 import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { waitForMaintenance } from './maintenance.js'
+import { listSkills, saveSkillFromBot } from './skills.js'
+
+/** Link auf einen Skill, den ein Bot gespeichert hat (unter seiner Antwort). */
+export interface SkillLink {
+  id: string
+  name: string
+  slug: string
+  created: boolean
+}
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
@@ -73,10 +82,10 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest; skill?: SkillLink } = {},
 ): string {
   const id = randomUUID()
-  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, skill, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     id,
     chatId,
     author,
@@ -89,6 +98,7 @@ function saveMessage(
     extra.question ? JSON.stringify(extra.question) : null,
     extra.replyTo ?? null,
     extra.login ? JSON.stringify(extra.login) : null,
+    extra.skill ? JSON.stringify(extra.skill) : null,
     Date.now(),
   )
   changed()
@@ -169,7 +179,7 @@ export async function runRound(opts: {
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name) }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(listSkills().map((s) => [s.slug, s.instructions])) }) }
         : {}
       const toolCalls: ToolCall[] = []
       const history = db
@@ -305,6 +315,18 @@ export async function runRound(opts: {
         }
       }
 
+      // Skills, die der Bot gespeichert hat; der erste erscheint als Link unter seiner Antwort
+      let skillLink: SkillLink | undefined
+      for (const [i, s] of actions.skills.entries()) {
+        try {
+          const { skill, created } = saveSkillFromBot(bot.id, s)
+          skillLink ??= { id: skill.id, name: skill.name, slug: skill.slug, created }
+          upsert({ id: `skill-${i}`, kind: 'tool', title: `Skill ${created ? 'gespeichert' : 'überarbeitet'}: ${skill.name}`, status: 'done' })
+        } catch (e) {
+          upsert({ id: `skill-${i}`, kind: 'tool', title: `Skill „${s.name}“ nicht gespeichert: ${e instanceof Error ? e.message : e}`, status: 'error' })
+        }
+      }
+
       // Private Nachrichten an andere Teammates (leise, oder mit priority: weckt den Empfänger sofort).
       const toWake: string[] = []
       for (const [i, s] of markers.sends.entries()) {
@@ -362,8 +384,8 @@ export async function runRound(opts: {
         login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open', mode: actions.logins[0].mode }
       }
       const messageId =
-        markers.text || steps.length || approval || question || shared.files.length || login
-          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login })
+        markers.text || steps.length || approval || question || shared.files.length || login || skillLink
+          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
           : null
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.

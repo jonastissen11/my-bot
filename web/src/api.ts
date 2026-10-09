@@ -58,6 +58,7 @@ export interface Message {
   /** Nachricht, auf die du antwortest. */
   reply_to?: string | null
   login?: string | null
+  skill?: string | null
   created_at: number
 }
 /** Rückfrage eines Bots mit Antwortknöpfen. */
@@ -77,6 +78,32 @@ export const parseQuestion = (m: Message): Question | null => {
     return null
   }
 }
+/** Privater Skill: Rezept für eine wiederkehrende Aufgabe, im Chat mit /slug aufrufbar. */
+export interface Skill {
+  id: string
+  slug: string
+  name: string
+  description: string
+  instructions: string
+  created_by: string | null
+  created_at: number
+  updated_at: number
+}
+/** Link auf einen Skill, den ein Bot gespeichert hat. */
+export interface SkillLink {
+  id: string
+  name: string
+  slug: string
+  created: boolean
+}
+export const parseSkillLink = (m: Message): SkillLink | null => {
+  try {
+    return m.skill ? (JSON.parse(m.skill) as SkillLink) : null
+  } catch {
+    return null
+  }
+}
+
 /** Bitte eines Bots, sich in seinem Browser anzumelden (sicheres Formular). */
 export interface LoginRequest {
   service: string
@@ -305,6 +332,10 @@ export const api = {
     request<LibraryFile[]>(`/library?${'bot' in by ? `bot=${encodeURIComponent(by.bot)}` : `chat=${encodeURIComponent(by.chat)}`}`),
   settings: () => request<Settings>('/settings'),
   saveSettings: (s: Partial<Settings>) => request<Settings>('/settings', json('PUT', s)),
+  skills: () => request<Skill[]>('/skills'),
+  createSkill: (s: Pick<Skill, 'name' | 'description' | 'instructions'>) => request<Skill>('/skills', json('POST', s)),
+  updateSkill: (id: string, s: Partial<Pick<Skill, 'name' | 'description' | 'instructions'>>) => request<Skill>(`/skills/${id}`, json('PATCH', s)),
+  deleteSkill: (id: string) => request<unknown>(`/skills/${id}`, { method: 'DELETE' }),
   updates: () => request<UpdateStatus>('/updates'),
   runUpdates: () => request<{ started: boolean }>('/updates/run', { method: 'POST' }),
   runProactive: () => request<{ started: boolean }>('/proactive/run', { method: 'POST' }),

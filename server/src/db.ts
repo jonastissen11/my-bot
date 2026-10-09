@@ -54,6 +54,16 @@ CREATE TABLE IF NOT EXISTS sections (
   name TEXT NOT NULL,
   position INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS skills (  -- private Skills, siehe skills.ts
+  id TEXT PRIMARY KEY,
+  slug TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `)
 
 function addColumn(table: string, column: string, ddl: string): void {
@@ -78,6 +88,7 @@ addColumn('messages', 'reactions', 'TEXT') // JSON-Liste der Emoji-Reaktionen de
 addColumn('messages', 'reply_to', 'TEXT') // Nachricht, auf die der Nutzer antwortet
 addColumn('messages', 'login', 'TEXT') // JSON-Anmeldeanfrage eines Bots (sicheres Formular, siehe logins.ts)
 addColumn('chats', 'read_at', 'INTEGER NOT NULL DEFAULT 0') // zuletzt gelesen (für den „NEU“-Trenner)
+addColumn('messages', 'skill', 'TEXT') // JSON {id, name, slug, created} eines Skills, den der Bot gespeichert hat
 
 // Früher gab es Claude-Aliasse („sonnet“ = immer die neueste). Jetzt feste Versionen, damit klar ist, welches Modell arbeitet.
 db.exec(`
@@ -139,5 +150,6 @@ export interface Message {
   reactions?: string | null
   reply_to?: string | null
   login?: string | null
+  skill?: string | null
   created_at: number
 }

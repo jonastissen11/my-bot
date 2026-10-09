@@ -364,7 +364,7 @@ describe('My-Bot-Werkzeuge', async () => {
       { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merken', arguments: {} } },
     ])
     assert.equal(init.result.serverInfo.name, 'mybot')
-    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'skill_speichern', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
     assert.match(ok.result.content[0].text, /Auftrag an Mila ist unterwegs/)
     assert.equal(bad.result.isError, true)
     assert.match(bad.result.content[0].text, /Möglich: Mila/)
@@ -739,5 +739,66 @@ describe('Bots ändern ihre eigenen Routinen', async () => {
       extractMarkers(''),
     )
     assert.deepEqual(actions.routineEdits.map((e) => e.attrs), [{ at: '09:00', days: 'mo' }, {}])
+  })
+})
+
+describe('Private Skills', async () => {
+  const { spawn } = await import('node:child_process')
+  const { createSkill, deleteSkill, parseSkillCall, saveSkillFromBot, skillInstruction, slugify, updateSkill, listSkills } = await import('../src/skills.js')
+  const { applyToolCalls, toolServer, toolSpecs } = await import('../src/tools.js')
+  const { extractMarkers } = await import('../src/memory.js')
+
+  it('Kurznamen für /… aus dem Namen', () => {
+    assert.equal(slugify('Chrome-Suche bereitmachen'), 'chrome-suche-bereitmachen')
+    assert.equal(slugify('Wöchentlicher Überblick: Süßes & Co.'), 'woechentlicher-ueberblick-suesses-co')
+  })
+
+  it('anlegen, doppelte und reservierte Namen ablehnen, ändern, löschen', () => {
+    const s = createSkill({ name: 'Wochenbericht', description: 'Freitags', instructions: '1. Mails lesen\n2. Zusammenfassen' })
+    assert.equal(s.slug, 'wochenbericht')
+    assert.throws(() => createSkill({ name: 'wochenbericht', instructions: 'x' }), /schon einen Skill/)
+    assert.throws(() => createSkill({ name: 'Model', instructions: 'x' }), /vergeben/)
+    assert.throws(() => createSkill({ name: 'Leer', instructions: '  ' }), /Anweisungen fehlen/)
+    assert.equal(updateSkill(s.id, { name: 'Wochenbericht Pro' })!.slug, 'wochenbericht-pro')
+    deleteSkill(s.id)
+    assert.equal(listSkills().length, 0)
+  })
+
+  it('/skill im Chat wird erkannt, mit dem Rest als Angaben', () => {
+    createSkill({ name: 'Wochenbericht', instructions: '1. Mails lesen' })
+    const call = parseSkillCall('/wochenbericht für Projekt X')!
+    assert.equal(call.skill.name, 'Wochenbericht')
+    assert.equal(call.rest, 'für Projekt X')
+    assert.equal(parseSkillCall('/gibtsnicht'), null)
+    assert.equal(parseSkillCall('Bitte /wochenbericht'), null)
+    const text = skillInstruction(call.skill, call.rest, 'Jonas')
+    assert.match(text, /Skill „Wochenbericht“/)
+    assert.match(text, /1\. Mails lesen/)
+    assert.match(text, /für Projekt X/)
+  })
+
+  it('Bots speichern Skills: gleicher Name überarbeitet statt doppelt', () => {
+    const first = saveSkillFromBot('b1', { name: 'Wochenbericht', description: 'neu', instructions: '1. Neu' })
+    assert.equal(first.created, false)
+    assert.equal(first.skill.instructions, '1. Neu')
+    assert.equal(saveSkillFromBot('b1', { name: 'Einkauf', description: '', instructions: 'Liste' }).created, true)
+    const actions = applyToolCalls([{ id: '1', server: 'mybot', tool: 'skill_speichern', args: { name: 'X', beschreibung: 'y', anweisungen: ' z ' } }], extractMarkers(''))
+    assert.deepEqual(actions.skills, [{ name: 'X', description: 'y', instructions: 'z' }])
+  })
+
+  it('skill_verwenden liefert die Anweisungen des gewählten Skills', async () => {
+    assert.ok(!toolSpecs([]).some((t) => t.name === 'skill_verwenden'))
+    const server = toolServer([], { skills: { wochenbericht: '1. Mails lesen' } })
+    if (server.type !== 'stdio') throw new Error('stdio erwartet')
+    const child = spawn(process.execPath, server.args, { env: { ...process.env, ...server.env } })
+    let out = ''
+    child.stdout.on('data', (d) => (out += d))
+    const call = (id: number, name: string) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'skill_verwenden', arguments: { name } } })
+    child.stdin.write(JSON.stringify(call(1, 'wochenbericht')) + '\n' + JSON.stringify(call(2, 'gibtsnicht')) + '\n')
+    child.stdin.end()
+    await new Promise((resolve) => child.on('close', resolve))
+    const [ok, bad] = out.trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(ok.result.content[0].text, '1. Mails lesen')
+    assert.equal(bad.result.isError, true)
   })
 })

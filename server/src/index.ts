@@ -17,6 +17,7 @@ import { rememberedModel, setSetting, userName } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
+import { createSkill, deleteSkill, listSkills, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
@@ -615,6 +616,8 @@ function previewText(content: string, source: string | null): string {
   if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
+  const call = parseSkillCall(content)
+  if (call) return `🧩 ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
   if (!m) return content
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
@@ -717,7 +720,35 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
   const attachments = deliver(bots.map((b) => b.id), uploads as NonNullable<(typeof uploads)[number]>[])
   // Antwort auf eine bestimmte Nachricht: nur aus diesem Chat
   const replyTo = req.body?.replyTo && one('SELECT id FROM messages WHERE id = ? AND chat_id = ?', req.body.replyTo, chat.id) ? req.body.replyTo : undefined
-  startRound({ chat, bots, content, attachments, userName: userName(), replyTo })
+  // „/skillname …“: Der Bot bekommt einmalig die Anweisungen des Skills
+  const call = parseSkillCall(content)
+  const instruction = call ? skillInstruction(call.skill, call.rest, userName()) : undefined
+  startRound({ chat, bots, content, attachments, userName: userName(), replyTo, instruction })
+  return { ok: true }
+})
+
+// ---------- Private Skills ----------
+
+app.get('/api/skills', async () => listSkills())
+
+app.post<{ Body: { name?: string; description?: string; instructions?: string } }>('/api/skills', async (req, reply) => {
+  try {
+    return createSkill(req.body ?? {})
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.patch<{ Params: { id: string }; Body: { name?: string; description?: string; instructions?: string } }>('/api/skills/:id', async (req, reply) => {
+  try {
+    return updateSkill(req.params.id, req.body ?? {}) ?? reply.code(404).send({ error: 'Skill nicht gefunden' })
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.delete<{ Params: { id: string } }>('/api/skills/:id', async (req) => {
+  deleteSkill(req.params.id)
   return { ok: true }
 })
 
