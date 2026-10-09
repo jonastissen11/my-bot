@@ -32,6 +32,8 @@ export function formatWhen(ts: number | null): string {
 export function RoutinesTab({ botId, revision }: { botId: string; revision: number }) {
   const [routines, setRoutines] = useState<Routine[] | null>(null)
   const [editing, setEditing] = useState<Routine | 'new' | null>(null)
+  /** Routine, deren Details gerade offen sind */
+  const [open, setOpen] = useState<string | null>(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -49,6 +51,7 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
   }
 
   if (!routines) return <p className="muted">{error || 'Lade …'}</p>
+  const shown = routines.find((r) => r.id === open)
 
   return (
     <div className="routines">
@@ -59,41 +62,42 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
       )}
 
       {routines.map((r) => (
-        <div key={r.id} className={`routine ${r.enabled ? '' : 'off'}`}>
-          <div className="routine-head">
+        <div
+          key={r.id}
+          role="button"
+          tabIndex={0}
+          className={`routine-row ${r.enabled ? '' : 'off'}`}
+          title="Details anzeigen"
+          onClick={() => setOpen(r.id)}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), setOpen(r.id))}
+        >
+          <span className="routine-text">
             <strong>{r.name}</strong>
-            <label className="switch" title={r.enabled ? 'Ausschalten' : 'Einschalten'}>
-              <input type="checkbox" checked={r.enabled} onChange={(e) => act(() => api.updateRoutine(r.id, { enabled: e.target.checked }))} />
-              <span />
-            </label>
-          </div>
-          <div className="muted routine-meta">
-            {r.scheduleText}
-            {!r.enabled ? ' · pausiert' : r.waiting ? ' · wartet, bis der Bot frei ist' : r.nextRunAt ? ` · nächster Lauf ${formatWhen(r.nextRunAt)}` : r.event ? '' : ' · vorbei'}
-          </div>
-          <div className="routine-prompt">{r.prompt}</div>
-          {r.webhookUrl && <WebhookLink url={r.webhookUrl} />}
-          {r.lastRunAt && (
-            <div className={`routine-last ${r.lastStatus.startsWith('Fehler') ? 'bad' : ''}`}>
-              Zuletzt {formatWhen(r.lastRunAt)} · {r.lastStatus === 'ok' ? 'erledigt' : r.lastStatus}
-              {r.lastLate && ` · ${lateText(r.lastLate, r.lastRunAt)}`}
-            </div>
-          )}
-          <div className="routine-actions">
-            <button className="pill-btn" onClick={() => act(() => api.runRoutine(r.id))}>▶ Jetzt ausführen</button>
-            <button className="pill-btn" onClick={() => setEditing(r)}>Bearbeiten</button>
-            <button
-              className="pill-btn danger"
-              onClick={() => confirm(`Routine „${r.name}“ löschen?`) && act(() => api.deleteRoutine(r.id))}
-            >
-              Löschen
-            </button>
-          </div>
+            <span className="muted">{statusLine(r)}</span>
+          </span>
+          {/* Schalter fängt den Klick ab, damit nicht zugleich die Details aufgehen */}
+          <label className="switch" title={r.enabled ? 'Ausschalten' : 'Einschalten'} onClick={(e) => e.stopPropagation()}>
+            <input type="checkbox" checked={r.enabled} onChange={(e) => act(() => api.updateRoutine(r.id, { enabled: e.target.checked }))} />
+            <span />
+          </label>
         </div>
       ))}
 
       {error && <div className="banner">{error}</div>}
       <button className="pill-btn on add-routine" onClick={() => setEditing('new')}>＋ Neue Routine</button>
+
+      {shown && !editing && (
+        <RoutineDetails
+          routine={shown}
+          onClose={() => setOpen(null)}
+          onRun={() => act(() => api.runRoutine(shown.id))}
+          onEdit={() => setEditing(shown)}
+          onDelete={() => confirm(`Routine „${shown.name}“ löschen?`) && act(async () => {
+            await api.deleteRoutine(shown.id)
+            setOpen(null)
+          })}
+        />
+      )}
 
       {editing && (
         <RoutineDialog
@@ -109,6 +113,41 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
         />
       )}
     </div>
+  )
+}
+
+/** Zweite Zeile in der Liste: wann sie läuft, dazu der Zustand („pausiert“, „nächster Lauf …“). */
+function statusLine(r: Routine): string {
+  const state = !r.enabled ? ' · pausiert' : r.waiting ? ' · wartet, bis der Bot frei ist' : r.nextRunAt ? ` · nächster Lauf ${formatWhen(r.nextRunAt)}` : r.event ? '' : ' · vorbei'
+  return r.scheduleText + state
+}
+
+/** Details einer Routine nach dem Antippen in der Liste: Aufgabe, letzter Lauf, Aktionen. */
+function RoutineDetails(props: { routine: Routine; onClose: () => void; onRun: () => void; onEdit: () => void; onDelete: () => void }) {
+  const r = props.routine
+  const [started, setStarted] = useState(false)
+  return (
+    <Modal title={r.name} onClose={props.onClose}>
+      <p className="muted">{statusLine(r)}</p>
+      <div className="routine-detail-block">
+        <span className="muted">Aufgabe</span>
+        <p className="routine-full-prompt">{r.prompt}</p>
+      </div>
+      {r.webhookUrl && <WebhookLink url={r.webhookUrl} />}
+      {r.lastRunAt && (
+        <p className={`routine-last ${r.lastStatus.startsWith('Fehler') ? 'bad' : ''}`}>
+          Zuletzt {formatWhen(r.lastRunAt)} · {r.lastStatus === 'ok' ? 'erledigt' : r.lastStatus}
+          {r.lastLate && ` · ${lateText(r.lastLate, r.lastRunAt)}`}
+        </p>
+      )}
+      <div className="routine-actions">
+        <button className="pill-btn" disabled={started} onClick={() => { setStarted(true); props.onRun() }}>{started ? 'Gestartet ✓' : '▶ Jetzt ausführen'}</button>
+        <button className="pill-btn" onClick={props.onEdit}>Bearbeiten</button>
+        <button className="pill-btn danger" onClick={props.onDelete}>Löschen</button>
+        <span className="grow" />
+        <button className="pill-btn" onClick={props.onClose}>Schließen</button>
+      </div>
+    </Modal>
   )
 }
 

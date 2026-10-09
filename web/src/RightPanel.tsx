@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, botFileUrl, fileUrl, sharedFileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type ProviderInfo, type WorkspaceFile } from './api'
 import { Avatar, GroupAvatar } from './Avatar'
 import { BotForm } from './BotForm'
+import { BotHeader } from './BotHeader'
 import { ComputerTab } from './ComputerTab'
 import { FileIcon, FilePreview, groupByDate, type FileRef } from './Files'
 import { RoutinesTab } from './RoutinesTab'
@@ -34,11 +35,15 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
         <button className="circle" title="Details ausblenden" onClick={onClose}>▥</button>
       </div>
 
-      <div className="right-head">
-        {bot ? <Avatar bot={bot} size={72} /> : <GroupAvatar bots={members} size={72} />}
-        <h2>{conversation.title}</h2>
-        <span className="muted">{bot ? bot.role || 'Teammate' : `${members.length} Teammates`}</span>
-      </div>
+      {bot ? (
+        <BotHeader bot={bot} onSaved={onChanged} />
+      ) : (
+        <div className="right-head">
+          <GroupAvatar bots={members} size={72} />
+          <h2>{conversation.title}</h2>
+          <span className="muted">{members.length} Teammates</span>
+        </div>
+      )}
 
       <div className="tabs">
         {tabs.map(([id, label]) => (
