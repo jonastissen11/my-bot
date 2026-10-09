@@ -154,7 +154,8 @@ export const antigravityProvider: Provider = {
         // Jedes Ereignis trägt seine Daten unter seinem eigenen Namen: {event: 'init', init: {…}}, {event: 'step_update', step_update: {…}} …
         if (lost.signal.aborted) return
         if (ev.event === 'init') {
-          const id = ev.init?.conversation_id
+          // Die Kennung steht neben „init“, nicht darin (agy 1.3.2)
+          const id = ev.conversation_id ?? ev.init?.conversation_id
           if (typeof id === 'string' && id) {
             conversation = id
             if (resume && id !== resume) return stop()
@@ -196,7 +197,8 @@ export const antigravityProvider: Provider = {
         } else if (ev.event === 'result') {
           const r = ev.result ?? {}
           // Falls init keine Kennung trug: das Ergebnis trägt sie auch
-          if (session && !conversation && typeof r.conversation_id === 'string' && r.conversation_id) onSession?.((conversation = r.conversation_id))
+          const id = r.conversation_id ?? ev.conversation_id
+          if (session && !conversation && typeof id === 'string' && id) onSession?.((conversation = id))
           if (r.status && r.status !== 'SUCCESS') failure = r.error || `Antigravity: ${r.status}`
           // Auch bei einem Fehler kann die Antwort vollständig sein (z. B. „The stream was interrupted“ nach fertigem Text)
           if (typeof r.response === 'string') response = r.response
