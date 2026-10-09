@@ -289,6 +289,8 @@ function createWindow() {
 
 // ---------- Infobereich, Autostart ----------
 
+let rebuildTray = () => {}
+
 function createTray() {
   const image = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 })
   tray = new Tray(image)
@@ -297,6 +299,7 @@ function createTray() {
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'My Bot öffnen', click: showWindow },
+        ...(updateReady ? [{ label: `Update auf ${updateReady} installieren`, click: installUpdate }] : []),
         { type: 'separator' },
         ...(remoteUrl
           ? [
@@ -316,9 +319,11 @@ function createTray() {
           },
         },
         { type: 'separator' },
+        { label: `Version ${app.getVersion()}`, enabled: false },
         { label: 'Beenden', click: () => quitApp(false) },
       ]),
     )
+  rebuildTray = rebuild
   rebuild()
   tray.on('click', showWindow)
 }
@@ -424,6 +429,74 @@ async function watchEvents() {
     res.on('error', retry)
   })
   eventsRequest.on('error', retry)
+}
+
+// ---------- Updates der App (nur Windows) ----------
+// Der Server (meist der Heimserver) reicht den Installer des neuesten Windows-Releases von GitHub weiter (server/src/desktopUpdate.ts).
+// Die App sucht kurz nach dem Start und danach jede Stunde, lädt ein neues Update still im Hintergrund und meldet sich dann.
+// Installiert wird beim Klick auf den Hinweis bzw. „Update installieren“ im Infobereich, sonst automatisch beim nächsten Beenden.
+// Auf dem Mac geht das nicht: Updates setzen dort eine bezahlte Apple-Signatur voraus.
+
+let updateReady = null // Version des fertig geladenen Updates
+let autoUpdater = null
+
+function updateLog(level, message) {
+  try {
+    fs.mkdirSync(paths.logDir, { recursive: true })
+    fs.appendFileSync(path.join(paths.logDir, 'update.log'), `${new Date().toISOString()} ${level} ${message}\n`)
+  } catch {
+    // ohne Log weiter
+  }
+}
+
+function installUpdate() {
+  if (!updateReady || !autoUpdater) return
+  quitting = true
+  if (eventsRequest) eventsRequest.destroy()
+  if (serverChild && ownServer) serverChild.kill()
+  // still installieren und danach My Bot wieder starten
+  autoUpdater.quitAndInstall(true, true)
+}
+
+async function checkForUpdate() {
+  if (updateReady || quitting) return
+  const cookie = await eventsCookie().catch(() => '')
+  const key = cookie.slice('mybot='.length)
+  if (!key) return // beim entfernten Server: noch nicht angemeldet
+  autoUpdater.setFeedURL({ provider: 'generic', url: `${baseUrl()}/api/desktop-update` })
+  autoUpdater.requestHeaders = { Authorization: `Bearer ${key}` }
+  try {
+    await autoUpdater.checkForUpdates()
+  } catch (e) {
+    updateLog('Fehler', e && e.message ? e.message : String(e))
+  }
+}
+
+function startUpdates() {
+  if (isMac || !packaged || process.env.MYBOT_NO_UPDATES) return
+  autoUpdater = require('electron-updater').autoUpdater
+  autoUpdater.logger = {
+    info: (m) => updateLog('Info', m),
+    warn: (m) => updateLog('Warnung', m),
+    error: (m) => updateLog('Fehler', m),
+    debug: () => {},
+  }
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.on('update-downloaded', (info) => {
+    updateReady = info.version
+    rebuildTray()
+    if (!Notification.isSupported()) return
+    const note = new Notification({
+      title: `My Bot ${info.version} ist bereit`,
+      body: 'Klicke hier, um das Update jetzt zu installieren. Sonst kommt es automatisch beim nächsten Beenden.',
+      icon: iconPath,
+    })
+    note.on('click', installUpdate)
+    note.show()
+  })
+  setTimeout(checkForUpdate, 30_000)
+  setInterval(checkForUpdate, 60 * 60_000)
 }
 
 // ---------- Server wechseln ----------
@@ -634,5 +707,6 @@ app.whenReady().then(async () => {
   createWindow()
   createTray()
   watchEvents()
+  startUpdates()
   setTimeout(checkDocker, 5000)
 })

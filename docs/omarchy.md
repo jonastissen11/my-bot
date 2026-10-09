@@ -199,3 +199,5 @@ systemctl --user restart mybot
 ```
 
 Ein Neustart bricht gerade laufende Antworten ab; am besten, wenn kein Bot arbeitet.
+
+Die **Windows-App** holt ihre Updates über den Heimserver (ab App-Version 0.1.2): Der Server lädt das neueste Windows-Release mit dem angemeldeten `gh` von GitHub. Prüfen, ob das klappt: `gh release list --repo jonastissen11/my-bot --limit 3` muss auch für den Benutzer des Dienstes funktionieren. Fehler stehen mit „Desktop-Update:“ in `journalctl --user -u mybot`.
