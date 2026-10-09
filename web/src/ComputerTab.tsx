@@ -106,13 +106,21 @@ function UpdateCard({ status, onChanged }: { status: ComputerStatus; onChanged: 
  * „Übernehmen“ schaltet Maus und Tastatur frei, zum Beispiel für Anmeldungen, Codes oder CAPTCHAs, und zeigt den Bildschirm
  * groß im ganzen Fenster von My Bot (wie bei Grok Bot, kein Vollbild über den ganzen Monitor).
  */
-export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim Steuern „Fertig“ statt „Zurückgeben“. */ onDone?: () => void; /** Im Chat: Knöpfe immer sichtbar, ohne Unterschrift. */ inline?: boolean }) {
+export function ScreenView({ bot, onDone, inline, demo }: {
+  bot: Bot
+  /** Zeigt beim Steuern „Fertig“ statt „Zurückgeben“. */
+  onDone?: () => void
+  /** Im Chat: Knöpfe immer sichtbar, ohne Unterschrift. */
+  inline?: boolean
+  /** „Aufgabe beibringen“: immer groß, eigene Leiste oben; Maus und Tastatur nur während der Aufnahme. */
+  demo?: { recording: boolean; bar: React.ReactNode }
+}) {
   const host = useRef<HTMLDivElement>(null)
   const rfbRef = useRef<InstanceType<typeof RFB> | null>(null)
   const [phase, setPhase] = useState<'starting' | 'live' | 'error'>('starting')
   const [error, setError] = useState('')
   const [control, setControl] = useState(false)
-  const [big, setBig] = useState(false)
+  const [big, setBig] = useState(!!demo)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -161,6 +169,12 @@ export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim S
     if (control) rfb.focus()
   }, [control, phase])
 
+  // Bei einer Aufnahme steuerst du genau so lange, wie sie läuft
+  const recording = demo?.recording
+  useEffect(() => {
+    if (recording !== undefined) setControl(recording)
+  }, [recording, phase])
+
   // Groß: die weichen Ränder der Seitenleiste (mask-image) abschalten, sonst bleibt die Ansicht in ihr gefangen
   // (eine Maske macht das Element zum Bezugsrahmen für position: fixed) und die Knöpfe verschwinden im Ausblenden.
   useEffect(() => {
@@ -170,7 +184,7 @@ export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim S
 
   // Escape verkleinert wieder, solange du nicht steuerst (dann gehört Escape dem Bildschirm des Bots)
   useEffect(() => {
-    if (!big || control) return
+    if (!big || control || demo) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setBig(false)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -222,7 +236,11 @@ export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim S
 
   return (
     <div className="screen-wrap">
-      <div className={`screen-frame ${control ? 'control' : ''} ${big ? 'big' : ''} ${inline ? 'inline' : ''}`}>
+      <div className={`screen-frame ${control ? 'control' : ''} ${big ? 'big' : ''} ${inline ? 'inline' : ''} ${demo ? `demo ${demo.recording ? 'recording' : ''}` : ''}`}>
+        {demo && <div className="demo-bar">{demo.bar}</div>}
+        {demo && control && touch && (
+          <button className="pill-btn demo-keys" title="Tastatur" onClick={() => keyInput.current?.focus()}>⌨ Tastatur</button>
+        )}
         <div ref={host} className="screen-host" />
         {phase !== 'live' && (
           <div className="screen-message">
@@ -240,7 +258,7 @@ export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim S
             )}
           </div>
         )}
-        {phase === 'live' && (
+        {phase === 'live' && !demo && (
           <div className="screen-toolbar">
             {control && onDone ? (
               <button className="pill-btn on" onClick={() => { giveBack(); onDone() }}>Fertig</button>
@@ -259,7 +277,7 @@ export function ScreenView({ bot, onDone, inline }: { bot: Bot; /** Zeigt beim S
             )}
           </div>
         )}
-        {phase === 'live' && control && <div className="screen-badge">Du steuerst gerade</div>}
+        {phase === 'live' && control && !demo && <div className="screen-badge">Du steuerst gerade</div>}
         {control && touch && (
           <input
             ref={keyInput}

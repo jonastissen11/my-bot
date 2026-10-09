@@ -6,6 +6,7 @@ import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
 import { LoginCard } from './LoginCard'
 import { SkillEditor, SkillIcon } from './Skills'
+import { DemoRecorder } from './Demo'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog } from './RoutinesTab'
 import { useLongPress } from './mobile'
@@ -204,6 +205,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   // Private Skills fürs /-Menü und für die Anzeige von Skill-Aufrufen; skillEdit öffnet den Editor
   const [skills, setSkills] = useState<Skill[]>([])
   const [skillEdit, setSkillEdit] = useState<string | null>(null)
+  // „Eine Aufgabe beibringen“: Aufnahme auf dem Bildschirm des Bots
+  const [demoOpen, setDemoOpen] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
   const [slashClosed, setSlashClosed] = useState(false)
   const [files, setFiles] = useState<Pending[]>([])
@@ -619,7 +622,13 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                     <span>{(parseQuestion(quoted)?.text || quoted.content).replace(/\s+/g, ' ').slice(0, 140)}</span>
                   </button>
                 )}
-                {(() => {
+                {m.source?.startsWith('demo:') && (
+                  <>
+                    <Rich text={m.content} bots={bots} />
+                    <strong className="demo-learn"><SkillIcon size={15} /> Aus Demonstration lernen</strong>
+                  </>
+                )}
+                {!m.source?.startsWith('demo:') && (() => {
                   const call = skillCall(m.content)
                   return call ? (
                     <>
@@ -797,7 +806,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             title="Anhängen"
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
-              setMenu({ x: r.left, y: r.top - (group ? bots.length + 1 : 1) * 40 - 20 })
+              setMenu({ x: r.left, y: r.top - (group ? bots.length + 1 : 2) * 40 - 20 })
             }}
           >
             ＋
@@ -896,11 +905,13 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           onClose={() => setMenu(null)}
           items={[
             { label: 'Datei anhängen', icon: '📎', onClick: () => fileInput.current?.click() },
+            ...(!group && bots[0] ? [{ label: 'Eine Aufgabe beibringen', icon: '🔴', onClick: () => setDemoOpen(true) }] : []),
             ...(group ? bots.map((b, i) => ({ label: `@${b.name} ansprechen`, icon: '', divider: i === 0, onClick: () => mention(b) })) : []),
           ]}
         />
       )}
 
+      {demoOpen && bots[0] && <DemoRecorder bot={bots[0]} onClose={() => { setDemoOpen(false); load() }} />}
       {skillEdit && (
         <SkillEditor
           skillId={skillEdit}

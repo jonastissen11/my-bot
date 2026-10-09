@@ -18,6 +18,7 @@ import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { createSkill, deleteSkill, listSkills, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
+import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
@@ -616,6 +617,7 @@ function previewText(content: string, source: string | null): string {
   if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
+  if (source?.startsWith('demo:')) return 'Du: Aus Demonstration lernen'
   const call = parseSkillCall(content)
   if (call) return `🧩 ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
@@ -725,6 +727,45 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
   const instruction = call ? skillInstruction(call.skill, call.rest, userName()) : undefined
   startRound({ chat, bots, content, attachments, userName: userName(), replyTo, instruction })
   return { ok: true }
+})
+
+// ---------- Aufgabe beibringen (Aufnahme im Browser des Bots, siehe demo.ts) ----------
+
+app.get<{ Params: { id: string } }>('/api/bots/:id/demo', async (req) => ({ demo: demoOf(req.params.id) }))
+
+app.post<{ Params: { id: string } }>('/api/bots/:id/demo/start', async (req, reply) => {
+  const dm = dmChatOf(req.params.id)
+  if (!dm) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  if (isRunning(dm.id)) return reply.code(409).send({ error: 'Der Bot arbeitet gerade. Warte kurz, bis er fertig ist.' })
+  try {
+    return await startDemo(req.params.id, dm.id)
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+/** Aufnahme beenden: abbrechen (alles gelöscht) oder auswerten lassen (Lernauftrag an den Bot). */
+app.post<{ Params: { id: string }; Body: { cancel?: boolean } }>('/api/bots/:id/demo/stop', async (req, reply) => {
+  let result
+  try {
+    result = await stopDemo(req.params.id, { cancel: !!req.body?.cancel })
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+  if (!result) return { cancelled: true }
+  const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', result.chatId)
+  if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
+  if (isRunning(chat.id)) return reply.code(409).send({ error: 'Der Bot arbeitet gerade. Die Aufnahme liegt in seinem Ordner unter ' + result.dir })
+  startRound({
+    chat,
+    bots: botsOfChat(chat.id),
+    content: 'Die Aufnahme ist abgeschlossen. Lerne die Aufgabe daraus.',
+    source: `demo:${result.dir}`,
+    userName: userName(),
+    to: req.params.id,
+    instruction: demoInstruction(result, userName()),
+  })
+  return { steps: result.events.length }
 })
 
 // ---------- Private Skills ----------
