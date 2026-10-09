@@ -155,6 +155,8 @@ interface Props {
   rightOpen: boolean
   onToggleRight: () => void
   onChanged: () => void
+  /** Aus der Suche: diese Nachricht anspringen bzw. diese Routine öffnen. */
+  focus?: { messageId?: string; routineId?: string; at: number }
 }
 
 interface Speaker {
@@ -192,7 +194,7 @@ export function activityText(step: Step): string {
   }
 }
 
-export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged }: Props) {
+export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   const [input, setInput] = useState('')
   const [running, setRunning] = useState(false)
@@ -223,6 +225,32 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const longPress = useLongPress()
 
   /** Öffnet die Routine eines Bots dieses Chats zum Bearbeiten (die Nachricht kennt nur ihren Namen). */
+  // Suchtreffer: Nachricht kurz hervorheben, Routine im Bearbeiten-Dialog öffnen
+  const loaded = !!chat
+  useEffect(() => {
+    if (!focus || !loaded) return
+    if (focus.messageId) {
+      const timer = setTimeout(() => {
+        const el = document.getElementById(`msg-${focus.messageId}`)
+        if (!el) return
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        el.classList.add('flash')
+        setTimeout(() => el.classList.remove('flash'), 2200)
+      }, 150)
+      return () => clearTimeout(timer)
+    }
+    if (focus.routineId) {
+      ;(async () => {
+        for (const b of chat?.bots ?? []) {
+          const found = (await api.routines(b.id).catch(() => [])).find((r) => r.id === focus.routineId)
+          if (found) return setRoutineEdit({ routine: found })
+        }
+        setRoutineError('Diese Routine gibt es nicht mehr.')
+        setTimeout(() => setRoutineError(''), 4000)
+      })()
+    }
+  }, [focus?.at, loaded])
+
   const openRoutine = async (name: string) => {
     setRoutineError('')
     for (const b of chat?.bots ?? []) {
