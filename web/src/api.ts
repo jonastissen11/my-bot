@@ -436,9 +436,11 @@ export const api = {
     request<{ status: string }>(`/messages/${messageId}/login`, json('POST', body)),
   react: (messageId: string, emoji: string) => request<{ reactions: string[] }>(`/messages/${messageId}/reactions`, json('POST', { emoji })),
   /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */
-  /** Schickt eine Aufnahme (WAV) zur Spracherkennung im Arbeitsrechner und liefert den erkannten Text. */
-  dictate: async (wav: Blob): Promise<string> => {
-    const res = await fetch('/api/dictation', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav })
+  /** Schickt eine Aufnahme (WAV) zur Spracherkennung im Arbeitsrechner und liefert den erkannten Text. `prompt`: Vorwort (Namen, Text davor). */
+  dictate: async (wav: Blob, prompt = ''): Promise<string> => {
+    // Das Vorwort steht im Kopf statt in der Adresse, damit es nicht im Server-Log landet (kodiert, Köpfe vertragen nur ASCII)
+    const headers = { 'Content-Type': 'audio/wav', ...(prompt ? { 'X-Dictation-Prompt': encodeURIComponent(prompt) } : {}) }
+    const res = await fetch('/api/dictation', { method: 'POST', headers, body: wav })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || `Fehler ${res.status}`)
     return (data as { text: string }).text
