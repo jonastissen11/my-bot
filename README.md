@@ -133,6 +133,7 @@ My Bot läuft im Browser jedes Geräts. Am Handy zeigt die Oberfläche eine Spal
 
 - Jeder Teammate hat **einen** dauerhaften Chat. Gruppen sind eigene Unterhaltungen.
 - `＋` oben links öffnet die „An:“-Leiste: neuer Bot, neue Gruppe oder direkt einen Chat öffnen (Tippen filtert, Pfeiltasten + Enter). Rechtsklick auf eine Unterhaltung: anheften, verschieben (auch in eigene Bereiche), ungelesen, umbenennen, ausblenden.
+- **Schmale Seitenleiste** (am Computer, wie bei Grok Bot): Knopf oben in der Seitenleiste oder **Strg+B** (Mac: ⌘B) klappt sie auf eine Leiste nur mit den Avataren ein (angeheftete, Gruppen, Bots und eigene Bereiche durch Linien getrennt, Name beim Drüberfahren, Punkt bei Ungelesenem); unten Neuer Chat, Apps verbinden und Einstellungen. Gilt pro Gerät.
 - Rechtes Panel: bei Bots *Details* (Routinen und Einstellungen) · *Bibliothek* · *Computer*, bei Gruppen *Details* · *Bibliothek* (`/shared`) · *Mitglieder*.
 - Avatar unten links: Einstellungen (dein Name) und Abmelden.
 

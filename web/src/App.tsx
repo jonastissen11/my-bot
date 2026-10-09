@@ -34,6 +34,33 @@ export function App() {
   const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('activeChat'))
   const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('rightOpen') === '1' && !isMobileNow())
+  // Schmale Seitenleiste nur mit Avataren (am Computer); Strg+B schaltet um, gilt pro Gerät
+  const [narrow, setNarrow] = useState(() => {
+    try {
+      return localStorage.getItem('mybot.sidebarNarrow') === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleNarrow = () =>
+    setNarrow((v) => {
+      try {
+        localStorage.setItem('mybot.sidebarNarrow', v ? '0' : '1')
+      } catch {
+        // ohne Speicher gilt es nur bis zum Neuladen
+      }
+      return !v
+    })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        toggleNarrow()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -152,7 +179,7 @@ export function App() {
   if (auth === 'needed') return <LoginScreen onLogin={login} />
 
   return (
-    <div className={`app ${mobile ? `mobile ${mobileChat ? 'show-chat' : 'show-list'}` : ''} ${active && rightOpen ? 'with-right' : ''}`}>
+    <div className={`app ${mobile ? `mobile ${mobileChat ? 'show-chat' : 'show-list'}` : ''} ${active && rightOpen ? 'with-right' : ''} ${narrow && !mobile ? 'narrow-side' : ''}`}>
       {error && <div className="banner top-banner">{error}</div>}
       {mobile && palette}
       <Sidebar
@@ -169,6 +196,8 @@ export function App() {
         onRename={(conversation) => setDialog({ type: 'rename', conversation })}
         onRenameSection={(section) => setDialog({ type: 'renameSection', section })}
         onOpenConnections={() => setDialog({ type: 'connections' })}
+        narrow={narrow && !mobile}
+        onToggleNarrow={mobile ? undefined : toggleNarrow}
       />
 
       <main>
