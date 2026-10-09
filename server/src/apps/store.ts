@@ -1,6 +1,8 @@
 import { db } from '../db.js'
 import type { McpServers } from '../providers/mcp.js'
 import { googleClient, googleConfigured, googleServer, revokeGoogle } from './google.js'
+import { appTools, disabledTools, gatedServer, type AppTool } from './tools.js'
+import { APP_SKILLS } from './skills.js'
 import { authorizationUrl, exchangeCode, needsRefresh, refreshTokens, registerClient, supportsSelfRegistration, type OAuthClient, type OAuthTokens } from './oauth.js'
 
 // Apps, die My Bot selbst verbindet und den Bots aller Anbieter (Claude, ChatGPT, Google) als MCP-Server mitgibt.
@@ -103,6 +105,10 @@ CREATE TABLE IF NOT EXISTS bot_apps (
   PRIMARY KEY (bot_id, app_id)
 );
 `)
+// Gesperrte Werkzeuge pro App (JSON-Liste der Namen, siehe tools.ts)
+if (!(db.prepare('PRAGMA table_info(apps)').all() as { name: string }[]).some((c) => c.name === 'disabled_tools')) {
+  db.exec("ALTER TABLE apps ADD COLUMN disabled_tools TEXT NOT NULL DEFAULT '[]'")
+}
 
 interface AppRow {
   id: string
@@ -134,6 +140,8 @@ export interface AppView extends Omit<AppDef, 'url'> {
   connectedAt: number | null
   error: string
   botIds: string[]
+  /** Skills, die die App mitbringt (siehe apps/skills.ts). */
+  skills: { slug: string; name: string; description: string }[]
 }
 
 export function listApps(): AppView[] {
@@ -146,7 +154,8 @@ export function listApps(): AppView[] {
       : d.google
         ? soon ? 'no' : 'yes'
         : !url || soon ? 'no' : (availability.get(d.id)?.value ?? 'unknown')
-    return { ...d, soon, available, connected, connectedAt: r?.connected_at ?? null, error: r?.error ?? '', botIds: botIdsOf(d.id) }
+    const skills = (APP_SKILLS[d.id] ?? []).map(({ slug, name, description }) => ({ slug, name, description }))
+    return { ...d, soon, available, connected, connectedAt: r?.connected_at ?? null, error: r?.error ?? '', botIds: botIdsOf(d.id), skills }
   })
 }
 
@@ -236,20 +245,36 @@ async function freshTokens(appId: string): Promise<OAuthTokens | null> {
 export const appToken = async (appId: string): Promise<string | null> => (await freshTokens(appId))?.accessToken ?? null
 
 /** Die Apps, die ein Bot benutzen darf und die verbunden sind, als MCP-Server mit frischem Token. */
-export async function appServersFor(botId: string): Promise<{ servers: McpServers; labels: string[]; ids: string[] }> {
+export async function appServersFor(botId: string): Promise<{ servers: McpServers; labels: string[]; ids: string[]; blocked: string[] }> {
   const allowed = (db.prepare('SELECT app_id FROM bot_apps WHERE bot_id = ?').all(botId) as { app_id: string }[]).map((r) => r.app_id)
   const servers: McpServers = {}
   const labels: string[] = []
   const ids: string[] = []
   const google: Record<string, string> = {}
+  const blocked: string[] = []
   for (const app of CATALOG.filter((a) => (a.url || a.google) && allowed.includes(a.id))) {
     const tokens = await freshTokens(app.id)
     if (!tokens) continue
+    const off = disabledTools(app.id)
+    blocked.push(...off)
     if (app.google) google[app.id] = tokens.accessToken
-    else servers[app.id] = { type: 'http', url: app.url!, headers: { Authorization: `Bearer ${tokens.accessToken}` } }
+    else {
+      const headers = { Authorization: `Bearer ${tokens.accessToken}` }
+      // Gesperrte Werkzeuge: über den Vermittler, der sie herausfiltert; sonst direkt
+      servers[app.id] = off.length ? gatedServer(app.url!, headers, off) : { type: 'http', url: app.url!, headers }
+    }
     labels.push(app.label)
     ids.push(app.id)
   }
-  if (Object.keys(google).length) servers.google = googleServer(google)
-  return { servers, labels, ids }
+  if (Object.keys(google).length) servers.google = googleServer(google, blocked)
+  return { servers, labels, ids, blocked }
+}
+
+/** Werkzeuge einer App mit ihrem Schalter (für den Marketplace). */
+export async function toolsOfApp(appId: string): Promise<(AppTool & { enabled: boolean })[]> {
+  const app = def(appId)
+  if (!app) throw new Error('Unbekannte App')
+  const off = new Set(disabledTools(appId))
+  const tools = await appTools(appId, !!app.google, app.url, () => appToken(appId))
+  return tools.map((t) => ({ ...t, enabled: !off.has(t.name) }))
 }

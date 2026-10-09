@@ -19,7 +19,7 @@ import { describeAction, eventTitle, type ApprovalAction } from './apps/google.j
 import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { waitForMaintenance } from './maintenance.js'
-import { listSkills, saveSkillFromBot } from './skills.js'
+import { allSkills, saveSkillFromBot } from './skills.js'
 
 /** Link auf einen Skill, den ein Bot gespeichert hat (unter seiner Antwort). */
 export interface SkillLink {
@@ -175,11 +175,11 @@ export async function runRound(opts: {
 
     try {
       // Apps nur im Arbeitsrechner: dort laufen die Werkzeuge, auf dem PC antworten die Bots nur mit Text
-      const apps = exec.sandboxed ? await appServersFor(bot.id) : { servers: {}, labels: [], ids: [] as string[] }
+      const apps = exec.sandboxed ? await appServersFor(bot.id) : { servers: {}, labels: [], ids: [] as string[], blocked: [] as string[] }
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail'), gcal: apps.ids.includes('gcal'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(listSkills().map((s) => [s.slug, s.instructions])) }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])) }) }
         : {}
       const toolCalls: ToolCall[] = []
       const history = db

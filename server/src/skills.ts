@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { db } from './db.js'
 import { changed } from './events.js'
+import { APP_SKILLS } from './apps/skills.js'
 
 // Private Skills (wie bei Grok Bot): Rezepte für wiederkehrende Aufgaben mit Name, Beschreibung und Anweisungen. Sie gehören dir und
 // stehen allen deinen Bots zur Verfügung. Du startest einen Skill im Chat mit „/name“; Bots legen Skills auf Wunsch selbst an
@@ -17,7 +18,33 @@ export interface Skill {
   created_by: string | null
   created_at: number
   updated_at: number
+  /** Gehört zu dieser App (siehe apps/skills.ts); nicht bearbeitbar. */
+  app?: string
 }
+
+// ---------- Skills der Apps ----------
+
+const query = <T>(sql: string, ...params: string[]): T[] => {
+  try {
+    return db.prepare(sql).all(...params) as unknown as T[]
+  } catch {
+    return [] // Tabelle der Apps gibt es (noch) nicht
+  }
+}
+/** Verbundene Apps, insgesamt oder die, die ein Bot benutzen darf. */
+const connectedApps = (botId?: string): string[] =>
+  botId
+    ? query<{ id: string }>('SELECT a.id FROM apps a JOIN bot_apps b ON b.app_id = a.id WHERE a.tokens IS NOT NULL AND b.bot_id = ?', botId).map((r) => r.id)
+    : query<{ id: string }>('SELECT id FROM apps WHERE tokens IS NOT NULL').map((r) => r.id)
+
+export function appSkills(appIds: string[]): Skill[] {
+  return appIds.flatMap((app) =>
+    (APP_SKILLS[app] ?? []).map((s) => ({ id: `app:${s.slug}`, slug: s.slug, name: s.name, description: s.description, instructions: s.instructions, created_by: null, created_at: 0, updated_at: 0, app })),
+  )
+}
+
+/** Private Skills und die der verbundenen Apps (mit botId: nur Apps, die dieser Bot benutzen darf). */
+export const allSkills = (botId?: string): Skill[] => [...listSkills(), ...appSkills(connectedApps(botId))]
 
 export const MAX_NAME = 60
 export const MAX_DESCRIPTION = 300
@@ -42,7 +69,8 @@ export function slugify(name: string): string {
 
 export const listSkills = (): Skill[] => db.prepare('SELECT * FROM skills ORDER BY name COLLATE NOCASE').all() as unknown as Skill[]
 export const getSkill = (id: string): Skill | undefined => db.prepare('SELECT * FROM skills WHERE id = ?').get(id) as unknown as Skill | undefined
-export const skillBySlug = (slug: string): Skill | undefined => db.prepare('SELECT * FROM skills WHERE slug = ?').get(slug) as unknown as Skill | undefined
+export const skillBySlug = (slug: string): Skill | undefined =>
+  (db.prepare('SELECT * FROM skills WHERE slug = ?').get(slug) as unknown as Skill | undefined) ?? appSkills(connectedApps()).find((s) => s.slug === slug)
 
 interface SkillInput {
   name?: string
@@ -62,7 +90,7 @@ function clean(input: SkillInput, current?: Skill) {
   const slug = slugify(name)
   if (!slug) throw new Error('Der Name braucht Buchstaben oder Ziffern')
   if (RESERVED.has(slug)) throw new Error(`„/${slug}“ ist schon vergeben`)
-  const clash = skillBySlug(slug)
+  const clash = (db.prepare('SELECT * FROM skills WHERE slug = ?').get(slug) as unknown as Skill | undefined) ?? appSkills(Object.keys(APP_SKILLS)).find((s) => s.slug === slug)
   if (clash && clash.id !== current?.id) throw new Error(`Es gibt schon einen Skill „${clash.name}“`)
   return { name, slug, description, instructions }
 }
@@ -96,7 +124,7 @@ export function deleteSkill(id: string): void {
 
 /** Ein Bot speichert einen Skill: gleicher Name = überarbeiten, sonst neu. */
 export function saveSkillFromBot(botId: string, input: Required<SkillInput>): { skill: Skill; created: boolean } {
-  const existing = skillBySlug(slugify(input.name))
+  const existing = db.prepare('SELECT * FROM skills WHERE slug = ?').get(slugify(input.name)) as unknown as Skill | undefined
   if (existing) return { skill: updateSkill(existing.id, input)!, created: false }
   return { skill: createSkill(input, botId), created: true }
 }

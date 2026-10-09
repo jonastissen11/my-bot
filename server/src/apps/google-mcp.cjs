@@ -559,7 +559,14 @@ function toolsFor(app, token, base) {
 // ---------- MCP über stdin/stdout ----------
 
 function serve(tokens) {
-  const tools = Object.entries(tokens).flatMap(([app, token]) => toolsFor(app, token, process.env.GOOGLE_API_BASE))
+  // Werkzeuge, die Jonas in My Bot abgeschaltet hat, gibt es hier gar nicht
+  let blocked = []
+  try {
+    blocked = JSON.parse(process.env.MYBOT_BLOCKED || '[]')
+  } catch {}
+  const tools = Object.entries(tokens)
+    .flatMap(([app, token]) => toolsFor(app, token, process.env.GOOGLE_API_BASE))
+    .filter((t) => !blocked.includes(t.name))
   const send = (m) => process.stdout.write(JSON.stringify(m) + '\n')
   const handle = async (m) => {
     const ok = (result) => send({ jsonrpc: '2.0', id: m.id, result })

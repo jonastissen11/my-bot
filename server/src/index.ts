@@ -17,10 +17,11 @@ import { rememberedModel, setSetting, userName } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
-import { createSkill, deleteSkill, listSkills, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
+import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
-import { search } from './search.js'
-import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect } from './apps/store.js'
+import { plainText, search } from './search.js'
+import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect, toolsOfApp } from './apps/store.js'
+import { setDisabledTools } from './apps/tools.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
 import { botsOfChat, dmChatOf } from './chats.js'
@@ -309,6 +310,21 @@ app.put<{ Params: { id: string }; Body: { botIds?: string[] } }>('/api/apps/:id/
   } catch (e) {
     return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
   }
+})
+
+/** Werkzeuge einer App mit Schalter (Grok-Bot-Ansicht „N von M aktiviert“). Abgeschaltete sieht kein Bot. */
+app.get<{ Params: { id: string } }>('/api/apps/:id/tools', async (req, reply) => {
+  try {
+    return await toolsOfApp(req.params.id)
+  } catch (e) {
+    return reply.code(400).send({ error: `Die Werkzeuge ließen sich nicht abrufen: ${e instanceof Error ? e.message : e}` })
+  }
+})
+
+app.put<{ Params: { id: string }; Body: { disabled?: string[] } }>('/api/apps/:id/tools', async (req, reply) => {
+  if (!listApps().some((a) => a.id === req.params.id)) return reply.code(404).send({ error: 'Unbekannte App' })
+  setDisabledTools(req.params.id, Array.isArray(req.body?.disabled) ? req.body.disabled.map(String) : [])
+  return { ok: true }
 })
 
 // ---------- Arbeitsrechner (Docker) ----------
@@ -622,7 +638,7 @@ function previewText(content: string, source: string | null): string {
   const call = parseSkillCall(content)
   if (call) return `🧩 ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
-  if (!m) return content
+  if (!m) return plainText(content)
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
   return m[1] === 'reply' ? `Antwort an ${name}` : m[1] === 'result' ? 'Antwort von Teammate erhalten' : `Nachricht von ${name}`
 }
@@ -775,7 +791,7 @@ app.get<{ Querystring: { q?: string } }>('/api/search', async (req) => search(St
 
 // ---------- Private Skills ----------
 
-app.get('/api/skills', async () => listSkills())
+app.get('/api/skills', async () => allSkills())
 
 app.post<{ Body: { name?: string; description?: string; instructions?: string } }>('/api/skills', async (req, reply) => {
   try {

@@ -96,6 +96,8 @@ export interface Skill {
   created_by: string | null
   created_at: number
   updated_at: number
+  /** Gehört zu dieser App; nicht bearbeitbar. */
+  app?: string
 }
 /** Link auf einen Skill, den ein Bot gespeichert hat. */
 export interface SkillLink {
@@ -235,6 +237,16 @@ export interface AppInfo {
   connectedAt: number | null
   error: string
   botIds: string[]
+  /** Skills, die die App mitbringt. */
+  skills: { slug: string; name: string; description: string }[]
+}
+/** Ein Werkzeug einer App mit seinem Schalter. */
+export interface AppTool {
+  name: string
+  title: string
+  description: string
+  readOnly: boolean
+  enabled: boolean
 }
 export type ProviderStatus = { mode: 'computer' | 'host'; providers: Record<string, { ok: boolean; detail: string }> }
 export interface ComputerStatus {
@@ -321,6 +333,8 @@ export const api = {
   providerStatus: () => request<ProviderStatus>('/providers/status'),
   apps: () => request<AppInfo[]>('/apps'),
   appIconUrl: (id: string) => `/api/apps/${encodeURIComponent(id)}/icon`,
+  appTools: (id: string) => request<AppTool[]>(`/apps/${id}/tools`),
+  setAppTools: (id: string, disabled: string[]) => request<unknown>(`/apps/${id}/tools`, json('PUT', { disabled })),
   connectApp: (id: string) => request<{ url: string }>(`/apps/${id}/connect`, { method: 'POST' }),
   disconnectApp: (id: string) => request<unknown>(`/apps/${id}`, { method: 'DELETE' }),
   setAppBots: (id: string, botIds: string[]) => request<unknown>(`/apps/${id}/bots`, json('PUT', { botIds })),

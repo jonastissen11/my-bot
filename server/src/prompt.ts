@@ -5,7 +5,7 @@ import type { Step } from './providers/types.js'
 import { readMemory } from './memory.js'
 import { parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
-import { listSkills, parseSkillCall } from './skills.js'
+import { allSkills, parseSkillCall } from './skills.js'
 
 const HISTORY_LIMIT = 40
 
@@ -253,14 +253,14 @@ function routineList(bot: Bot): string {
 }
 
 /** Die privaten Skills (Kurzname und wann sie passen); die Anweisungen holt sich der Bot mit skill_verwenden. */
-function skillList(): string {
-  const list = listSkills()
+function skillList(bot: Bot): string {
+  const list = allSkills(bot.id)
   if (!list.length) return ''
   return `Private Skills:\n${list.map((s) => `- ${s.slug}: ${s.name}${s.description ? ` – ${s.description}` : ''}`).join('\n')}\n\n`
 }
 
 const closing = (bot: Bot, instruction?: string) =>
-  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${skillList()}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${skillList(bot)}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
 
 /** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
 export function buildPrompt(opts: PromptOptions): string {
