@@ -802,3 +802,36 @@ describe('Private Skills', async () => {
     assert.equal(bad.result.isError, true)
   })
 })
+
+describe('Aufgabe beibringen', async () => {
+  const { describeDemo, demoInstruction } = await import('../src/demo.js')
+  const events = [
+    { t: 0, type: 'page' as const, url: 'https://example.com/', title: 'Start', shot: 'schritt-01.jpg' },
+    { t: 3000, type: 'click' as const, tag: 'a', text: 'Anmelden', href: 'https://example.com/login', shot: 'schritt-02.jpg' },
+    { t: 7000, type: 'input' as const, field: 'Benutzer', value: 'tomsmith' },
+    { t: 9000, type: 'key' as const, key: 'Enter', field: 'Passwort', value: '(Passwort, nicht aufgezeichnet)' },
+    { t: 9200, type: 'click' as const, tag: 'button', text: 'Login' },
+    { t: 9300, type: 'input' as const, field: 'Passwort', value: '(Passwort, nicht aufgezeichnet)' },
+    { t: 75000, type: 'page' as const, url: 'Endstand', shot: 'schritt-03.jpg' },
+  ]
+
+  it('macht aus den Ereignissen einen lesbaren Ablauf, ohne doppelte Schritte', () => {
+    const text = describeDemo(events)
+    assert.match(text, /1\. \(0:00\) Seite geladen: „Start“ \(https:\/\/example\.com\/\) \[Foto: schritt-01\.jpg\]/)
+    assert.match(text, /2\. \(0:03\) Klick auf Link „Anmelden“ → https:\/\/example\.com\/login/)
+    assert.match(text, /3\. \(0:07\) Eingabe in „Benutzer“: „tomsmith“/)
+    assert.match(text, /4\. \(0:09\) Enter gedrückt im Feld „Passwort“/)
+    // Klick auf den Absenden-Knopf direkt nach Enter fällt weg, ebenso die Eingabe, die Enter schon enthält
+    assert.doesNotMatch(text, /Klick auf Knopf „Login“/)
+    assert.match(text, /5\. \(1:15\) Endstand der Aufnahme/)
+    assert.equal(text.split('\n').length, 5)
+  })
+
+  it('der Lernauftrag verlangt einen Skill nur aus echten Schritten', () => {
+    const text = demoInstruction({ dir: 'Aufnahmen/2026-10-09_11-30-00', events, durationMs: 75000 }, 'Jonas')
+    assert.match(text, /Aufnahme von Jonas \(1:15 Minuten\)/)
+    assert.match(text, /Aufnahmen\/2026-10-09_11-30-00\//)
+    assert.match(text, /skill_speichern/)
+    assert.match(text, /Nimm nur Schritte auf, die in der Aufnahme vorkommen/)
+  })
+})

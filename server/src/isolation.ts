@@ -34,6 +34,9 @@ const asRoot = (script: string, env: Record<string, string>) =>
 export const PREPARE_SCRIPT = `
 set -e
 U=bot$SLOT; ID=$((10000 + SLOT)); P=/home/node/profiles/$BOT; H=$P/home; W=/workspaces/$BOT
+# Der Browser der Bots speichert keine Passwörter (sonst lägen deine Eingaben aus dem sicheren Formular in seinem Profil)
+mkdir -p /etc/chromium/policies/managed
+[ -f /etc/chromium/policies/managed/mybot.json ] || echo '{"PasswordManagerEnabled":false,"PasswordLeakDetectionEnabled":false}' > /etc/chromium/policies/managed/mybot.json
 command -v setfacl >/dev/null && command -v useradd >/dev/null || exit 3
 mkdir -p "$H" "$W"
 # Unterstützt das Dateisystem der Bot-Ordner ACLs? (Windows-Ordner in Docker Desktop nicht) Vorher nichts verändern.

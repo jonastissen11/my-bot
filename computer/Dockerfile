@@ -29,6 +29,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake \
     && curl -fsSL -o /opt/whisper/model.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${WHISPER_MODEL} \
     && apt-get purge -y cmake && apt-get autoremove -y && rm -rf /tmp/whisper /var/lib/apt/lists/*
 
+# Der Browser der Bots speichert keine Passwörter (siehe sicheres Formular in server/src/logins.ts)
+RUN mkdir -p /etc/chromium/policies/managed \
+    && echo '{"PasswordManagerEnabled":false,"PasswordLeakDetectionEnabled":false}' > /etc/chromium/policies/managed/mybot.json
+
 COPY mybot-screen.sh /usr/local/bin/mybot-screen
 RUN chmod +x /usr/local/bin/mybot-screen
 
