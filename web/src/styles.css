@@ -785,3 +785,26 @@ html.theme-apple .slash-menu { background: var(--glass-bg); border-color: var(--
   .skill-body { padding: 12px 18px 16px; }
   .skill-head { flex-wrap: wrap; }
 }
+
+/* ---------- Schmale Seitenleiste (nur Avatare, Strg+B) ---------- */
+.app.narrow-side { grid-template-columns: 76px 1fr; }
+.app.narrow-side.with-right { grid-template-columns: 76px 1fr 340px; }
+.sidebar.rail { align-items: center; }
+.rail-top { justify-content: center; padding: 14px 0 6px; width: 100%; }
+.desktop.mac .rail-top { padding-top: 44px; }
+.rail-scroll { width: 100%; padding-left: 0; padding-right: 0; display: flex; flex-direction: column; align-items: center; scrollbar-width: none; }
+.rail-scroll::-webkit-scrollbar { display: none; }
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; width: 100%; }
+.rail-group { position: relative; }
+.rail-group + .rail-group::before { content: ''; position: absolute; top: 0; left: 16px; right: 16px; border-top: 1px solid var(--border); }
+.rail-item { position: relative; width: 56px; height: 56px; display: grid; place-items: center; background: none; border: 0; border-radius: 14px; padding: 0; }
+.rail-item:hover { background: #151517; }
+.rail-item.active { background: var(--surface-2); }
+.rail-badge { position: absolute; top: 5px; right: 5px; }
+.rail-item .unread.rail-badge { border: 2px solid var(--side); width: 12px; height: 12px; }
+.rail-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0 16px; width: 100%; position: relative; }
+.rail-foot::before { content: ''; position: absolute; top: 0; left: 16px; right: 16px; border-top: 1px solid var(--border); }
+.rail-btn { width: 40px; height: 40px; border-radius: 12px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; font-size: 20px; }
+.rail-btn:hover { background: var(--surface); color: var(--text); }
+.desktop .rail-top { -webkit-app-region: drag; }
+.desktop .rail-top > * { -webkit-app-region: no-drag; }

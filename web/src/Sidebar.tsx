@@ -18,7 +18,26 @@ interface Props {
   onOpenConnections: () => void
   onSettings: () => void
   onLogout: () => void
+  /** Schmale Leiste nur mit den Avataren (am Computer, Strg+B). */
+  narrow?: boolean
+  onToggleNarrow?: () => void
 }
+
+/** Symbol für „Seitenleiste ein-/ausklappen“: Fenster mit Leiste links. */
+const SidebarIcon = () => (
+  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+    <rect x="3" y="4.5" width="18" height="15" rx="3" />
+    <path d="M9.5 4.5v15" />
+  </svg>
+)
+
+const StoreIcon = () => (
+  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+    <path d="M4 9.5 5.5 4.5h13L20 9.5" />
+    <path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" />
+    <path d="M5.5 11.5v8h13v-8" />
+  </svg>
+)
 
 /** Ein Abschnitt der Seitenleiste: die festen („Gruppen“, „Privat“) und deine eigenen Bereiche. */
 interface Block {
@@ -157,6 +176,59 @@ export function Sidebar(p: Props) {
     })
   }
 
+  const accountMenu = (e: React.MouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setMenu({
+      x: r.left,
+      y: r.top - 100,
+      items: [
+        { label: 'Einstellungen', icon: '⚙', onClick: p.onSettings },
+        { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
+      ],
+    })
+  }
+
+  // Schmale Leiste wie bei Grok Bot: nur Avatare, Bereiche durch Linien getrennt; Name beim Drüberfahren
+  if (p.narrow) {
+    const groups = [pinned, ...blocks.map((b) => b.items)].filter((g) => g.length > 0)
+    const railItem = (c: Conversation) => {
+      const members = botsOf(c)
+      return (
+        <button
+          key={c.id}
+          className={`rail-item ${c.id === p.activeId ? 'active' : ''}`}
+          title={c.title}
+          aria-label={c.title}
+          onClick={() => p.onSelect(c.id)}
+          onContextMenu={(e) => openMenu(e, c)}
+        >
+          {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={40} /> : <GroupAvatar bots={members} size={40} />}
+          {c.running ? <span className="spinner rail-badge" /> : c.unread && <span className="unread rail-badge" />}
+        </button>
+      )
+    }
+    return (
+      <aside className="sidebar rail">
+        <div className="side-top rail-top">
+          <button className="circle" title="Seitenleiste ausklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
+        </div>
+        <div className="side-scroll rail-scroll">
+          {groups.map((g, i) => (
+            <div key={i} className="rail-group">{g.map(railItem)}</div>
+          ))}
+        </div>
+        <footer className="rail-foot">
+          <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
+          <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
+          <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
+            <SettingsIcon size={38} />
+          </button>
+        </footer>
+        {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      </aside>
+    )
+  }
+
   // Bewusst Funktionen statt Komponenten: Sie dürfen bei einer Änderung nicht neu aufgebaut werden, sonst bricht das Ziehen ab.
   const renderRow = (c: Conversation) => {
     const members = botsOf(c)
@@ -254,6 +326,9 @@ export function Sidebar(p: Props) {
             onKeyDown={(e) => e.key === 'Escape' && setQuery(null)}
           />
         )}
+        {p.onToggleNarrow && query === null && (
+          <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
+        )}
         <button className="circle" title="Suchen" onClick={() => setQuery(query === null ? '' : null)}>⌕</button>
         <button className="circle" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
       </div>
@@ -309,22 +384,7 @@ export function Sidebar(p: Props) {
       </div>
 
       <footer className="side-foot">
-        <button
-          className="me"
-          title="Einstellungen"
-          aria-label="Einstellungen"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            setMenu({
-              x: r.left,
-              y: r.top - 100,
-              items: [
-                { label: 'Einstellungen', icon: '⚙', onClick: p.onSettings },
-                { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
-              ],
-            })
-          }}
-        >
+        <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
           <SettingsIcon size={38} />
         </button>
         <button className="connect" onClick={p.onOpenConnections}>
