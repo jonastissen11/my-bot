@@ -1,5 +1,5 @@
 # Baut die Mac-App (.dmg für Apple-Chip und Intel) auf einem Mac von GitHub.
-# - Bei Pull Requests, die die App betreffen: nur bauen (Probe), Dateien unter "Artifacts" im Lauf.
+# - Bei Pull Requests, die die App betreffen: nur bauen (Probe), ohne Dateien zu speichern (spart GitHub-Speicher).
 # - Von Hand (Actions → "Mac-App bauen" → "Run workflow"): bauen und als Release veröffentlichen,
 #   die .dmg-Dateien liegen dann unter "Releases" zum Herunterladen.
 # Die App ist nur ad-hoc signiert (kein Apple-Entwicklerkonto), macOS warnt deshalb beim ersten Öffnen.
@@ -47,12 +47,15 @@ jobs:
             codesign --verify --deep --strict --verbose=2 "$app"
           done
 
+      # Nur beim Veröffentlichen von Hand: Bei Pull Requests würde jeder Push ein paar hundert MB belegen (GitHub gibt nur 500 MB frei)
       - name: Als Artifact ablegen
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: My-Bot-Mac
           path: desktop/release/*.dmg
           if-no-files-found: error
+          retention-days: 3
 
       - name: Als Release veröffentlichen
         if: github.event_name == 'workflow_dispatch'
