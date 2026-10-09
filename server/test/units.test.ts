@@ -694,3 +694,50 @@ describe('Updates der KI-Programme', async () => {
     assert.deepEqual(newerClaudeModels(inCli, [...known, 'claude-opus-5-6', 'claude-sonnet-6-0']), [])
   })
 })
+
+describe('Bots ändern ihre eigenen Routinen', async () => {
+  const { db } = await import('../src/db.js')
+  const { applyRoutineEdit, createRoutine, routinesOf } = await import('../src/routines.js')
+  const { applyToolCalls, toolSpecs } = await import('../src/tools.js')
+  const { extractMarkers } = await import('../src/memory.js')
+  db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('r-bot', 'Günther', 'codex', 0), ('r-other', 'Achim', 'codex', 0)").run()
+  createRoutine('r-bot', 'Codex und Claude aktuell halten', 'Versionen prüfen', { type: 'daily', time: '06:00', days: [] })
+  createRoutine('r-other', 'Backup prüfen', 'Backup ansehen', { type: 'daily', time: '07:00', days: [] })
+  const mine = () => routinesOf('r-bot')[0]
+
+  it('das Werkzeug gibt es nur mit eigenen Routinen, und nur deren Namen sind erlaubt', () => {
+    assert.ok(!toolSpecs([]).some((t) => t.name === 'routine_aendern'))
+    const spec = toolSpecs([], { routines: ['Codex und Claude aktuell halten'] }).find((t) => t.name === 'routine_aendern')!
+    assert.deepEqual((spec.inputSchema.properties.name as { enum: string[] }).enum, ['Codex und Claude aktuell halten'])
+  })
+
+  it('pausieren, fortsetzen, Zeit und Aufgabe ändern, löschen', () => {
+    assert.match(applyRoutineEdit('r-bot', { name: 'codex und claude aktuell halten', action: 'pausieren', attrs: {} }), /pausiert/)
+    assert.equal(mine().enabled, 0)
+    applyRoutineEdit('r-bot', { name: 'Codex und Claude aktuell halten', action: 'fortsetzen', attrs: {} })
+    assert.equal(mine().enabled, 1)
+    assert.match(applyRoutineEdit('r-bot', { name: 'Codex und Claude aktuell halten', action: 'aendern', attrs: { at: '08:30', days: 'werktags' }, prompt: 'Nur berichten' }), /geändert/)
+    assert.deepEqual(JSON.parse(mine().schedule), { type: 'daily', time: '08:30', days: [1, 2, 3, 4, 5] })
+    assert.equal(mine().prompt, 'Nur berichten')
+    assert.throws(() => applyRoutineEdit('r-bot', { name: 'Codex und Claude aktuell halten', action: 'aendern', attrs: {} }), /Es fehlt/)
+    applyRoutineEdit('r-bot', { name: 'Codex und Claude aktuell halten', action: 'loeschen', attrs: {} })
+    assert.equal(routinesOf('r-bot').length, 0)
+  })
+
+  it('Routinen anderer Bots bleiben unangetastet', () => {
+    assert.throws(() => applyRoutineEdit('r-bot', { name: 'Backup prüfen', action: 'loeschen', attrs: {} }), /keine Routine/)
+    assert.equal(routinesOf('r-other').length, 1)
+  })
+
+  it('Werkzeugaufruf wird zur Änderung (Tage nur zusammen mit Uhrzeit)', () => {
+    const actions = applyToolCalls(
+      [
+        { id: '1', server: 'mybot', tool: 'routine_aendern', args: { name: 'X', aktion: 'aendern', uhrzeit: '09:00', tage: 'mo' } },
+        { id: '2', server: 'mybot', tool: 'routine_aendern', args: { name: 'X', aktion: 'aendern', tage: 'mo' } },
+        { id: '3', server: 'mybot', tool: 'routine_aendern', args: { name: 'X', aktion: 'kaputt' } },
+      ],
+      extractMarkers(''),
+    )
+    assert.deepEqual(actions.routineEdits.map((e) => e.attrs), [{ at: '09:00', days: 'mo' }, {}])
+  })
+})
