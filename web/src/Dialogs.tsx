@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { currentTheme, setTheme, type Theme } from './theme'
 import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
-import { BotForm } from './BotForm'
 import { LOGIN_COMMANDS } from './ComputerTab'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
@@ -13,19 +12,6 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
         {props.children}
       </div>
     </div>
-  )
-}
-
-export function NewBotDialog(props: { providers: ProviderInfo[]; onClose: () => void; onCreated: (chatId: string) => void }) {
-  return (
-    <Modal title="Neuer Teammate" onClose={props.onClose}>
-      <BotForm
-        bot={null}
-        providers={props.providers}
-        onCancel={props.onClose}
-        onSaved={(bot) => bot.chatId && props.onCreated(bot.chatId)}
-      />
-    </Modal>
   )
 }
 

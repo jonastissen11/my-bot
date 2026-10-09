@@ -5,6 +5,7 @@ import type { ApprovalAction } from './apps/google.js'
 import { makeQuestion, type Question } from './questions.js'
 import { makeLogin, makeScreenRequest } from './logins.js'
 import type { RoutineEdit } from './routines.js'
+import type { ProfileEdit } from './profile.js'
 
 // Werkzeuge von My Bot für die Bots (Teammate beauftragen, merken, Routine anlegen, Freigabe anfragen …).
 // Die CLIs rufen sie wie jedes andere Werkzeug auf. Der Arbeitsrechner darf den Server nicht erreichen (Firewall),
@@ -159,6 +160,21 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
         required: ['name', 'beschreibung', 'anweisungen'],
       },
       reply: 'Der Skill „{name}“ ist gespeichert und erscheint im /-Menü. Sag Jonas kurz Bescheid.',
+    },
+    {
+      name: 'profil_speichern',
+      description:
+        'Halte dein eigenes Profil fest: Name, Label (ein, zwei Wörter, erscheint neben deinem Namen) und Anweisungen (wie du dich verhalten sollst). ' +
+        'Nur beim Kennenlernen oder wenn Jonas dich darum bittet, nie von dir aus. Leere Felder bleiben, wie sie sind; Anweisungen ersetzen die bisherigen komplett, übernimm also Wichtiges daraus.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Neuer Name, ein Wort.' },
+          label: { type: 'string', description: 'Kurzes Label, z. B. „Recherche“.' },
+          anweisungen: { type: 'string', description: 'Vollständige Anweisungen in wenigen Sätzen.' },
+        },
+      },
+      reply: 'Dein Profil ist gespeichert. Bestätige Jonas kurz in deinen Worten.',
     },
     {
       name: 'frage_stellen',
@@ -335,6 +351,8 @@ export interface ToolActions {
   routineEdits: RoutineEdit[]
   /** Skills, die der Bot speichern will. */
   skills: { name: string; description: string; instructions: string }[]
+  /** Angaben des Bots über sich selbst (Name, Label, Anweisungen). */
+  profiles: ProfileEdit[]
   /** Anmeldungen im eigenen Browser (sicheres Formular). */
   logins: { service: string; mode: 'form' | 'screen' }[]
 }
@@ -346,7 +364,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], profiles: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -399,6 +417,11 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       case 'skill_speichern':
         if (str(a.name) && typeof a.anweisungen === 'string' && a.anweisungen.trim()) {
           actions.skills.push({ name: str(a.name), description: str(a.beschreibung), instructions: a.anweisungen.trim() })
+        }
+        break
+      case 'profil_speichern':
+        if (str(a.name) || str(a.label) || str(a.anweisungen)) {
+          actions.profiles.push({ name: str(a.name) || undefined, role: str(a.label) || undefined, instructions: str(a.anweisungen) || undefined })
         }
         break
       case 'freigabe_anfragen':

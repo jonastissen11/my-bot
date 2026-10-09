@@ -26,7 +26,7 @@ export function BotForm(props: {
     if (bot) api.memory(bot.id).then((m) => setMemory(m.content)).catch(() => {})
   }, [bot?.id])
 
-  const previewBot = { id: bot?.id ?? 'neu', color, shape }
+  const previewBot = { id: bot?.id ?? 'neu', color, shape, avatar: bot?.avatar }
 
   const save = async () => {
     setError('')
@@ -48,6 +48,24 @@ export function BotForm(props: {
     }
   }
 
+  /** Eigenes Bild: mittig quadratisch zuschneiden und auf 256 Pixel verkleinern, dann hochladen. */
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file || !bot) return
+    setError('')
+    try {
+      const img = await createImageBitmap(file)
+      const side = Math.min(img.width, img.height)
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 256
+      canvas.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256)
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
+      if (!blob) throw new Error('Das Bild konnte nicht verarbeitet werden')
+      props.onSaved(await api.uploadAvatar(bot.id, blob))
+    } catch (e) {
+      setError(e instanceof Error && e.name !== 'InvalidStateError' ? e.message : 'Das ist kein Bild, das ich öffnen kann')
+    }
+  }
+
   const remove = async () => {
     if (!bot || !confirm(`„${bot.name}“ samt Chat und Gedächtnis wirklich löschen?`)) return
     await api.deleteBot(bot.id)
@@ -57,7 +75,7 @@ export function BotForm(props: {
   return (
     <div className="form">
       <label>Name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus={!bot} /></label>
-      <label>Rolle<input value={role} onChange={(e) => setRole(e.target.value)} placeholder="z. B. Recherche, Trainer, Sekretärin" /></label>
+      <label>Label<input value={role} onChange={(e) => setRole(e.target.value)} maxLength={40} placeholder="z. B. Recherche, Trainer, Sekretärin" /></label>
       <label>
         Anweisungen
         <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={4} placeholder="Wie soll sich dieser Teammate verhalten?" />
@@ -89,6 +107,15 @@ export function BotForm(props: {
             </button>
           ))}
         </div>
+        {bot && (
+          <div className="photo-row">
+            <label className="pill-btn" title="Eigenes Bild statt der Figur">
+              Eigenes Bild …
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = '' }} />
+            </label>
+            {bot.avatar && <button type="button" className="pill-btn" onClick={() => api.removeAvatar(bot.id).then(props.onSaved).catch((e: Error) => setError(e.message))}>Zur Figur zurück</button>}
+          </div>
+        )}
         <div className="swatches">
           {PALETTE.map((c) => (
             <button key={c} type="button" className={`swatch ${botColor(previewBot) === c ? 'on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} title={c} />

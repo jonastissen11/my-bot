@@ -18,6 +18,7 @@ import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
+import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
 import { plainText, search } from './search.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect, toolsOfApp } from './apps/store.js'
@@ -512,6 +513,47 @@ app.delete<{ Params: { id: string } }>('/api/bots/:id', async (req) => {
   run("DELETE FROM chats WHERE kind = 'dm' AND id IN (SELECT chat_id FROM chat_bots WHERE bot_id = ?)", req.params.id)
   run('DELETE FROM bots WHERE id = ?', req.params.id)
   deleteBotFiles(req.params.id)
+  removeAvatar(req.params.id)
+  return { ok: true }
+})
+
+// ---------- Profilbild und Kennenlernen ----------
+
+app.get<{ Params: { id: string } }>('/api/bots/:id/avatar', async (req, reply) => {
+  const img = readAvatar(req.params.id)
+  if (!img) return reply.code(404).send({ error: 'Kein Profilbild' })
+  return reply
+    .header('Content-Type', img.mime)
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Content-Security-Policy', "sandbox; default-src 'none'")
+    .header('Cache-Control', 'private, max-age=86400')
+    .send(img.data)
+})
+
+app.put<{ Params: { id: string } }>('/api/bots/:id/avatar', async (req, reply) => {
+  if (!one('SELECT id FROM bots WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  const data = req.body as unknown
+  if (!Buffer.isBuffer(data) || data.length === 0) return reply.code(400).send({ error: 'Das Bild ist leer' })
+  try {
+    saveAvatar(req.params.id, data)
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+  return one<Bot>('SELECT * FROM bots WHERE id = ?', req.params.id)
+})
+
+app.delete<{ Params: { id: string } }>('/api/bots/:id/avatar', async (req, reply) => {
+  if (!one('SELECT id FROM bots WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  removeAvatar(req.params.id)
+  return one<Bot>('SELECT * FROM bots WHERE id = ?', req.params.id)
+})
+
+/** Neuer Bot sofort: Der Bot stellt sich vor und lernt den Nutzer im Chat kennen (Einsatzbereich, Name, Label). */
+app.post<{ Params: { id: string } }>('/api/bots/:id/onboarding', async (req, reply) => {
+  const dm = dmChatOf(req.params.id)
+  if (!dm) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  if (isRunning(dm.id)) return reply.code(409).send({ error: 'Der Bot arbeitet gerade' })
+  startRound({ chat: dm, bots: botsOfChat(dm.id), userName: userName(), to: req.params.id, source: 'onboarding', instruction: onboardingInstruction(userName()) })
   return { ok: true }
 })
 

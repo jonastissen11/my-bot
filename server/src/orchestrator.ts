@@ -20,6 +20,7 @@ import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { waitForMaintenance } from './maintenance.js'
 import { allSkills, saveSkillFromBot } from './skills.js'
+import { applyProfile } from './profile.js'
 
 /** Link auf einen Skill, den ein Bot gespeichert hat (unter seiner Antwort). */
 export interface SkillLink {
@@ -312,6 +313,15 @@ export async function runRound(opts: {
           upsert({ id: `routine-edit-${i}`, kind: 'tool', title: applyRoutineEdit(bot.id, edit), status: 'done' })
         } catch (e) {
           upsert({ id: `routine-edit-${i}`, kind: 'tool', title: `Routine „${edit.name}“ nicht geändert: ${e instanceof Error ? e.message : e}`, status: 'error' })
+        }
+      }
+
+      // Name, Label und Anweisungen, die der Bot über sich festhält (z. B. beim Kennenlernen)
+      for (const [i, p] of actions.profiles.entries()) {
+        try {
+          upsert({ id: `profile-${i}`, kind: 'tool', title: applyProfile(bot.id, p), status: 'done' })
+        } catch (e) {
+          upsert({ id: `profile-${i}`, kind: 'tool', title: `Profil nicht gespeichert: ${e instanceof Error ? e.message : e}`, status: 'error' })
         }
       }
 

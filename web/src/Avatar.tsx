@@ -44,7 +44,7 @@ function hash(text: string): number {
   return h
 }
 
-type Look = Pick<Bot, 'id' | 'color'> & { shape?: string }
+type Look = Pick<Bot, 'id' | 'color'> & { shape?: string; avatar?: string }
 
 export const botColor = (bot: Pick<Bot, 'id' | 'color'>): string => bot.color || DEFAULT_COLORS[hash(bot.id) % DEFAULT_COLORS.length]
 
@@ -63,6 +63,10 @@ const shapePath = (bot: Look) => SHAPES.find((s) => s.id === bot.shape)?.path ??
 
 /** Figur mit zwei Augen; Farbe und Form sind einstellbar, sonst stammen sie aus der Bot-ID. */
 export function Avatar({ bot, size = 40 }: { bot: Look; size?: number }) {
+  // Eigenes Profilbild statt der Figur (der Stand in der Adresse sorgt dafür, dass ein neues Bild sofort erscheint)
+  if (bot.avatar) {
+    return <img className="avatar avatar-photo" width={size} height={size} src={`/api/bots/${bot.id}/avatar?v=${bot.avatar}`} alt="" />
+  }
   return (
     <svg className="avatar" width={size} height={size} viewBox="0 0 100 100" aria-hidden>
       <path d={shapePath(bot)} fill={botColor(bot)} />
