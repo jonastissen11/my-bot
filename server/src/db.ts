@@ -89,6 +89,8 @@ addColumn('messages', 'reactions', 'TEXT') // JSON-Liste der Emoji-Reaktionen de
 addColumn('messages', 'reply_to', 'TEXT') // Nachricht, auf die der Nutzer antwortet
 addColumn('messages', 'login', 'TEXT') // JSON-Anmeldeanfrage eines Bots (sicheres Formular, siehe logins.ts)
 addColumn('chats', 'read_at', 'INTEGER NOT NULL DEFAULT 0') // zuletzt gelesen (für den „NEU“-Trenner)
+addColumn('messages', 'late', 'TEXT') // JSON {scheduledAt, reason}: die Routine lief später als geplant (siehe scheduler.ts)
+addColumn('routines', 'last_late', "TEXT NOT NULL DEFAULT ''") // JSON {scheduledAt, reason} des letzten Laufs, wenn er verspätet war
 addColumn('messages', 'skill', 'TEXT') // JSON {id, name, slug, created} eines Skills, den der Bot gespeichert hat
 
 // Früher gab es Claude-Aliasse („sonnet“ = immer die neueste). Jetzt feste Versionen, damit klar ist, welches Modell arbeitet.
@@ -132,6 +134,7 @@ export interface Routine {
   next_run_at: number | null
   last_run_at: number | null
   last_status: string
+  last_late?: string
   created_at: number
 }
 export interface Section {
@@ -154,5 +157,6 @@ export interface Message {
   reply_to?: string | null
   login?: string | null
   skill?: string | null
+  late?: string | null
   created_at: number
 }

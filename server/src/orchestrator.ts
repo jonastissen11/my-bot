@@ -83,10 +83,10 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest; skill?: SkillLink } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest; skill?: SkillLink; late?: string } = {},
 ): string {
   const id = randomUUID()
-  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, skill, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, skill, late, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     id,
     chatId,
     author,
@@ -100,6 +100,7 @@ function saveMessage(
     extra.replyTo ?? null,
     extra.login ? JSON.stringify(extra.login) : null,
     extra.skill ? JSON.stringify(extra.skill) : null,
+    extra.late ?? null,
     Date.now(),
   )
   changed()
@@ -129,6 +130,8 @@ export async function runRound(opts: {
   instruction?: string
   /** Nachricht, auf die der Nutzer antwortet. */
   replyTo?: string
+  /** JSON {scheduledAt, reason}, wenn eine Routine verspätet startet. */
+  late?: string
 }): Promise<void> {
   const { chat, bots, content, userName, signal, emit } = opts
 
@@ -136,7 +139,7 @@ export async function runRound(opts: {
   const mentioned = content ? findMentions(content, bots) : []
   const first = target ? [target] : mentioned.length ? mentioned : [lastResponder(chat.id, bots) ?? bots[0]]
   if (content || opts.attachments?.length) {
-    emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content ?? '', { source: opts.source, attachments: opts.attachments, replyTo: opts.replyTo }) })
+    emit({ type: 'start', userMessageId: saveMessage(chat.id, 'user', null, content ?? '', { source: opts.source, attachments: opts.attachments, replyTo: opts.replyTo, late: opts.late }) })
   }
   else emit({ type: 'start', userMessageId: '' })
 

@@ -888,3 +888,6 @@ html.theme-apple .search-palette { background: rgba(28, 28, 30, .9); border-colo
 .usage-bar span.hot { background: #ff453a; }
 .usage-blocked { color: #ff453a; font-size: 13px; }
 .usage-at { font-size: 12px; }
+
+/* Routine kam später als geplant */
+.routine-late { font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; }
