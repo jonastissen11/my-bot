@@ -302,7 +302,7 @@ describe('Mails senden nur nach Freigabe', () => {
       markers,
     )
     assert.deepEqual(actions.approvals, [{ type: 'mail', mail: { an: 'v@example.de', betreff: 'Heizung', text: 'Hallo,\ndie Heizung im Bad geht nicht.', cc: undefined, antwort_auf: undefined } }])
-    assert.equal(google.describeAction(actions.approvals[0]), '✉ Mail an v@example.de\nBetreff: Heizung\n\nHallo,\ndie Heizung im Bad geht nicht.')
+    assert.equal(google.describeAction(actions.approvals[0]), 'Mail an v@example.de\nBetreff: Heizung\n\nHallo,\ndie Heizung im Bad geht nicht.')
   })
 
   it('nach dem Genehmigen sendet My Bot die Mail selbst, als Antwort im Verlauf', async () => {

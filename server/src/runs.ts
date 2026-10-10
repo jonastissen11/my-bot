@@ -201,7 +201,8 @@ export function startRound(opts: {
     }
     if (!runs.has(chat.id)) for (const hook of idleHooks) hook(chat.id)
     if (watched) return
-    const prefix = opts.label ? `⏰ ${opts.label} · ` : ''
+    // Titel beginnt mit dem Bot-Namen (wird auf dem Handy sonst abgeschnitten); Routinenname steht vorne im Text
+    const prefix = opts.label ? `${opts.label} · ` : ''
     const asked = lastMessageId
       ? ((db.prepare('SELECT question FROM messages WHERE id = ?').get(lastMessageId) as { question: string | null } | undefined)?.question ?? null)
       : null
@@ -210,8 +211,8 @@ export function startRound(opts: {
     if (login && !approval) {
       notify(
         login.mode === 'screen'
-          ? { title: `${prefix}${lastBot} braucht dich kurz an seinem Bildschirm`, body: login.service, chatId: chat.id, botId: lastBotId }
-          : { title: `${prefix}${lastBot} möchte, dass du dich anmeldest`, body: `Bei ${login.service} anmelden · sicheres Formular`, chatId: chat.id, botId: lastBotId },
+          ? { title: `${lastBot} braucht dich kurz an seinem Bildschirm`, body: `${prefix}${login.service}`, chatId: chat.id, botId: lastBotId }
+          : { title: `${lastBot} möchte, dass du dich anmeldest`, body: `${prefix}Bei ${login.service} anmelden · sicheres Formular`, chatId: chat.id, botId: lastBotId },
       )
     } else if (asked && !approval) {
       let text = ''
@@ -220,16 +221,16 @@ export function startRound(opts: {
       } catch {
         // kaputte Frage: Standardtext
       }
-      notify({ title: `${prefix}${lastBot} hat eine Frage`, body: snippet(text || 'Bitte antworten'), chatId: chat.id, botId: lastBotId })
+      notify({ title: `${lastBot} hat eine Frage`, body: prefix + snippet(text || 'Bitte antworten'), chatId: chat.id, botId: lastBotId })
     } else if (approval) {
-      notify({ title: `${prefix}${lastBot} braucht eine Freigabe`, body: snippet(approval), chatId: chat.id, botId: lastBotId, approvalMessageId: approvalMessageId || undefined })
+      notify({ title: `${lastBot} braucht eine Freigabe`, body: prefix + snippet(approval), chatId: chat.id, botId: lastBotId, approvalMessageId: approvalMessageId || undefined })
     } else if (failure) {
-      notify({ title: `${prefix}${lastBot || 'Fehler'}`, body: snippet(failure), chatId: chat.id, botId: lastBotId || undefined })
+      notify({ title: lastBot || 'Fehler', body: prefix + snippet(failure), chatId: chat.id, botId: lastBotId || undefined })
     } else if (visibleMessages > 0) {
       const row = lastMessageId
         ? (db.prepare('SELECT content FROM messages WHERE id = ?').get(lastMessageId) as { content: string } | undefined)
         : undefined
-      notify({ title: `${prefix}${lastBot} ist fertig`, body: snippet(row?.content?.trim() || 'Die Arbeit ist erledigt.'), chatId: chat.id, botId: lastBotId })
+      notify({ title: lastBot, body: prefix + snippet(row?.content?.trim() || 'Die Arbeit ist erledigt.'), chatId: chat.id, botId: lastBotId })
     }
   }
 

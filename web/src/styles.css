@@ -96,7 +96,9 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .menu-item { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 9px; padding: 9px 10px; text-align: left; font-size: 14.5px; }
 .menu-item:hover { background: #2a2a2e; }
 .menu-item.danger { color: #ff7b80; }
-.menu-icon { width: 20px; text-align: center; font-size: 14px; }
+.menu-icon { width: 20px; text-align: center; font-size: 14px; display: inline-grid; place-items: center; color: var(--muted); }
+.menu-item.danger .menu-icon { color: inherit; }
+.ico { flex: none; vertical-align: -3px; }
 .menu-divider { height: 1px; background: #2f2f33; margin: 5px 6px; }
 
 /* ---------- Chat ---------- */
@@ -270,8 +272,9 @@ textarea { resize: vertical; }
 .error-line { align-self: center; max-width: min(620px, 92%); color: #ffb4b8; background: #2a1618; border: 1px solid #4a2328; border-radius: 12px; padding: 7px 12px; font-size: 13.5px; margin: 4px 0; }
 .source-tag { font-size: 12px; color: var(--muted); margin: 0 6px 3px; }
 .msg.user.routine-run { align-self: center; max-width: 100%; }
-.routine-chip { background: none; border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 12.5px; color: var(--muted); }
-.routine-chip:hover { color: var(--text); background: var(--surface); }
+.routine-chip { background: none; border: 0; padding: 4px 8px; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.routine-chip svg { flex: none; }
+.routine-chip:hover { color: var(--text); }
 .msg.user .source-tag { text-align: right; }
 .approval { margin-top: 6px; background: #1b1a14; border: 1px solid #4a4326; border-radius: 16px; padding: 12px 16px; max-width: 520px; display: flex; flex-direction: column; gap: 6px; }
 .approval.approved { border-color: #2c4a35; background: #141b16; }

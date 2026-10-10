@@ -82,14 +82,14 @@ export function describeAction(a: ApprovalAction): string {
   if (a.type === 'mail') {
     const m = a.mail
     return [
-      `✉ Mail an ${m.an}`,
+      `Mail an ${m.an}`,
       ...(m.cc ? [`Cc: ${m.cc}`] : []),
       `Betreff: ${m.betreff || (m.antwort_auf ? '(Antwort im selben Verlauf)' : '(ohne Betreff)')}`,
       '',
       m.text,
     ].join('\n')
   }
-  return `🗓 Termin löschen: ${a.titel}`
+  return `Termin löschen: ${a.titel}`
 }
 
 /** Der echte Titel eines Termins für die Freigabe-Karte (statt dem, was der Bot behauptet). */

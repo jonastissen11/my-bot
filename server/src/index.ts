@@ -689,12 +689,12 @@ app.delete<{ Params: { id: string } }>('/api/sections/:id', async (req) => {
 /** Vorschau in der Seitenleiste; Gespräche zwischen Bots als kurze Zeile statt ihres Inhalts. */
 function previewText(content: string, source: string | null): string {
   // Routinen zeigen im Chat nur einen Hinweis, nicht ihren Auftragstext
-  if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
+  if (source?.startsWith('routine:')) return `Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
   if (source?.startsWith('demo:')) return 'Du: Aus Demonstration lernen'
   const call = parseSkillCall(content)
-  if (call) return `🧩 ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
+  if (call) return `Skill ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
   if (!m) return plainText(content)
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
