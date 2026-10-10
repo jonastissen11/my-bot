@@ -244,6 +244,7 @@ export function App() {
         onOpenConnections={() => setDialog({ type: 'connections' })}
         narrow={narrow && !mobile}
         onToggleNarrow={mobile ? undefined : toggleNarrow}
+        mobile={mobile}
       />
 
       <main>
