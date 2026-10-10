@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Bot, type Conversation, type Section } from './api'
 import { Avatar, GroupAvatar, SettingsIcon } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
@@ -25,6 +25,8 @@ interface Props {
   /** Schmale Leiste nur mit den Avataren (am Computer, Strg+B). */
   narrow?: boolean
   onToggleNarrow?: () => void
+  /** Handy-Ansicht: Startseite im iOS-Stil (Initialen oben links, angeheftete Bots groß in der Mitte, Zeilen mit Zeit). */
+  mobile?: boolean
 }
 
 /** Symbol für „Seitenleiste ein-/ausklappen“: Fenster mit Leiste links. */
@@ -42,6 +44,34 @@ const StoreIcon = () => (
     <path d="M5.5 11.5v8h13v-8" />
   </svg>
 )
+
+/** Lupe und Plus für die Glas-Kreise oben rechts am Handy. */
+const SearchIcon = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+    <circle cx="10.5" cy="10.5" r="6.5" />
+    <path d="M15.5 15.5 20 20" />
+  </svg>
+)
+const PlusIcon = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+    <path d="M12 4v16M4 12h16" />
+  </svg>
+)
+
+/** Zeit der letzten Nachricht wie in iMessage: heute die Uhrzeit, dann „Gestern“, der Wochentag und ältere als Datum. */
+function shortTime(t: number): string {
+  if (!t) return ''
+  const d = new Date(t)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const day = new Date(d)
+  day.setHours(0, 0, 0, 0)
+  const days = Math.round((today.getTime() - day.getTime()) / 86400000)
+  if (days <= 0) return d.toLocaleTimeString('de-DE', { hour: 'numeric', minute: '2-digit' })
+  if (days === 1) return 'Gestern'
+  if (days < 7) return d.toLocaleDateString('de-DE', { weekday: 'long' })
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
+}
 
 /** Ein Abschnitt der Seitenleiste: die festen („Gruppen“, „Privat“) und deine eigenen Bereiche. */
 interface Block {
@@ -72,6 +102,12 @@ export function Sidebar(p: Props) {
   const [dragOver, setDragOver] = useState<string | null>(null)
   const dragging = useRef<Conversation | null>(null)
   const lp = useLongPress() // Langdruck ersetzt am Handy den Rechtsklick
+  const [userName, setUserName] = useState('')
+
+  // Am Handy steht oben links der Anfangsbuchstabe deines Namens (wie das Profilbild bei iOS)
+  useEffect(() => {
+    if (p.mobile) api.settings().then((s) => setUserName(s.userName)).catch(() => {})
+  }, [p.mobile])
 
   const botOf = (id: string) => p.bots.find((b) => b.id === id)
   const botsOf = (c: Conversation) => c.botIds.map(botOf).filter((b): b is Bot => !!b)
@@ -180,11 +216,13 @@ export function Sidebar(p: Props) {
     const r = e.currentTarget.getBoundingClientRect()
     const open = (used: number | null) =>
       setMenu({
+        // Am Handy sitzt der Knopf oben links, das Menü klappt darunter auf; am Computer unten, es klappt nach oben
         x: r.left,
-        y: r.top - (used === null ? 100 : 148),
+        y: p.mobile ? r.bottom + 8 : r.top - (used === null ? 100 : 148),
         items: [
           ...(used === null ? [] : [{ label: `Nutzung ${Math.round(used)} %`, icon: <Icon name="chart" />, onClick: p.onSettings }]),
           { label: 'Einstellungen', icon: <Icon name="gear" />, onClick: p.onSettings },
+          ...(p.mobile ? [{ label: 'Apps verbinden', icon: <StoreIcon />, onClick: p.onOpenConnections }] : []),
           { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
         ],
       })
@@ -255,16 +293,18 @@ export function Sidebar(p: Props) {
         onContextMenu={(e) => openMenu(e, c)}
         {...lp.bind((x, y) => openMenuAt(x, y, c))}
       >
-        {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={44} /> : <GroupAvatar bots={members} size={44} />}
+        {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={p.mobile ? 54 : 44} /> : <GroupAvatar bots={members} size={p.mobile ? 54 : 44} />}
         <span className="conv-text">
           <span className="conv-title">
             <strong>{c.title}</strong>
             {c.kind === 'dm' && members[0]?.primary && <span className="star" title="Hauptbot">★</span>}
-            {roleOf(c) && <span className="pill">{roleOf(c)}</span>}
+            {!p.mobile && roleOf(c) && <span className="pill">{roleOf(c)}</span>}
+            {p.mobile && <span className="conv-time">{shortTime(c.lastAt)}</span>}
           </span>
-          <span className="conv-preview">{c.running ? 'Arbeitet …' : c.preview.replace(/\s+/g, ' ') || 'Noch keine Nachrichten'}</span>
+          <span className="conv-preview">{c.running ? 'Arbeitet …' : c.preview.replace(/\s+/g, ' ') || (p.mobile ? '' : 'Noch keine Nachrichten')}</span>
         </span>
         {c.running ? <span className="spinner" title="Arbeitet gerade" /> : c.unread && <span className="unread" title="Ungelesen" />}
+        {p.mobile && <span className="conv-chev" aria-hidden>›</span>}
       </button>
     )
   }
@@ -318,14 +358,25 @@ export function Sidebar(p: Props) {
 
   return (
     <aside className="sidebar">
-      <div className="side-top">
-        <span className="grow" />
-        {p.onToggleNarrow && (
-          <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
-        )}
-        <button className="circle" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
-        <button className="circle" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
-      </div>
+      {p.mobile ? (
+        <div className="side-top">
+          <button className="circle initials" title="Konto" aria-label="Konto und Einstellungen" onClick={accountMenu}>
+            {userName.trim().charAt(0).toUpperCase()}
+          </button>
+          <span className="grow" />
+          <button className="circle tint" title="Suchen" aria-label="Suchen" onClick={p.onSearch}><SearchIcon /></button>
+          <button className="circle tint" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><PlusIcon /></button>
+        </div>
+      ) : (
+        <div className="side-top">
+          <span className="grow" />
+          {p.onToggleNarrow && (
+            <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
+          )}
+          <button className="circle" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
+          <button className="circle" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
+        </div>
+      )}
 
       <div
         className="side-scroll"
@@ -341,9 +392,29 @@ export function Sidebar(p: Props) {
         )}
 
         {pinned.length > 0 && (
-          <div className="tiles">
+          <div className={p.mobile ? 'tiles hero' : 'tiles'}>
             {pinned.map((c) => {
               const members = botsOf(c)
+              // Am Handy stehen die angehefteten Bots groß nebeneinander in der Mitte, der Hauptbot mit Stern am Avatar
+              if (p.mobile) {
+                const size = pinned.length > 3 ? 64 : 84
+                return (
+                  <button
+                    key={c.id}
+                    className="tile"
+                    onClick={() => !lp.consumed() && p.onSelect(c.id)}
+                    onContextMenu={(e) => openMenu(e, c)}
+                    {...lp.bind((x, y) => openMenuAt(x, y, c))}
+                  >
+                    <span className="tile-avatar">
+                      {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={size} /> : <GroupAvatar bots={members} size={size} />}
+                      {c.kind === 'dm' && members[0]?.primary && <span className="star-badge" title="Hauptbot">★</span>}
+                      {c.running ? <span className="spinner tile-unread" /> : c.unread && <span className="unread tile-unread" />}
+                    </span>
+                    <span className="tile-name">{c.title}</span>
+                  </button>
+                )
+              }
               return (
                 <button
                   key={c.id}
@@ -377,14 +448,14 @@ export function Sidebar(p: Props) {
         )}
       </div>
 
-      <footer className="side-foot">
+      {!p.mobile && <footer className="side-foot">
         <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
           <SettingsIcon size={38} />
         </button>
         <button className="connect" onClick={p.onOpenConnections}>
           Apps verbinden
         </button>
-      </footer>
+      </footer>}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </aside>
