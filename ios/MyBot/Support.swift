@@ -17,6 +17,7 @@ enum Theme {
     static let surface = Color(hex: "#1c1c1e")!
     static let surface2 = Color(hex: "#2c2c2e")!
     static let bubble = Color(hex: "#262628")!
+    static let userBubble = Color(hex: "#3a3a3c")!
     static let muted = Color(hex: "#8e8e93")!
     static let accent = Color(hex: "#0a84ff")!
 }

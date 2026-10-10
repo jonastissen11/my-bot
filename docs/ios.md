@@ -62,7 +62,7 @@ In Xcode unter *Signing & Capabilities* dein Team (auch die kostenlose Apple-ID 
 
 ## Technik
 
-- `ios/project.yml`: Bauplan für XcodeGen (Kennung `de.jonastissen.mybot`, ab iOS 17). Das Xcode-Projekt wird daraus erzeugt und liegt nicht im Git. `MYBOT_PUSH` landet als `MyBotPush` in der Info.plist.
+- `ios/project.yml`: Bauplan für XcodeGen (Kennung `de.jonastissen.mybot`, ab iOS 26, wegen Liquid Glass). Das Xcode-Projekt wird daraus erzeugt und liegt nicht im Git. `MYBOT_PUSH` landet als `MyBotPush` in der Info.plist.
 - `ios/MyBot/API.swift`: Datenmodelle und Zugriff auf `/api/…` (Cookie `mybot`, das sich URLSession und der eingebaute Browser teilen), Live-Ereignisse per Server-Sent Events.
 - `ios/MyBot/Stores.swift`: Chat-Liste (lädt bei `changed` neu) und offener Chat (Live-Antwort über `/api/chats/:id/stream`).
 - `ios/MyBot/ChatListView.swift`, `ChatView.swift`, `BotViews.swift`, `SettingsView.swift`: die Bildschirme. `Support.swift`: Avatare, Glas-Effekt, Dateivorschau (QuickLook).

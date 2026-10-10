@@ -50,7 +50,7 @@ struct ChatView: View {
                     liveRow
                     Color.clear.frame(height: 4).id("bottom")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 16)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -88,10 +88,10 @@ struct ChatView: View {
     private func messageRow(_ message: Message, prev: Message?, next: Message?) -> some View {
         if startsBlock(message, after: prev) {
             Text(dayLabel(message.createdAt))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 20)
+                .padding(.bottom, 8)
         }
         MessageRow(
             message: message,
@@ -144,18 +144,32 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(title), Details")
         }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button { showInfo = true } label: { Label("Details", systemImage: "info.circle") }
+                Button { showLibrary = true } label: { Label("Dateien im Chat", systemImage: "folder") }
+                Button { showWeb = true } label: { Label("Bildschirm und Web-Ansicht", systemImage: "display") }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel("Mehr")
+        }
     }
 
-    /// Kopf wie in der Web-App: Figur des Bots, darunter sein Name.
+    /// Kopf wie bei Grok Bot: Glas-Kapsel mit Figur und Name.
     private var header: some View {
-        VStack(spacing: 2) {
-            GroupAvatar(bots: store.detail?.bots ?? [], size: 40)
+        HStack(spacing: 10) {
+            GroupAvatar(bots: store.detail?.bots ?? [], size: 36)
             Text(store.running ? subtitle : title)
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(store.running ? Theme.accent : Color.primary)
                 .lineLimit(1)
         }
-        .padding(.top, 4)
+        .padding(.leading, 6)
+        .padding(.trailing, 18)
+        .frame(height: 48)
+        .glassEffect(.regular.interactive(), in: Capsule())
     }
 
     /// Farbe deiner Blasen: im Chat mit einem Bot seine Farbe (wie in der Web-App), sonst Blau.
@@ -167,7 +181,6 @@ struct ChatView: View {
     private func lifecycle<V: View>(_ content: V) -> some View {
         content
             .background(Theme.background)
-            .toolbarBackground(Theme.background, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .task {
@@ -273,15 +286,20 @@ struct ChatView: View {
         VStack(spacing: 8) {
             if let replyTo { replyBanner(replyTo) }
             if !pending.isEmpty || uploading { pendingFiles }
-            HStack(alignment: .bottom, spacing: 6) {
+            // Wie bei Grok Bot: „+“ als eigener Glas-Kreis, daneben die Eingabe als Glas-Kapsel
+            HStack(alignment: .bottom, spacing: 10) {
                 attachMenu
-                inputField
-                if store.running && !canSend { stopButton } else { sendButton }
+                HStack(alignment: .bottom, spacing: 4) {
+                    inputField
+                    if store.running && !canSend { stopButton } else { sendButton }
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 5)
+                .padding(.vertical, 5)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             }
-            .padding(6)
-            .glass(in: RoundedRectangle(cornerRadius: 27, style: .continuous))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
         .padding(.top, 6)
         .padding(.bottom, 8)
         .animation(.snappy, value: replyTo?.id)
@@ -351,10 +369,10 @@ struct ChatView: View {
             Button { showFiles = true } label: { Label("Dateien", systemImage: "folder") }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 22, weight: .regular))
                 .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
-                .background(Theme.surface2, in: Circle())
+                .frame(width: 56, height: 56)
+                .glassEffect(.regular.interactive(), in: Circle())
         }
         .accessibilityLabel("Anhängen")
     }
@@ -362,11 +380,10 @@ struct ChatView: View {
     private var inputField: some View {
         HStack(alignment: .bottom, spacing: 4) {
             TextField(dictation.isRecording ? "Sprich jetzt …" : placeholder, text: $draft, axis: .vertical)
-                .font(.system(size: 17))
+                .font(.system(size: 18))
                 .lineLimit(1...6)
                 .focused($focused)
-                .padding(.leading, 6)
-                .padding(.vertical, 10)
+                .padding(.vertical, 11)
             micButton
         }
     }
@@ -379,9 +396,9 @@ struct ChatView: View {
     private var micButton: some View {
         Button(action: toggleDictation) {
             Image(systemName: dictation.isRecording ? "stop.circle.fill" : "mic")
-                .font(.system(size: 18))
-                .foregroundStyle(dictation.isRecording ? Color.red : Color.secondary)
-                .frame(width: 36, height: 42)
+                .font(.system(size: 20))
+                .foregroundStyle(dictation.isRecording ? Color.red : Theme.muted)
+                .frame(width: 38, height: 46)
                 .symbolEffect(.pulse, isActive: dictation.isRecording)
         }
         .accessibilityLabel(dictation.isRecording ? "Diktieren beenden" : "Diktieren")
@@ -399,20 +416,21 @@ struct ChatView: View {
         Button { Task { await store.stop() } } label: {
             Image(systemName: "stop.fill")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
-                .background(Circle().fill(Color.red))
+                .foregroundStyle(.black)
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(Color.white))
         }
         .accessibilityLabel("Bot stoppen")
     }
 
+    /// Weißer Kreis rechts wie bei Grok Bot.
     private var sendButton: some View {
         Button { Task { await send() } } label: {
             Image(systemName: "arrow.up")
-                .font(.system(size: 18, weight: .bold))
-                .frame(width: 42, height: 42)
-                .foregroundStyle(canSend ? BotLook.textOn(chatHex) : Theme.muted)
-                .background(Circle().fill(canSend ? (Color(hex: chatHex) ?? Theme.accent) : Theme.surface2))
+                .font(.system(size: 19, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(Color.white.opacity(canSend ? 1 : 0.35)))
         }
         .disabled(!canSend)
         .accessibilityLabel("Senden")
@@ -502,10 +520,10 @@ struct MessageRow: View {
     // Fehler und Gespräche zwischen Bots: nur eine kleine Zeile in der Mitte
     private var systemLine: AnyView? {
         let source = message.source ?? ""
-        func line(_ icon: String, _ text: String, color: Color = .secondary) -> AnyView {
+        func line(_ icon: String, _ text: String, color: Color = Theme.muted) -> AnyView {
             AnyView(
                 Label(text, systemImage: icon)
-                    .font(.caption)
+                    .font(.system(size: 15))
                     .foregroundStyle(color)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 12)
@@ -581,8 +599,8 @@ struct MessageRow: View {
         }
     }
 
-    private var bubbleFill: Color { mine ? (Color(hex: userHex) ?? Theme.accent) : Theme.bubble }
-    private var bubbleText: Color { mine ? BotLook.textOn(userHex) : Color.primary }
+    private var bubbleFill: Color { mine ? Theme.userBubble : Theme.bubble }
+    private var bubbleText: Color { .white }
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -598,15 +616,15 @@ struct MessageRow: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             RichText(text: message.content)
-                .font(.system(size: 16))
+                .font(.system(size: 17))
                 .foregroundStyle(bubbleText)
                 .tint(mine ? bubbleText : Theme.accent)
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 9)
-        .background(bubbleFill, in: BubbleShape(mine: mine))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .background(bubbleFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .foregroundStyle(bubbleText)
-        .contentShape(.contextMenuPreview, BubbleShape(mine: mine))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 22, style: .continuous))
         .contextMenu {
             Button(action: onReply) { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
             Button { UIPasteboard.general.string = message.content } label: { Label("Kopieren", systemImage: "doc.on.doc") }
@@ -845,12 +863,12 @@ struct SpeakerBubble: View {
                     if speaker.text.isEmpty {
                         TypingDots()
                     } else {
-                        RichText(text: speaker.text)
+                        RichText(text: speaker.text).font(.system(size: 17))
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, speaker.text.isEmpty ? 12 : 9)
-                .background(Theme.bubble, in: BubbleShape(mine: false))
+                .padding(.horizontal, 16)
+                .padding(.vertical, speaker.text.isEmpty ? 14 : 11)
+                .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 if let activity = speaker.activity, !activity.isEmpty {
                     Label(activity, systemImage: "gearshape.2")
                         .font(.caption)

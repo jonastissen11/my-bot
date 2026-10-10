@@ -40,6 +40,7 @@ struct ChatListView: View {
     @State private var confirmLogout = false
     @State private var newSectionFor: Conversation?
     @State private var newSectionName = ""
+    @State private var userName = ""
     @AppStorage("collapsedBlocks") private var collapsedRaw = ""
 
     var body: some View {
@@ -56,10 +57,20 @@ struct ChatListView: View {
         collapsedRaw = set.sorted().joined(separator: ",")
     }
 
-    private var pinned: [Conversation] { list.visible.filter(\.pinned) }
+    /// Der Hauptbot steht groß oben (wie bei Grok Bot) und nicht noch einmal in der Liste.
+    private var primary: Bot? { list.botList.first { $0.primary == true } }
+
+    private var primaryChat: Conversation? {
+        guard let primary else { return nil }
+        return list.conversations.first { $0.kind == "dm" && $0.botIds == [primary.id] }
+    }
+
+    private var listed: [Conversation] { list.visible.filter { $0.id != primaryChat?.id } }
+
+    private var pinned: [Conversation] { listed.filter(\.pinned) }
 
     private var blocks: [Block] {
-        let rest = list.visible.filter { !$0.pinned }
+        let rest = listed.filter { !$0.pinned }
         let ids = Set(list.sections.map(\.id))
         let free = rest.filter { !ids.contains($0.sectionId ?? "") }
         var result: [Block] = []
@@ -74,6 +85,7 @@ struct ChatListView: View {
 
     private var listContent: some View {
         List {
+            if let primary, let chat = primaryChat { hero(primary, chat) }
             if !pinned.isEmpty { pinnedRow }
             ForEach(blocks) { block in
                 Section {
@@ -93,19 +105,45 @@ struct ChatListView: View {
         .environment(\.defaultMinListRowHeight, 10)
     }
 
+    private func hero(_ bot: Bot, _ chat: Conversation) -> some View {
+        Button { model.path = [chat.id] } label: {
+            VStack(spacing: 10) {
+                ZStack(alignment: .bottomTrailing) {
+                    BotAvatar(bot: bot, size: 104)
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(Color.orange, in: Circle())
+                        .overlay(Circle().stroke(Theme.background, lineWidth: 4))
+                        .offset(x: 2, y: 2)
+                }
+                Text(bot.name).font(.system(size: 17)).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .padding(.bottom, 18)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu(chat) }
+        .listRowBackground(Theme.background)
+        .listRowSeparator(.hidden)
+    }
+
     private func blockHeader(_ block: Block) -> some View {
         Button { withAnimation(.snappy) { toggle(block.id) } } label: {
-            HStack {
+            HStack(spacing: 8) {
                 Text(block.title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.system(size: 17))
                     .foregroundStyle(Theme.muted)
-                Spacer()
                 Image(systemName: "chevron.down")
-                    .font(.footnote.weight(.semibold))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.muted)
                     .rotationEffect(.degrees(collapsed.contains(block.id) ? -90 : 0))
+                Spacer()
             }
-            .padding(.vertical, 6)
+            .padding(.top, 14)
+            .padding(.bottom, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -169,7 +207,7 @@ struct ChatListView: View {
         }
         .listRowBackground(Theme.background)
         .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 7, leading: 16, bottom: 7, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
         .swipeActions(edge: .leading) {
             Button { list.patch(c, ["unread": !c.unread]) } label: {
                 Label(c.unread ? "Gelesen" : "Ungelesen", systemImage: c.unread ? "envelope.open" : "envelope.badge")
@@ -214,54 +252,55 @@ struct ChatListView: View {
         }
     }
 
+    private var initials: String {
+        let parts = userName.split(separator: " ").prefix(2)
+        let letters = parts.compactMap(\.first).map(String.init).joined()
+        return letters.isEmpty ? String(userName.prefix(2)).uppercased() : letters.uppercased()
+    }
+
+    /// Links oben wie bei Grok Bot: deine Initialen, dahinter Einstellungen, Apps und Abmelden.
+    private var accountMenu: some View {
+        Menu {
+            Button { showSettings = true } label: { Label("Einstellungen", systemImage: "gearshape") }
+            Button { showApps = true } label: { Label("Apps verbinden", systemImage: "square.grid.2x2") }
+            Divider()
+            Button(role: .destructive) { confirmLogout = true } label: { Label("Abmelden", systemImage: "rectangle.portrait.and.arrow.right") }
+        } label: {
+            Text(initials.isEmpty ? "?" : initials)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+        }
+        .accessibilityLabel("Konto und Einstellungen")
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) { accountMenu }
         ToolbarItem(placement: .topBarTrailing) {
             Button { showSearch = true } label: { Image(systemName: "magnifyingglass") }
                 .accessibilityLabel("Suchen")
         }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) {
             Button { showNewChat = true } label: { Image(systemName: "plus") }
                 .accessibilityLabel("Neuer Chat")
         }
     }
 
-    /// Unten wie in der Web-App: Zahnrad (Einstellungen, Abmelden) und „Apps verbinden“.
-    private var bottomBar: some View {
-        HStack(spacing: 12) {
-            Menu {
-                Button { showSettings = true } label: { Label("Einstellungen", systemImage: "gearshape") }
-                Button(role: .destructive) { confirmLogout = true } label: { Label("Abmelden", systemImage: "rectangle.portrait.and.arrow.right") }
-            } label: {
-                SettingsGlyph(size: 48)
-            }
-            .accessibilityLabel("Einstellungen")
-            Button { showApps = true } label: {
-                Text("Apps verbinden")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .glass(in: Capsule(), interactive: true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
-    }
-
     private func decorated<V: View>(_ content: V) -> some View {
         content
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Theme.background, for: .navigationBar)
             .toolbar { toolbarContent }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            .task { await loadName() }
             .refreshable { await list.reload() }
             .overlay {
                 if !list.loaded && list.error == nil { ProgressView() }
             }
+    }
+
+    private func loadName() async {
+        if let settings = try? await API.shared.request("/settings", as: AppSettings.self) { userName = settings.userName }
     }
 
     private var askingSection: Binding<Bool> {
@@ -280,7 +319,7 @@ struct ChatListView: View {
 
     private func dialogs<V: View>(_ content: V) -> some View {
         content
-            .sheet(isPresented: $showSettings) { SettingsView().environmentObject(list) }
+            .sheet(isPresented: $showSettings, onDismiss: { Task { await loadName() } }) { SettingsView().environmentObject(list) }
             .sheet(isPresented: $showNewChat) { NewChatSheet().environmentObject(list) }
             .sheet(isPresented: $showSearch) { SearchSheet().environmentObject(list) }
             .sheet(isPresented: $showApps) { WebSheet(path: "/", title: "Apps verbinden") }
@@ -296,7 +335,7 @@ struct ChatListView: View {
     }
 }
 
-/// Zeile wie in der Web-App: große Figur, Name mit Rolle als graue Pille, darunter die letzte Nachricht.
+/// Zeile wie bei Grok Bot: große Figur, Name, darunter die letzte Nachricht, rechts die Zeit.
 struct ChatRow: View {
     @EnvironmentObject private var list: ListStore
     let conversation: Conversation
@@ -304,51 +343,43 @@ struct ChatRow: View {
     private var bots: [Bot] { conversation.botIds.compactMap { list.bots[$0] } }
 
     var body: some View {
-        HStack(spacing: 14) {
-            GroupAvatar(bots: bots, size: 50)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 16) {
+            GroupAvatar(bots: bots, size: 52)
+            VStack(alignment: .leading, spacing: 4) {
                 titleLine
                 previewLine
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 
     private var titleLine: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(list.title(of: conversation))
-                .font(.system(size: 17, weight: .bold))
+                .font(.system(size: 18, weight: .semibold))
                 .lineLimit(1)
-                .layoutPriority(1)
-            if conversation.kind == "dm", let role = bots.first?.role, !role.isEmpty {
-                Text(role)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            }
-            if bots.count == 1, bots[0].primary == true {
-                Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
-            }
-            Spacer(minLength: 4)
-            if conversation.unread {
-                Circle().fill(Theme.accent).frame(width: 9, height: 9)
-            }
+            Spacer(minLength: 6)
+            Text(TimeText.short(conversation.lastAt))
+                .font(.system(size: 15))
+                .foregroundStyle(conversation.unread ? Theme.accent : Theme.muted)
         }
     }
 
-    @ViewBuilder
     private var previewLine: some View {
-        if conversation.running {
-            Text("schreibt …").font(.subheadline).foregroundStyle(Theme.accent)
-        } else {
-            Text(conversation.preview.isEmpty ? " " : conversation.preview)
-                .font(.subheadline)
-                .foregroundStyle(Theme.muted)
-                .lineLimit(1)
+        HStack(spacing: 8) {
+            if conversation.running {
+                Text("schreibt …").foregroundStyle(Theme.accent)
+            } else {
+                Text(conversation.preview.isEmpty ? " " : conversation.preview)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if conversation.unread {
+                Circle().fill(Theme.accent).frame(width: 10, height: 10)
+            }
         }
+        .font(.system(size: 16))
     }
 }
 
