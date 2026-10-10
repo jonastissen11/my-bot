@@ -5,6 +5,8 @@ import WebKit
 /// Die My-Bot-Oberfläche in einem eingebauten Browser (WKWebView). Cookies bleiben gespeichert, die Anmeldung also auch.
 struct WebView: UIViewRepresentable {
     let server: URL
+    /// Seite, die zuerst geladen wird (sonst die Startseite des Servers)
+    var start: URL? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(server: server) }
 
@@ -31,8 +33,8 @@ struct WebView: UIViewRepresentable {
         #if DEBUG
         if #available(iOS 16.4, *) { web.isInspectable = true } // Safari → Entwickler → iPhone
         #endif
-        model.webView = web
-        web.load(URLRequest(url: model.startURL(for: server)))
+        if start == nil { model.webView = web }
+        web.load(URLRequest(url: start ?? model.startURL(for: server)))
         return web
     }
 

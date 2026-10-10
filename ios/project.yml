@@ -9,7 +9,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.0"
     CURRENT_PROJECT_VERSION: "1"
     # Apple Push geht nur mit bezahltem Apple-Entwicklerkonto. Mit Konto: YES und CODE_SIGN_ENTITLEMENTS auf MyBot/Push.entitlements.
     MYBOT_PUSH: "NO"
@@ -50,6 +50,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: My Bot braucht das Mikrofon zum Diktieren deiner Nachrichten.
+        NSSpeechRecognitionUsageDescription: My Bot wandelt deine Sprache beim Diktieren direkt auf dem iPhone in Text um.
         NSCameraUsageDescription: My Bot braucht die Kamera, wenn du ein Foto an einen Bot schicken willst.
         # Unverschlüsseltes http nur im eigenen Netz (z. B. http://192.168.1.20:3001), wie in der Desktop-App
         NSAppTransportSecurity:
