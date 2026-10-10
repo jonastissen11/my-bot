@@ -103,7 +103,8 @@ struct ChatView: View {
             onReply: { replyTo = message; focused = true },
             onOpenFile: { openFile = $0 },
             onLogin: { loginFor = message },
-            onScreen: { showWeb = true }
+            onScreen: { showWeb = true },
+            userHex: chatHex
         )
         .id(message.id)
     }
@@ -128,10 +129,10 @@ struct ChatView: View {
                 TypingDots()
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
-                    .background(Color(.secondarySystemBackground), in: BubbleShape(mine: false))
+                    .background(Theme.bubble, in: BubbleShape(mine: false))
                 Spacer()
             }
-            .padding(.leading, 38)
+            .padding(.leading, store.detail?.kind == "group" ? 38 : 0)
             .padding(.top, 6)
         }
     }
@@ -139,28 +140,34 @@ struct ChatView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Button { showInfo = true } label: {
-                VStack(spacing: 1) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(store.running ? Color.accentColor : Color.secondary)
-                }
-            }
-            .accessibilityHint("Infos zum Chat")
+            Button { showInfo = true } label: { header }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(title), Details")
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { showInfo = true } label: {
-                GroupAvatar(bots: store.detail?.bots ?? [], size: 32)
-            }
-            .accessibilityLabel("Infos")
+    }
+
+    /// Kopf wie in der Web-App: Figur des Bots, darunter sein Name.
+    private var header: some View {
+        VStack(spacing: 2) {
+            GroupAvatar(bots: store.detail?.bots ?? [], size: 40)
+            Text(store.running ? subtitle : title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(store.running ? Theme.accent : Color.primary)
+                .lineLimit(1)
         }
+        .padding(.top, 4)
+    }
+
+    /// Farbe deiner Blasen: im Chat mit einem Bot seine Farbe (wie in der Web-App), sonst Blau.
+    private var chatHex: String {
+        guard let detail = store.detail, detail.kind == "dm", let bot = detail.bots.first else { return "#0a84ff" }
+        return BotLook.hex(bot)
     }
 
     private func lifecycle<V: View>(_ content: V) -> some View {
         content
+            .background(Theme.background)
+            .toolbarBackground(Theme.background, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .task {
@@ -266,11 +273,13 @@ struct ChatView: View {
         VStack(spacing: 8) {
             if let replyTo { replyBanner(replyTo) }
             if !pending.isEmpty || uploading { pendingFiles }
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 6) {
                 attachMenu
                 inputField
                 if store.running && !canSend { stopButton } else { sendButton }
             }
+            .padding(6)
+            .glass(in: RoundedRectangle(cornerRadius: 27, style: .continuous))
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -342,25 +351,29 @@ struct ChatView: View {
             Button { showFiles = true } label: { Label("Dateien", systemImage: "folder") }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: 19, weight: .medium))
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.white)
                 .frame(width: 42, height: 42)
-                .contentShape(Circle())
+                .background(Theme.surface2, in: Circle())
         }
-        .tint(.primary)
-        .glass(in: Circle(), interactive: true)
         .accessibilityLabel("Anhängen")
     }
 
     private var inputField: some View {
         HStack(alignment: .bottom, spacing: 4) {
-            TextField(dictation.isRecording ? "Sprich jetzt …" : "Nachricht", text: $draft, axis: .vertical)
+            TextField(dictation.isRecording ? "Sprich jetzt …" : placeholder, text: $draft, axis: .vertical)
+                .font(.system(size: 17))
                 .lineLimit(1...6)
                 .focused($focused)
-                .padding(.leading, 16)
-                .padding(.vertical, 11)
+                .padding(.leading, 6)
+                .padding(.vertical, 10)
             micButton
         }
-        .glass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+    }
+
+    private var placeholder: String {
+        guard let detail = store.detail else { return "Nachricht" }
+        return detail.kind == "dm" ? "Nachricht an \(detail.bots.first?.name ?? "Bot")" : "Nachricht an die Gruppe"
     }
 
     private var micButton: some View {
@@ -397,9 +410,9 @@ struct ChatView: View {
         Button { Task { await send() } } label: {
             Image(systemName: "arrow.up")
                 .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(.white)
                 .frame(width: 42, height: 42)
-                .background(Circle().fill(canSend ? Color.accentColor : Color.gray.opacity(0.4)))
+                .foregroundStyle(canSend ? BotLook.textOn(chatHex) : Theme.muted)
+                .background(Circle().fill(canSend ? (Color(hex: chatHex) ?? Theme.accent) : Theme.surface2))
         }
         .disabled(!canSend)
         .accessibilityLabel("Senden")
@@ -470,6 +483,7 @@ struct MessageRow: View {
     let onOpenFile: (Attachment) -> Void
     let onLogin: () -> Void
     let onScreen: () -> Void
+    var userHex = "#0a84ff"
 
     private var bot: Bot? { message.botId.flatMap { store.bots[$0] ?? allBots[$0] } }
     private var mine: Bool { message.author == "user" }
@@ -536,13 +550,9 @@ struct MessageRow: View {
 
     private var botMessage: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            if lastInGroup {
-                BotAvatar(bot: bot, size: 30)
-            } else {
-                Color.clear.frame(width: 30, height: 1)
-            }
+            if isGroup { avatarColumn }
             VStack(alignment: .leading, spacing: 4) {
-                if firstInGroup, store.detail?.kind == "group" {
+                if firstInGroup, isGroup {
                     Text(bot?.name ?? "Bot")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(BotLook.color(bot))
@@ -560,6 +570,20 @@ struct MessageRow: View {
         .padding(.top, firstInGroup ? 6 : 2)
     }
 
+    private var isGroup: Bool { store.detail?.kind == "group" }
+
+    @ViewBuilder
+    private var avatarColumn: some View {
+        if lastInGroup {
+            BotAvatar(bot: bot, size: 30)
+        } else {
+            Color.clear.frame(width: 30, height: 1)
+        }
+    }
+
+    private var bubbleFill: Color { mine ? (Color(hex: userHex) ?? Theme.accent) : Theme.bubble }
+    private var bubbleText: Color { mine ? BotLook.textOn(userHex) : Color.primary }
+
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let quoted {
@@ -574,13 +598,14 @@ struct MessageRow: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             RichText(text: message.content)
-                .foregroundStyle(mine ? Color.white : Color.primary)
-                .tint(mine ? .white : .accentColor)
+                .font(.system(size: 16))
+                .foregroundStyle(bubbleText)
+                .tint(mine ? bubbleText : Theme.accent)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 15)
         .padding(.vertical, 9)
-        .background(mine ? Color.accentColor : Color(.secondarySystemBackground), in: BubbleShape(mine: mine))
-        .foregroundStyle(mine ? Color.white : Color.primary)
+        .background(bubbleFill, in: BubbleShape(mine: mine))
+        .foregroundStyle(bubbleText)
         .contentShape(.contextMenuPreview, BubbleShape(mine: mine))
         .contextMenu {
             Button(action: onReply) { Label("Antworten", systemImage: "arrowshape.turn.up.left") }
@@ -607,7 +632,7 @@ struct MessageRow: View {
                             AsyncImage(url: url) { image in
                                 image.resizable().scaledToFill()
                             } placeholder: {
-                                ZStack { Color(.secondarySystemBackground); ProgressView() }
+                                ZStack { Theme.bubble; ProgressView() }
                             }
                             .frame(width: 220, height: 220)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -626,7 +651,7 @@ struct MessageRow: View {
                             .foregroundStyle(.primary)
                             .padding(10)
                             .frame(maxWidth: 260, alignment: .leading)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                     }
                     .buttonStyle(.plain)
@@ -696,7 +721,7 @@ struct MessageRow: View {
         }
         .padding(14)
         .frame(maxWidth: 300, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func loginCard(_ login: LoginRequest) -> some View {
@@ -737,7 +762,7 @@ struct MessageRow: View {
         }
         .padding(14)
         .frame(maxWidth: 300, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -770,7 +795,7 @@ struct QuestionCard: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
@@ -778,7 +803,7 @@ struct QuestionCard: View {
                     TextField("Eigene Antwort", text: $custom, axis: .vertical)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(Color(.tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 HStack {
                     if question.multiple || question.custom {
@@ -799,7 +824,7 @@ struct QuestionCard: View {
         }
         .padding(14)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -811,7 +836,7 @@ struct SpeakerBubble: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            BotAvatar(bot: bot, size: 30)
+            if group { BotAvatar(bot: bot, size: 30) }
             VStack(alignment: .leading, spacing: 4) {
                 if group {
                     Text(bot?.name ?? "Bot").font(.caption.weight(.semibold)).foregroundStyle(BotLook.color(bot)).padding(.leading, 12)
@@ -825,7 +850,7 @@ struct SpeakerBubble: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, speaker.text.isEmpty ? 12 : 9)
-                .background(Color(.secondarySystemBackground), in: BubbleShape(mine: false))
+                .background(Theme.bubble, in: BubbleShape(mine: false))
                 if let activity = speaker.activity, !activity.isEmpty {
                     Label(activity, systemImage: "gearshape.2")
                         .font(.caption)
