@@ -90,7 +90,8 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
         ? `, antwortet auf ${refMsg.author === 'user' ? 'seine eigene Nachricht' : refMsg.bot_id === bot.id ? 'deine Nachricht' : `die Nachricht von ${nameOf(refMsg.bot_id)}`} „${refText}…“`
         : ''
     const call = m.author === 'user' ? parseSkillCall(m.content) : null
-    const who = m.author === 'user' ? `${userName}${routine}${context}${call ? `, ruft den Skill „${call.skill.name}“ auf` : ''}` : nameOf(m.bot_id)
+    const via = m.source === 'telegram' ? ' (per Telegram vom Handy; dort kommt nur Text an, Karten und Dateien als schlichte Nachricht)' : ''
+    const who = m.author === 'user' ? `${userName}${via}${routine}${context}${call ? `, ruft den Skill „${call.skill.name}“ auf` : ''}` : nameOf(m.bot_id)
     // Nachrichten und Aufträge, die ein Bot verschickt hat, damit er (und das Team) sich daran erinnert.
     let sent = ''
     try {

@@ -684,6 +684,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               Geplant {formatWhen(late.scheduledAt)} · {lateText(late, m.created_at)}
             </div>
           )}
+          {m.source === 'telegram' && <div className="source-tag">per Telegram</div>}
           {m.content && !routineName && (
             <div className="bubble-row" id={`msg-${m.id}`} {...msgHandlers(m)}>
               <div className="bubble">
