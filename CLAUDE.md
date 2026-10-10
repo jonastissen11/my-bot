@@ -20,6 +20,7 @@
 - `server/` – Fastify-API (TypeScript), SQLite, steuert die CLIs `claude` und `codex` (Jonas' Abos, keine API-Keys)
 - `web/` – React-Oberfläche (Vite), auch als Handy-App (PWA)
 - `desktop/` – Windows-App (Electron), optional als Client eines entfernten Servers
+- `ios/` – native iPhone-App (Swift, Hülle um die Web-App), Anleitung in `docs/ios.md`; gebaut wird bei GitHub, nicht hier. Jonas zahlt nicht für ein Apple-Entwicklerkonto: Installation per AltStore, keine Hinweise aus der App
 - `computer/` – Docker-Arbeitsrechner der Bots
 - `docs/omarchy.md` – Betrieb auf Jonas' Heimserver (Omarchy/Arch Linux, Tailscale)
 

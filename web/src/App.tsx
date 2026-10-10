@@ -15,6 +15,7 @@ import { useUpdateCheck } from './update'
 import { SearchPalette } from './SearchPalette'
 import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
+import { inIosApp, onAppEvent, registerPushToken } from './iosApp'
 
 type Dialog =
   | { type: 'group' }
@@ -145,6 +146,16 @@ export function App() {
     }
     navigator.serviceWorker?.addEventListener('message', onMessage)
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
+  }, [auth])
+
+  // iPhone-App: Geräte-Kennzeichen für Apple Push beim Server anmelden, Tipp auf einen Hinweis öffnet den Chat
+  useEffect(() => {
+    if (auth !== 'ok' || !inIosApp) return
+    registerPushToken()
+    return onAppEvent((e) => {
+      if (e.type === 'push-token') registerPushToken()
+      if (e.type === 'open-chat' && e.chatId) select(e.chatId)
+    })
   }, [auth])
 
   // Suchtreffer: diese Nachricht anspringen bzw. diese Routine öffnen, sobald der Chat geladen ist

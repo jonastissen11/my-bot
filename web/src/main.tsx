@@ -13,7 +13,8 @@ trackVisualViewport()
 applyTheme()
 
 // Service Worker: macht die Web-App installierbar (nur über HTTPS oder localhost möglich) und empfängt später Push-Hinweise.
-if ('serviceWorker' in navigator && !window.mybotDesktop) {
+// In der iPhone-App kommen Hinweise über Apple Push (iosApp.ts), dort braucht es keinen Service Worker.
+if ('serviceWorker' in navigator && !window.mybotDesktop && !window.mybotIos) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
 }
 

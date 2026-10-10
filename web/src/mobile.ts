@@ -70,7 +70,7 @@ export function trackVisualViewport(): void {
   const root = document.documentElement
   // Als App vom Home-Bildschirm (iOS 27 gemessen): innerHeight und 100dvh sind um die Statusleiste zu klein (812 statt 874),
   // obwohl die App den ganzen Bildschirm füllt. 100lvh stimmt; styles.css nimmt es über die Klasse „standalone“.
-  root.classList.toggle('standalone', window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true)
+  root.classList.toggle('standalone', !!window.mybotIos || window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true)
   const apply = () => {
     const landscape = window.matchMedia('(orientation: landscape)').matches
     const full = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)
