@@ -43,96 +43,139 @@ struct ChatListView: View {
     }
 
     var body: some View {
+        dialogs(decorated(listContent))
+    }
+
+    // In Teile zerlegt, damit der Swift-Compiler die Typen schnell genug prüft.
+
+    private var listContent: some View {
         List {
-            if !query.isEmpty {
-                ForEach(filtered) { row($0) }
-                if !hits.isEmpty {
-                    Section("Nachrichten") {
-                        ForEach(hits) { hit in
-                            Button {
-                                model.path = [hit.chatId]
-                            } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text(hit.chatTitle).font(.subheadline.weight(.semibold))
-                                        Spacer()
-                                        Text(TimeText.short(hit.createdAt)).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Text(hit.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                                }
-                            }
-                            .tint(.primary)
-                        }
-                    }
-                }
-            } else {
-                let pinned = list.visible.filter(\.pinned)
-                if !pinned.isEmpty {
-                    Section("Angeheftet") { ForEach(pinned) { row($0) } }
-                }
-                ForEach(list.sections) { section in
-                    let items = list.visible.filter { !$0.pinned && $0.sectionId == section.id }
-                    if !items.isEmpty {
-                        Section(section.name) { ForEach(items) { row($0) } }
-                    }
-                }
-                let rest = list.visible.filter { c in !c.pinned && !list.sections.contains { $0.id == c.sectionId } }
-                Section(list.sections.isEmpty && pinned.isEmpty ? "" : "Chats") { ForEach(rest) { row($0) } }
-                if !list.hidden.isEmpty {
-                    Section {
-                        NavigationLink {
-                            HiddenChatsView()
-                        } label: {
-                            Label("Ausgeblendet (\(list.hidden.count))", systemImage: "eye.slash")
-                        }
-                    }
-                }
-            }
+            if query.isEmpty { chatSections } else { searchSections }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("My Bot")
-        .searchable(text: $query, prompt: "Chats und Nachrichten suchen")
-        .task(id: query) {
-            let q = query.trimmingCharacters(in: .whitespaces)
-            guard q.count >= 2 else { hits = []; return }
-            try? await Task.sleep(for: .milliseconds(300))
-            hits = (try? await API.shared.request("/search?q=\(q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q)", as: SearchResults.self).messages) ?? []
-        }
-        .refreshable { await list.reload() }
-        .overlay {
-            if !list.loaded && list.error == nil { ProgressView() }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                    .accessibilityLabel("Einstellungen")
+    }
+
+    @ViewBuilder
+    private var searchSections: some View {
+        ForEach(filtered) { row($0) }
+        if !hits.isEmpty {
+            Section("Nachrichten") {
+                ForEach(hits) { hit in hitRow(hit) }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { Task { await newBot() } } label: { Label("Neuen Bot erstellen", systemImage: "person.badge.plus") }
-                    Button { showNewGroup = true } label: { Label("Neue Gruppe", systemImage: "person.3") }
+        }
+    }
+
+    private func hitRow(_ hit: SearchResults.Hit) -> some View {
+        Button {
+            model.path = [hit.chatId]
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(hit.chatTitle).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(TimeText.short(hit.createdAt)).font(.caption).foregroundStyle(.secondary)
+                }
+                Text(hit.text).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .tint(.primary)
+    }
+
+    private var pinned: [Conversation] { list.visible.filter(\.pinned) }
+
+    private func chats(in section: ChatSection) -> [Conversation] {
+        list.visible.filter { !$0.pinned && $0.sectionId == section.id }
+    }
+
+    private var rest: [Conversation] {
+        let ids = Set(list.sections.map(\.id))
+        return list.visible.filter { c in !c.pinned && !ids.contains(c.sectionId ?? "") }
+    }
+
+    @ViewBuilder
+    private var chatSections: some View {
+        if !pinned.isEmpty {
+            Section("Angeheftet") { ForEach(pinned) { row($0) } }
+        }
+        ForEach(list.sections) { section in
+            if !chats(in: section).isEmpty {
+                Section(section.name) { ForEach(chats(in: section)) { row($0) } }
+            }
+        }
+        Section(list.sections.isEmpty && pinned.isEmpty ? "" : "Chats") { ForEach(rest) { row($0) } }
+        if !list.hidden.isEmpty {
+            Section {
+                NavigationLink {
+                    HiddenChatsView()
                 } label: {
-                    Image(systemName: creating ? "hourglass" : "square.and.pencil")
+                    Label("Ausgeblendet (\(list.hidden.count))", systemImage: "eye.slash")
                 }
-                .accessibilityLabel("Neuer Chat")
             }
         }
-        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(list) }
-        .sheet(isPresented: $showNewGroup) { NewGroupView().environmentObject(list) }
-        .alert("Neuer Bereich", isPresented: Binding(get: { newSectionFor != nil }, set: { if !$0 { newSectionFor = nil } })) {
-            TextField("Name", text: $newSectionName)
-            Button("Abbrechen", role: .cancel) {}
-            Button("Anlegen") {
-                guard let chat = newSectionFor else { return }
-                let name = newSectionName
-                list.perform {
-                    let section: ChatSection = try await API.shared.request("/sections", method: "POST", body: ["name": name])
-                    try await API.shared.send("/chats/\(chat.id)", method: "PATCH", body: ["sectionId": section.id])
-                }
-                newSectionName = ""
-            }
+    }
+
+    private func search() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { hits = []; return }
+        try? await Task.sleep(for: .milliseconds(300))
+        let encoded = q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? q
+        let results = try? await API.shared.request("/search?q=\(encoded)", as: SearchResults.self)
+        hits = results?.messages ?? []
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                .accessibilityLabel("Einstellungen")
         }
-        .errorAlert($list.error)
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button { Task { await newBot() } } label: { Label("Neuen Bot erstellen", systemImage: "person.badge.plus") }
+                Button { showNewGroup = true } label: { Label("Neue Gruppe", systemImage: "person.3") }
+            } label: {
+                Image(systemName: creating ? "hourglass" : "square.and.pencil")
+            }
+            .accessibilityLabel("Neuer Chat")
+        }
+    }
+
+    private func decorated<V: View>(_ content: V) -> some View {
+        content
+            .navigationTitle("My Bot")
+            .searchable(text: $query, prompt: "Chats und Nachrichten suchen")
+            .task(id: query) { await search() }
+            .refreshable { await list.reload() }
+            .overlay {
+                if !list.loaded && list.error == nil { ProgressView() }
+            }
+            .toolbar { toolbarContent }
+    }
+
+    private var askingSection: Binding<Bool> {
+        Binding(get: { newSectionFor != nil }, set: { if !$0 { newSectionFor = nil } })
+    }
+
+    private func createSection() {
+        guard let chat = newSectionFor else { return }
+        let name = newSectionName
+        newSectionName = ""
+        list.perform {
+            let section: ChatSection = try await API.shared.request("/sections", method: "POST", body: ["name": name])
+            try await API.shared.send("/chats/\(chat.id)", method: "PATCH", body: ["sectionId": section.id])
+        }
+    }
+
+    private func dialogs<V: View>(_ content: V) -> some View {
+        content
+            .sheet(isPresented: $showSettings) { SettingsView().environmentObject(list) }
+            .sheet(isPresented: $showNewGroup) { NewGroupView().environmentObject(list) }
+            .alert("Neuer Bereich", isPresented: askingSection) {
+                TextField("Name", text: $newSectionName)
+                Button("Abbrechen", role: .cancel) {}
+                Button("Anlegen", action: createSection)
+            }
+            .errorAlert($list.error)
     }
 
     @ViewBuilder
@@ -156,27 +199,30 @@ struct ChatListView: View {
             }
             .tint(.gray)
         }
-        .contextMenu {
-            Button { list.patch(c, ["pinned": !c.pinned]) } label: { Label(c.pinned ? "Lösen" : "Anheften", systemImage: "pin") }
-            Button { list.patch(c, ["unread": !c.unread]) } label: { Label(c.unread ? "Als gelesen markieren" : "Als ungelesen markieren", systemImage: "envelope.badge") }
-            Menu {
-                ForEach(list.sections) { section in
-                    Button(section.name) { list.patch(c, ["sectionId": section.id]) }
-                }
-                if c.sectionId != nil {
-                    Button("Aus dem Bereich nehmen") { list.patch(c, ["sectionId": NSNull()]) }
-                }
-                Button { newSectionFor = c } label: { Label("Neuer Bereich …", systemImage: "plus") }
-            } label: {
-                Label("In Bereich verschieben", systemImage: "folder")
+        .contextMenu { menu(c) }
+    }
+
+    @ViewBuilder
+    private func menu(_ c: Conversation) -> some View {
+        Button { list.patch(c, ["pinned": !c.pinned]) } label: { Label(c.pinned ? "Lösen" : "Anheften", systemImage: "pin") }
+        Button { list.patch(c, ["unread": !c.unread]) } label: { Label(c.unread ? "Als gelesen markieren" : "Als ungelesen markieren", systemImage: "envelope.badge") }
+        Menu {
+            ForEach(list.sections) { section in
+                Button(section.name) { list.patch(c, ["sectionId": section.id]) }
             }
-            Button { list.patch(c, ["hidden": !c.hidden]) } label: { Label(c.hidden ? "Einblenden" : "Ausblenden", systemImage: "eye.slash") }
-            if c.kind == "group" {
-                Button(role: .destructive) {
-                    list.perform { try await API.shared.send("/chats/\(c.id)", method: "DELETE") }
-                } label: {
-                    Label("Gruppe löschen", systemImage: "trash")
-                }
+            if c.sectionId != nil {
+                Button("Aus dem Bereich nehmen") { list.patch(c, ["sectionId": NSNull()]) }
+            }
+            Button { newSectionFor = c } label: { Label("Neuer Bereich …", systemImage: "plus") }
+        } label: {
+            Label("In Bereich verschieben", systemImage: "folder")
+        }
+        Button { list.patch(c, ["hidden": !c.hidden]) } label: { Label(c.hidden ? "Einblenden" : "Ausblenden", systemImage: "eye.slash") }
+        if c.kind == "group" {
+            Button(role: .destructive) {
+                list.perform { try await API.shared.send("/chats/\(c.id)", method: "DELETE") }
+            } label: {
+                Label("Gruppe löschen", systemImage: "trash")
             }
         }
     }

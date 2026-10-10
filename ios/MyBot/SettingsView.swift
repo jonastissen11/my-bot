@@ -18,93 +18,115 @@ struct SettingsView: View {
     private static let intervals = [(0, "Aus"), (60, "Jede Stunde"), (120, "Alle 2 Stunden"), (240, "Alle 4 Stunden")]
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Dein Name", text: $userName)
-                        .onSubmit { Task { await save(["userName": userName]) } }
-                } header: {
-                    Text("Du")
-                } footer: {
-                    Text("So sprechen dich die Bots an.")
-                }
+        NavigationStack { decorated(form) }
+    }
 
-                Section {
-                    Picker("Hauptbot", selection: Binding(
-                        get: { settings?.primaryBotId ?? "" },
-                        set: { id in Task { await save(["primaryBotId": id.isEmpty ? NSNull() : id]) } }
-                    )) {
-                        Text("Keiner").tag("")
-                        ForEach(list.botList) { Text($0.name).tag($0.id) }
-                    }
-                    if settings?.primaryBotId != nil {
-                        Picker("Nachschauen", selection: Binding(
-                            get: { settings?.proactiveMinutes ?? 0 },
-                            set: { minutes in Task { await save(["proactiveMinutes": minutes]) } }
-                        )) {
-                            ForEach(Self.intervals, id: \.0) { Text($0.1).tag($0.0) }
-                        }
-                        Button(roundStarted ? "Rundgang läuft" : "Jetzt nachschauen lassen") {
-                            Task {
-                                do {
-                                    try await API.shared.send("/proactive/run")
-                                    roundStarted = true
-                                } catch {
-                                    self.error = error.localizedDescription
-                                }
-                            }
-                        }
-                        .disabled(roundStarted)
-                    }
-                } header: {
-                    Text("Hauptbot")
-                } footer: {
-                    Text("Der Hauptbot schaut regelmäßig von selbst nach Mails, Terminen und offenen Aufgaben.")
-                }
-
-                Section("Teammates") {
-                    ForEach(list.botList) { bot in
-                        NavigationLink { BotDetailView(botId: bot.id) } label: {
-                            HStack(spacing: 12) {
-                                BotAvatar(bot: bot, size: 32)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(bot.name)
-                                    if let role = bot.role, !role.isEmpty { Text(role).font(.caption).foregroundStyle(.secondary) }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section("Nutzung") {
-                    usageRows("Claude", usage["claude"] ?? nil)
-                    usageRows("ChatGPT", usage["codex"] ?? nil)
-                }
-
-                Section {
-                    NavigationLink { SkillsView() } label: { Label("Skills", systemImage: "wand.and.stars") }
-                    Button { showApps = true } label: { Label("Apps verbinden", systemImage: "square.grid.2x2") }
-                    NavigationLink { UpdatesView() } label: { Label("KI-Programme aktualisieren", systemImage: "arrow.down.circle") }
-                    Button {
-                        Task {
-                            do { pair = try await API.shared.request("/pair", method: "POST") } catch { self.error = error.localizedDescription }
-                        }
-                    } label: {
-                        Label("Weiteres Gerät anmelden", systemImage: "iphone.and.arrow.forward")
-                    }
-                }
-
-                Section {
-                    LabeledContent("Server", value: model.server?.host() ?? "")
-                    Button("Server-Adresse ändern") {
-                        dismiss()
-                        model.editingServer = true
-                    }
-                    Button("Abmelden", role: .destructive) { confirmLogout = true }
-                } footer: {
-                    Text("My Bot \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                }
+    private var form: some View {
+        Form {
+            Section {
+                TextField("Dein Name", text: $userName)
+                    .onSubmit { Task { await save(["userName": userName]) } }
+            } header: {
+                Text("Du")
+            } footer: {
+                Text("So sprechen dich die Bots an.")
             }
+            primarySection
+            teamSection
+            Section("Nutzung") {
+                usageRows("Claude", usage["claude"] ?? nil)
+                usageRows("ChatGPT", usage["codex"] ?? nil)
+            }
+            moreSection
+            serverSection
+        }
+    }
+
+    private var primarySection: some View {
+        Section {
+            Picker("Hauptbot", selection: primaryBinding) {
+                Text("Keiner").tag("")
+                ForEach(list.botList) { Text($0.name).tag($0.id) }
+            }
+            if settings?.primaryBotId != nil {
+                Picker("Nachschauen", selection: intervalBinding) {
+                    ForEach(Self.intervals, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                Button(roundStarted ? "Rundgang läuft" : "Jetzt nachschauen lassen") { Task { await startRound() } }
+                    .disabled(roundStarted)
+            }
+        } header: {
+            Text("Hauptbot")
+        } footer: {
+            Text("Der Hauptbot schaut regelmäßig von selbst nach Mails, Terminen und offenen Aufgaben.")
+        }
+    }
+
+    private var teamSection: some View {
+        Section("Teammates") {
+            ForEach(list.botList) { bot in
+                NavigationLink { BotDetailView(botId: bot.id) } label: { botRow(bot) }
+            }
+        }
+    }
+
+    private func botRow(_ bot: Bot) -> some View {
+        HStack(spacing: 12) {
+            BotAvatar(bot: bot, size: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(bot.name)
+                if let role = bot.role, !role.isEmpty { Text(role).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private var moreSection: some View {
+        Section {
+            NavigationLink { SkillsView() } label: { Label("Skills", systemImage: "wand.and.stars") }
+            Button { showApps = true } label: { Label("Apps verbinden", systemImage: "square.grid.2x2") }
+            NavigationLink { UpdatesView() } label: { Label("KI-Programme aktualisieren", systemImage: "arrow.down.circle") }
+            Button { Task { await createPairCode() } } label: {
+                Label("Weiteres Gerät anmelden", systemImage: "iphone.and.arrow.forward")
+            }
+        }
+    }
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    private var serverSection: some View {
+        Section {
+            LabeledContent("Server", value: model.server?.host() ?? "")
+            Button("Server-Adresse ändern") {
+                dismiss()
+                model.editingServer = true
+            }
+            Button("Abmelden", role: .destructive) { confirmLogout = true }
+        } footer: {
+            Text("My Bot \(version)")
+        }
+    }
+
+    private func startRound() async {
+        do {
+            try await API.shared.send("/proactive/run")
+            roundStarted = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func createPairCode() async {
+        do {
+            pair = try await API.shared.request("/pair", method: "POST", as: PairCode.self)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func decorated<V: View>(_ content: V) -> some View {
+        content
             .navigationTitle("Einstellungen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -133,7 +155,6 @@ struct SettingsView: View {
                 }
             }
             .errorAlert($error)
-        }
     }
 
     @ViewBuilder
@@ -155,6 +176,17 @@ struct SettingsView: View {
         } else {
             LabeledContent(label, value: "Noch keine Angabe")
         }
+    }
+
+    private var primaryBinding: Binding<String> {
+        Binding(get: { settings?.primaryBotId ?? "" }, set: { id in
+            let value: Any = id.isEmpty ? NSNull() : id
+            Task { await save(["primaryBotId": value]) }
+        })
+    }
+
+    private var intervalBinding: Binding<Int> {
+        Binding(get: { settings?.proactiveMinutes ?? 0 }, set: { minutes in Task { await save(["proactiveMinutes": minutes]) } })
     }
 
     private func load() async {

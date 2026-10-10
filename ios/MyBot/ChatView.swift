@@ -37,124 +37,189 @@ struct ChatView: View {
     }
 
     var body: some View {
+        sheets(lifecycle(messageList.safeAreaInset(edge: .bottom, spacing: 0) { composer }))
+    }
+
+    // Der Rumpf ist in Teile zerlegt, sonst braucht der Swift-Compiler zu lange für die Typprüfung.
+
+    private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    let items = messages
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, message in
-                        let prev = index > 0 ? items[index - 1] : nil
-                        let next = index + 1 < items.count ? items[index + 1] : nil
-                        if prev == nil || message.createdAt - prev!.createdAt > 3_600_000 || !sameDay(message, prev!) {
-                            Text(dayLabel(message.createdAt))
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.top, 14)
-                                .padding(.bottom, 6)
-                        }
-                        MessageRow(
-                            message: message,
-                            store: store,
-                            allBots: list.bots,
-                            quoted: message.replyTo.flatMap { id in store.detail?.messages.first { $0.id == id } },
-                            firstInGroup: !continues(prev, message),
-                            lastInGroup: !continues(message, next),
-                            onReply: { replyTo = message; focused = true },
-                            onOpenFile: { openFile = $0 },
-                            onLogin: { loginFor = message },
-                            onScreen: { showWeb = true }
-                        )
-                        .id(message.id)
-                    }
-                    if let speaker = store.speaker {
-                        SpeakerBubble(speaker: speaker, bot: store.bots[speaker.botId] ?? list.bots[speaker.botId], group: store.detail?.kind == "group")
-                            .padding(.top, 6)
-                    } else if store.running {
-                        HStack {
-                            TypingDots().padding(.horizontal, 14).padding(.vertical, 12)
-                                .background(Color(.secondarySystemBackground), in: BubbleShape(mine: false))
-                            Spacer()
-                        }
-                        .padding(.leading, 38)
-                        .padding(.top, 6)
-                    }
+                    messageRows
+                    liveRow
                     Color.clear.frame(height: 4).id("bottom")
                 }
                 .padding(.horizontal, 12)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-            .onChange(of: store.speaker?.text.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: messages.count) { _, _ in scrollDown(proxy, animated: true) }
+            .onChange(of: store.speaker?.text.count) { _, _ in scrollDown(proxy, animated: false) }
             .onChange(of: focused) { _, isFocused in
-                if isFocused { Task { try? await Task.sleep(for: .milliseconds(300)); withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } }
+                guard isFocused else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    scrollDown(proxy, animated: true)
+                }
             }
             .overlay {
-                if store.detail == nil {
-                    if store.error == nil { ProgressView() }
-                }
+                if store.detail == nil && store.error == nil { ProgressView() }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Button { showInfo = true } label: {
-                    VStack(spacing: 1) {
-                        Text(title)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Text(subtitle)
-                            .font(.caption2)
-                            .foregroundStyle(store.running ? Color.accentColor : .secondary)
-                    }
-                }
-                .accessibilityHint("Infos zum Chat")
+    }
+
+    private func scrollDown(_ proxy: ScrollViewProxy, animated: Bool) {
+        if animated {
+            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+        } else {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+
+    private var messageRows: some View {
+        let items = messages
+        return ForEach(Array(items.enumerated()), id: \.element.id) { index, message in
+            messageRow(message, prev: index > 0 ? items[index - 1] : nil, next: index + 1 < items.count ? items[index + 1] : nil)
+        }
+    }
+
+    @ViewBuilder
+    private func messageRow(_ message: Message, prev: Message?, next: Message?) -> some View {
+        if startsBlock(message, after: prev) {
+            Text(dayLabel(message.createdAt))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
+        }
+        MessageRow(
+            message: message,
+            store: store,
+            allBots: list.bots,
+            quoted: quoted(message),
+            firstInGroup: !continues(prev, message),
+            lastInGroup: !continues(message, next),
+            onReply: { replyTo = message; focused = true },
+            onOpenFile: { openFile = $0 },
+            onLogin: { loginFor = message },
+            onScreen: { showWeb = true }
+        )
+        .id(message.id)
+    }
+
+    private func quoted(_ message: Message) -> Message? {
+        guard let id = message.replyTo else { return nil }
+        return store.detail?.messages.first(where: { $0.id == id })
+    }
+
+    private func startsBlock(_ message: Message, after prev: Message?) -> Bool {
+        guard let prev else { return true }
+        return message.createdAt - prev.createdAt > 3_600_000 || !sameDay(message, prev)
+    }
+
+    @ViewBuilder
+    private var liveRow: some View {
+        if let speaker = store.speaker {
+            SpeakerBubble(speaker: speaker, bot: store.bots[speaker.botId] ?? list.bots[speaker.botId], group: store.detail?.kind == "group")
+                .padding(.top, 6)
+        } else if store.running {
+            HStack {
+                TypingDots()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Color(.secondarySystemBackground), in: BubbleShape(mine: false))
+                Spacer()
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showInfo = true } label: {
-                    GroupAvatar(bots: store.detail?.bots ?? [], size: 32)
-                }
-                .accessibilityLabel("Infos")
-            }
+            .padding(.leading, 38)
+            .padding(.top, 6)
         }
-        .task {
-            await store.load()
-            store.watch()
-        }
-        .onDisappear { store.stopWatching(); dictation.stop() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.watch() } else if phase == .background { store.stopWatching() }
-        }
-        .onChange(of: list.conversations) { _, _ in Task { await store.load() } }
-        .sheet(isPresented: $showInfo) {
-            NavigationStack {
-                if let detail = store.detail, detail.kind == "dm", let bot = detail.bots.first {
-                    BotDetailView(botId: bot.id)
-                } else {
-                    GroupInfoView(store: store, onScreen: { showInfo = false; showWeb = true }, onFiles: { showInfo = false; showLibrary = true })
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Button { showInfo = true } label: {
+                VStack(spacing: 1) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(store.running ? Color.accentColor : Color.secondary)
                 }
             }
-            .environmentObject(list)
+            .accessibilityHint("Infos zum Chat")
         }
-        .sheet(isPresented: $showWeb) { WebSheet(path: "/?chat=\(chatId)", title: "Web-Ansicht") }
-        .sheet(isPresented: $showLibrary) {
-            NavigationStack { LibraryView(query: "chat=\(chatId)", title: "Dateien im Chat", modal: true) }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { showInfo = true } label: {
+                GroupAvatar(bots: store.detail?.bots ?? [], size: 32)
+            }
+            .accessibilityLabel("Infos")
         }
-        .sheet(item: $loginFor) { message in
-            LoginFormView(message: message) { Task { await store.load() } }
+    }
+
+    private func lifecycle<V: View>(_ content: V) -> some View {
+        content
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbarContent }
+            .task {
+                await store.load()
+                store.watch()
+            }
+            .onDisappear {
+                store.stopWatching()
+                dictation.stop()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { store.watch() } else if phase == .background { store.stopWatching() }
+            }
+            .onChange(of: list.conversations) { _, _ in
+                Task { await store.load() }
+            }
+    }
+
+    @ViewBuilder
+    private var infoSheet: some View {
+        NavigationStack {
+            if let detail = store.detail, detail.kind == "dm", let bot = detail.bots.first {
+                BotDetailView(botId: bot.id)
+            } else {
+                GroupInfoView(store: store, onScreen: { showInfo = false; showWeb = true }, onFiles: { showInfo = false; showLibrary = true })
+            }
         }
-        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            photoItems = []
-            Task { await uploadPhotos(items) }
-        }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case let .success(urls) = result { Task { await uploadFiles(urls) } }
-        }
-        .opensFile($openFile)
-        .errorAlert($store.error)
-        .errorAlert($dictation.error)
+        .environmentObject(list)
+    }
+
+    private func sheets<V: View>(_ content: V) -> some View {
+        content
+            .sheet(isPresented: $showInfo) { infoSheet }
+            .sheet(isPresented: $showWeb) { WebSheet(path: "/?chat=\(chatId)", title: "Web-Ansicht") }
+            .sheet(isPresented: $showLibrary) {
+                NavigationStack { LibraryView(query: "chat=\(chatId)", title: "Dateien im Chat", modal: true) }
+            }
+            .sheet(item: $loginFor) { message in
+                LoginFormView(message: message, onDone: reload)
+            }
+            .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
+            .onChange(of: photoItems) { _, items in
+                guard !items.isEmpty else { return }
+                photoItems = []
+                Task { await uploadPhotos(items) }
+            }
+            .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true, onCompletion: imported)
+            .opensFile($openFile)
+            .errorAlert($store.error)
+            .errorAlert($dictation.error)
+    }
+
+    private func reload() {
+        Task { await store.load() }
+    }
+
+    private func imported(_ result: Result<[URL], Error>) {
+        guard case let .success(urls) = result else { return }
+        Task { await uploadFiles(urls) }
     }
 
     private var title: String {
@@ -199,104 +264,12 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 8) {
-            if let replyTo {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrowshape.turn.up.left.fill").foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Antwort an \(replyTo.author == "user" ? "dich" : (list.bots[replyTo.botId ?? ""]?.name ?? "Bot"))")
-                            .font(.caption.weight(.semibold))
-                        Text(replyTo.questionInfo?.text ?? replyTo.content)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Button { self.replyTo = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                        .accessibilityLabel("Antwort abbrechen")
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-            if !pending.isEmpty || uploading {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(pending) { file in
-                            HStack(spacing: 6) {
-                                Image(systemName: file.isImage ? "photo" : "doc")
-                                Text(file.name).lineLimit(1).frame(maxWidth: 140)
-                                Button { pending.removeAll { $0.id == file.id }; Task { try? await API.shared.send("/uploads/\(file.id)", method: "DELETE") } } label: {
-                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                                }
-                                .accessibilityLabel("Entfernen")
-                            }
-                            .font(.footnote)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .glass(in: Capsule())
-                        }
-                        if uploading { ProgressView().padding(.horizontal, 8) }
-                    }
-                    .padding(.horizontal, 2)
-                }
-            }
+            if let replyTo { replyBanner(replyTo) }
+            if !pending.isEmpty || uploading { pendingFiles }
             HStack(alignment: .bottom, spacing: 8) {
-                Menu {
-                    Button { showPhotos = true } label: { Label("Fotos", systemImage: "photo.on.rectangle") }
-                    Button { showFiles = true } label: { Label("Dateien", systemImage: "folder") }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .medium))
-                        .frame(width: 42, height: 42)
-                        .contentShape(Circle())
-                }
-                .tint(.primary)
-                .glass(in: Circle(), interactive: true)
-                .accessibilityLabel("Anhängen")
-
-                HStack(alignment: .bottom, spacing: 4) {
-                    TextField(dictation.isRecording ? "Sprich jetzt …" : "Nachricht", text: $draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .focused($focused)
-                        .padding(.leading, 16)
-                        .padding(.vertical, 11)
-                    Button {
-                        if !dictation.isRecording { dictationBase = draft }
-                        dictation.toggle { text in
-                            draft = dictationBase.isEmpty ? text : dictationBase + " " + text
-                        }
-                    } label: {
-                        Image(systemName: dictation.isRecording ? "stop.circle.fill" : "mic")
-                            .font(.system(size: 18))
-                            .foregroundStyle(dictation.isRecording ? Color.red : .secondary)
-                            .frame(width: 36, height: 42)
-                            .symbolEffect(.pulse, isActive: dictation.isRecording)
-                    }
-                    .accessibilityLabel(dictation.isRecording ? "Diktieren beenden" : "Diktieren")
-                    .padding(.trailing, 4)
-                }
-                .glass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
-
-                if store.running && !canSend {
-                    Button { Task { await store.stop() } } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 42, height: 42)
-                            .background(Circle().fill(Color.red))
-                    }
-                    .accessibilityLabel("Bot stoppen")
-                } else {
-                    Button { Task { await send() } } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 42, height: 42)
-                            .background(Circle().fill(canSend ? Color.accentColor : Color.gray.opacity(0.4)))
-                    }
-                    .disabled(!canSend)
-                    .accessibilityLabel("Senden")
-                }
+                attachMenu
+                inputField
+                if store.running && !canSend { stopButton } else { sendButton }
             }
         }
         .padding(.horizontal, 12)
@@ -304,6 +277,132 @@ struct ChatView: View {
         .padding(.bottom, 8)
         .animation(.snappy, value: replyTo?.id)
         .animation(.snappy, value: pending.count)
+    }
+
+    private func replyName(_ message: Message) -> String {
+        if message.author == "user" { return "dich" }
+        return list.bots[message.botId ?? ""]?.name ?? "Bot"
+    }
+
+    private func replyBanner(_ message: Message) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrowshape.turn.up.left.fill").foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Antwort an \(replyName(message))")
+                    .font(.caption.weight(.semibold))
+                Text(message.questionInfo?.text ?? message.content)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button { replyTo = nil } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Antwort abbrechen")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var pendingFiles: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(pending) { file in pendingChip(file) }
+                if uploading { ProgressView().padding(.horizontal, 8) }
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+
+    private func pendingChip(_ file: Attachment) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: file.isImage ? "photo" : "doc")
+            Text(file.name).lineLimit(1).frame(maxWidth: 140)
+            Button { removePending(file) } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Entfernen")
+        }
+        .font(.footnote)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .glass(in: Capsule())
+    }
+
+    private func removePending(_ file: Attachment) {
+        pending.removeAll { $0.id == file.id }
+        Task { try? await API.shared.send("/uploads/\(file.id)", method: "DELETE") }
+    }
+
+    private var attachMenu: some View {
+        Menu {
+            Button { showPhotos = true } label: { Label("Fotos", systemImage: "photo.on.rectangle") }
+            Button { showFiles = true } label: { Label("Dateien", systemImage: "folder") }
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 19, weight: .medium))
+                .frame(width: 42, height: 42)
+                .contentShape(Circle())
+        }
+        .tint(.primary)
+        .glass(in: Circle(), interactive: true)
+        .accessibilityLabel("Anhängen")
+    }
+
+    private var inputField: some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            TextField(dictation.isRecording ? "Sprich jetzt …" : "Nachricht", text: $draft, axis: .vertical)
+                .lineLimit(1...6)
+                .focused($focused)
+                .padding(.leading, 16)
+                .padding(.vertical, 11)
+            micButton
+        }
+        .glass(in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+    }
+
+    private var micButton: some View {
+        Button(action: toggleDictation) {
+            Image(systemName: dictation.isRecording ? "stop.circle.fill" : "mic")
+                .font(.system(size: 18))
+                .foregroundStyle(dictation.isRecording ? Color.red : Color.secondary)
+                .frame(width: 36, height: 42)
+                .symbolEffect(.pulse, isActive: dictation.isRecording)
+        }
+        .accessibilityLabel(dictation.isRecording ? "Diktieren beenden" : "Diktieren")
+        .padding(.trailing, 4)
+    }
+
+    private func toggleDictation() {
+        if !dictation.isRecording { dictationBase = draft }
+        dictation.toggle { text in
+            draft = dictationBase.isEmpty ? text : dictationBase + " " + text
+        }
+    }
+
+    private var stopButton: some View {
+        Button { Task { await store.stop() } } label: {
+            Image(systemName: "stop.fill")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(Color.red))
+        }
+        .accessibilityLabel("Bot stoppen")
+    }
+
+    private var sendButton: some View {
+        Button { Task { await send() } } label: {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(Circle().fill(canSend ? Color.accentColor : Color.gray.opacity(0.4)))
+        }
+        .disabled(!canSend)
+        .accessibilityLabel("Senden")
     }
 
     private func send() async {
@@ -451,7 +550,7 @@ struct MessageRow: View {
                 }
                 if !message.content.isEmpty { bubble }
                 files
-                if let q = message.questionInfo { QuestionCard(question: q) { answers, custom, dismiss in Task { await store.answer(message, answers: answers, custom: custom, dismiss: dismiss) } } }
+                if let q = message.questionInfo { QuestionCard(question: q, onAnswer: answer) }
                 if let login = message.loginInfo { loginCard(login) }
                 if let approval = message.approvalInfo { approvalCard(approval) }
                 reactionRow
@@ -467,7 +566,7 @@ struct MessageRow: View {
                 HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 2).frame(width: 3)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(quoted.author == "user" ? "Du" : (quoted.botId.flatMap { allBots[$0]?.name } ?? "Bot")).font(.caption.weight(.semibold))
+                        Text(authorName(quoted)).font(.caption.weight(.semibold))
                         Text(quoted.questionInfo?.text ?? quoted.content).font(.caption).lineLimit(2)
                     }
                 }
@@ -535,6 +634,15 @@ struct MessageRow: View {
                 }
             }
         }
+    }
+
+    private func answer(_ answers: [String], _ custom: String?, _ dismiss: Bool) {
+        Task { await store.answer(message, answers: answers, custom: custom, dismiss: dismiss) }
+    }
+
+    private func authorName(_ m: Message) -> String {
+        if m.author == "user" { return "Du" }
+        return m.botId.flatMap { allBots[$0]?.name } ?? "Bot"
     }
 
     private func icon(for file: Attachment) -> String {

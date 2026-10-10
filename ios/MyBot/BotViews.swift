@@ -24,56 +24,22 @@ struct BotDetailView: View {
     private var bot: Bot? { list.bots[botId] }
 
     var body: some View {
+        decorated(form)
+    }
+
+    private var form: some View {
         Form {
-            Section {
-                VStack(spacing: 12) {
-                    BotAvatar(bot: bot, size: 110)
-                        .id(avatarVersion)
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        Text(bot?.avatar?.isEmpty == false ? "Foto ändern" : "Foto hinzufügen").font(.subheadline.weight(.medium))
-                    }
-                    if bot?.avatar?.isEmpty == false {
-                        Button("Foto entfernen", role: .destructive) {
-                            Task { await run { try await API.shared.send("/bots/\(botId)/avatar", method: "DELETE") } }
-                        }
-                        .font(.subheadline)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-                .buttonStyle(.borderless)
-            }
+            photoSection
 
             Section("Name und Rolle") {
                 TextField("Name", text: $name)
                 TextField("Rolle, z. B. Recherche", text: $role)
             }
 
-            Section("Farbe") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                    ForEach(BotLook.palette, id: \.self) { hex in
-                        Button { color = hex } label: {
-                            Circle()
-                                .fill(Color(hex: hex) ?? .gray)
-                                .frame(width: 34, height: 34)
-                                .overlay {
-                                    if color.lowercased() == hex.lowercased() {
-                                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
-                                    }
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Farbe \(hex)")
-                    }
-                }
-                .padding(.vertical, 4)
-            }
+            colorSection
 
             Section {
-                Toggle("Hauptbot", isOn: Binding(
-                    get: { bot?.primary == true },
-                    set: { on in Task { await run { try await API.shared.send("/settings", method: "PUT", body: ["primaryBotId": on ? botId : NSNull()]) } } }
-                ))
+                Toggle("Hauptbot", isOn: primaryBinding)
             } footer: {
                 Text("Der Hauptbot schaut regelmäßig von selbst nach, ob es etwas für dich zu tun gibt.")
             }
@@ -83,17 +49,7 @@ struct BotDetailView: View {
                     .lineLimit(4...14)
             }
 
-            Section("KI-Modell") {
-                Picker("Anbieter", selection: $provider) {
-                    ForEach(providers) { Text($0.label).tag($0.id) }
-                    if !providers.contains(where: { $0.id == provider }) { Text(provider).tag(provider) }
-                }
-                Picker("Modell", selection: $model) {
-                    let models = providers.first { $0.id == provider }?.models ?? []
-                    ForEach(models) { Text($0.label).tag($0.id) }
-                    if !models.contains(where: { $0.id == model }) { Text(model.isEmpty ? "Standard" : model).tag(model) }
-                }
-            }
+            modelSection
 
             Section {
                 NavigationLink { MemoryView(botId: botId) } label: { Label("Gedächtnis", systemImage: "brain") }
@@ -105,53 +61,127 @@ struct BotDetailView: View {
                 Button("Bot löschen", role: .destructive) { confirmDelete = true }
             }
         }
-        .navigationTitle(bot?.name ?? "Bot")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Fertig") { Task { await save() } }.disabled(saving)
-            }
-        }
-        .task {
-            if !loaded, let bot {
-                name = bot.name
-                role = bot.role ?? ""
-                instructions = bot.instructions ?? ""
-                color = bot.color ?? ""
-                provider = bot.provider ?? ""
-                model = bot.model ?? ""
-                loaded = true
-            }
-            providers = (try? await API.shared.request("/providers")) ?? []
-        }
-        .onChange(of: provider) { old, new in
-            // Neuer Anbieter: sein erstes Modell vorschlagen
-            guard loaded, old != new, let first = providers.first(where: { $0.id == new })?.models.first else { return }
-            if !(providers.first { $0.id == new }?.models.contains { $0.id == model } ?? false) { model = first.id }
-        }
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            photo = nil
-            Task {
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data),
-                      let jpeg = image.resized(maxSide: 512).jpegData(compressionQuality: 0.85) else { return }
-                await run { _ = try await API.shared.upload("/bots/\(botId)/avatar", method: "PUT", data: jpeg, as: API.Ignored.self) }
-                avatarVersion += 1
-            }
-        }
-        .confirmationDialog("\(bot?.name ?? "Bot") wirklich löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Löschen", role: .destructive) {
-                Task {
-                    await run { try await API.shared.send("/bots/\(botId)", method: "DELETE") }
-                    AppModel.shared.path = []
-                    dismiss()
+    }
+
+    private func decorated<V: View>(_ content: V) -> some View {
+        content
+            .navigationTitle(bot?.name ?? "Bot")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { Task { await save() } }.disabled(saving)
                 }
             }
-        } message: {
-            Text("Sein Chat, sein Gedächtnis und seine Dateien werden gelöscht.")
+            .task {
+                if !loaded, let bot {
+                    name = bot.name
+                    role = bot.role ?? ""
+                    instructions = bot.instructions ?? ""
+                    color = bot.color ?? ""
+                    provider = bot.provider ?? ""
+                    model = bot.model ?? ""
+                    loaded = true
+                }
+                providers = (try? await API.shared.request("/providers")) ?? []
+            }
+            .onChange(of: provider, providerChanged)
+            .onChange(of: photo) { _, item in photoPicked(item) }
+            .confirmationDialog("\(bot?.name ?? "Bot") wirklich löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) {
+                    Task {
+                        await run { try await API.shared.send("/bots/\(botId)", method: "DELETE") }
+                        AppModel.shared.path = []
+                        dismiss()
+                    }
+                }
+            } message: {
+                Text("Sein Chat, sein Gedächtnis und seine Dateien werden gelöscht.")
+            }
+            .errorAlert($error)
+    }
+
+    private var photoSection: some View {
+        Section {
+            VStack(spacing: 12) {
+                BotAvatar(bot: bot, size: 110)
+                    .id(avatarVersion)
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Text(bot?.avatar?.isEmpty == false ? "Foto ändern" : "Foto hinzufügen").font(.subheadline.weight(.medium))
+                }
+                if bot?.avatar?.isEmpty == false {
+                    Button("Foto entfernen", role: .destructive) {
+                        Task { await run { try await API.shared.send("/bots/\(botId)/avatar", method: "DELETE") } }
+                    }
+                    .font(.subheadline)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
+            .buttonStyle(.borderless)
         }
-        .errorAlert($error)
+    }
+
+    private var colorSection: some View {
+        Section("Farbe") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
+                ForEach(BotLook.palette, id: \.self) { hex in
+                    Button { color = hex } label: {
+                        Circle()
+                            .fill(Color(hex: hex) ?? .gray)
+                            .frame(width: 34, height: 34)
+                            .overlay {
+                                if color.lowercased() == hex.lowercased() {
+                                    Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Farbe \(hex)")
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var modelSection: some View {
+        Section("KI-Modell") {
+            Picker("Anbieter", selection: $provider) {
+                ForEach(providers) { Text($0.label).tag($0.id) }
+                if !providers.contains(where: { $0.id == provider }) { Text(provider).tag(provider) }
+            }
+            Picker("Modell", selection: $model) {
+                let models = providers.first { $0.id == provider }?.models ?? []
+                ForEach(models) { Text($0.label).tag($0.id) }
+                if !models.contains(where: { $0.id == model }) { Text(model.isEmpty ? "Standard" : model).tag(model) }
+            }
+        }
+    }
+
+    private var primaryBinding: Binding<Bool> {
+        Binding(get: { bot?.primary == true }, set: { on in Task { await setPrimary(on) } })
+    }
+
+    private func setPrimary(_ on: Bool) async {
+        let value: Any = on ? botId : NSNull()
+        await run { try await API.shared.send("/settings", method: "PUT", body: ["primaryBotId": value]) }
+    }
+
+    private func photoPicked(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        photo = nil
+        Task {
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data),
+                  let jpeg = image.resized(maxSide: 512).jpegData(compressionQuality: 0.85) else { return }
+            await run { _ = try await API.shared.upload("/bots/\(botId)/avatar", method: "PUT", data: jpeg, as: API.Ignored.self) }
+            avatarVersion += 1
+        }
+    }
+
+    private func providerChanged(_ old: String, _ new: String) {
+        // Neuer Anbieter: sein erstes Modell vorschlagen
+        guard loaded, old != new, let models = providers.first(where: { $0.id == new })?.models, let first = models.first else { return }
+        if !models.contains(where: { $0.id == model }) { model = first.id }
     }
 
     private func run(_ action: () async throws -> Void) async {
