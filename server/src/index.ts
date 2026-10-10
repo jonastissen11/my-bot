@@ -689,7 +689,7 @@ app.delete<{ Params: { id: string } }>('/api/sections/:id', async (req) => {
 /** Vorschau in der Seitenleiste; Gespräche zwischen Bots als kurze Zeile statt ihres Inhalts. */
 function previewText(content: string, source: string | null): string {
   // Routinen zeigen im Chat nur einen Hinweis, nicht ihren Auftragstext
-  if (source?.startsWith('routine:')) return `⏰ Routine „${source.slice(8)}“`
+  if (source?.startsWith('routine:')) return `Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
   if (source?.startsWith('demo:')) return 'Du: Aus Demonstration lernen'

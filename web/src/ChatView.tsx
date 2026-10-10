@@ -9,7 +9,7 @@ import { LoginCard } from './LoginCard'
 import { SkillEditor, SkillIcon } from './Skills'
 import { DemoRecorder } from './Demo'
 import { ModelPicker } from './ModelPicker'
-import { RoutineDialog } from './RoutinesTab'
+import { RoutineDialog, RoutineIcon } from './RoutinesTab'
 import { useLongPress } from './mobile'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
 
@@ -674,7 +674,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           {routineName && (
             // Nur der Hinweis, nicht der Auftragstext; antippen öffnet die Routine zum Bearbeiten
             <button className="routine-chip" onClick={() => openRoutine(routineName)} title="Routine bearbeiten">
-              ⏰ Routine „{routineName}“
+              <RoutineIcon />
+              Routine „{routineName}“
             </button>
           )}
           {routineName && late && (

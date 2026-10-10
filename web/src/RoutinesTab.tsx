@@ -2,6 +2,14 @@ import { useEffect, useState } from 'react'
 import { api, type Late, type Routine, type Schedule } from './api'
 import { Modal } from './Dialogs'
 
+/** Schlichte Uhr wie bei Grok Bot, statt Wecker-Emoji. */
+export const RoutineIcon = ({ size = 14 }: { size?: number }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l-3 2" />
+  </svg>
+)
+
 const DAYS = [
   { id: 1, label: 'Mo' }, { id: 2, label: 'Di' }, { id: 3, label: 'Mi' }, { id: 4, label: 'Do' },
   { id: 5, label: 'Fr' }, { id: 6, label: 'Sa' }, { id: 0, label: 'So' },
