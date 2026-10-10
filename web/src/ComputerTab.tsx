@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type RFB from '@novnc/novnc'
 import { api, type Bot, type ComputerStatus } from './api'
+import { Icon } from './icons'
 
 export const LOGIN_COMMANDS: Record<string, string> = {
   claude: 'docker exec -it mybot-computer claude auth login',
@@ -239,7 +240,7 @@ export function ScreenView({ bot, onDone, inline, demo }: {
       <div className={`screen-frame ${control ? 'control' : ''} ${big ? 'big' : ''} ${inline ? 'inline' : ''} ${demo ? `demo ${demo.recording ? 'recording' : ''}` : ''}`}>
         {demo && <div className="demo-bar">{demo.bar}</div>}
         {demo && control && touch && (
-          <button className="pill-btn demo-keys" title="Tastatur" onClick={() => keyInput.current?.focus()}>⌨ Tastatur</button>
+          <button className="pill-btn demo-keys" title="Tastatur" onClick={() => keyInput.current?.focus()}><Icon name="keyboard" /> Tastatur</button>
         )}
         <div ref={host} className="screen-host" />
         {phase !== 'live' && (
@@ -268,7 +269,7 @@ export function ScreenView({ bot, onDone, inline, demo }: {
               </button>
             )}
             {control && touch && (
-              <button className="pill-btn" title="Tastatur" onClick={() => keyInput.current?.focus()}>⌨ Tastatur</button>
+              <button className="pill-btn" title="Tastatur" onClick={() => keyInput.current?.focus()}><Icon name="keyboard" /> Tastatur</button>
             )}
             {big ? (
               <button className="pill-btn" title="Verkleinern" onClick={giveBack}>{touch ? '✕' : 'Verkleinern'}</button>

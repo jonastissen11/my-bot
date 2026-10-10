@@ -4,6 +4,7 @@ import { Avatar, GroupAvatar, SettingsIcon } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { useLongPress } from './mobile'
 import { highestUsage } from './Usage'
+import { Icon } from './icons'
 
 interface Props {
   bots: Bot[]
@@ -121,11 +122,11 @@ export function Sidebar(p: Props) {
       x,
       y,
       items: [
-        { label: 'Bereich umbenennen', icon: '✎', onClick: () => p.onRenameSection(section) },
+        { label: 'Bereich umbenennen', icon: <Icon name="pen" />, onClick: () => p.onRenameSection(section) },
         ...(index > 0 ? [{ label: 'Nach oben', icon: '↑', onClick: () => api.moveSection(section.id, 'up').then(p.onChanged) }] : []),
         ...(index < p.sections.length - 1 ? [{ label: 'Nach unten', icon: '↓', onClick: () => api.moveSection(section.id, 'down').then(p.onChanged) }] : []),
         {
-          label: 'Bereich löschen', icon: '🗑', danger: true, divider: true,
+          label: 'Bereich löschen', icon: <Icon name="trash" />, danger: true, divider: true,
           onClick: async () => {
             if (confirm(`Bereich „${section.name}“ löschen? Die Chats darin bleiben erhalten und wandern zurück zu „Gruppen“ bzw. „Privat“.`)) {
               await api.deleteSection(section.id)
@@ -152,17 +153,17 @@ export function Sidebar(p: Props) {
       x,
       y,
       items: [
-        { label: c.pinned ? 'Lösen' : 'Anheften', icon: '📌', onClick: () => patch(c.id, { pinned: !c.pinned }) },
-        { label: 'Verschieben nach', icon: '🗂', submenu: move },
-        { label: c.unread ? 'Als gelesen markieren' : 'Als ungelesen markieren', icon: '🔔', onClick: () => patch(c.id, { unread: !c.unread }) },
-        { label: c.kind === 'dm' ? 'Bot umbenennen' : 'Gruppe umbenennen', icon: '✎', divider: true, onClick: () => p.onRename(c) },
+        { label: c.pinned ? 'Lösen' : 'Anheften', icon: <Icon name="pin" />, onClick: () => patch(c.id, { pinned: !c.pinned }) },
+        { label: 'Verschieben nach', icon: <Icon name="folder" />, submenu: move },
+        { label: c.unread ? 'Als gelesen markieren' : 'Als ungelesen markieren', icon: <Icon name="bell" />, onClick: () => patch(c.id, { unread: !c.unread }) },
+        { label: c.kind === 'dm' ? 'Bot umbenennen' : 'Gruppe umbenennen', icon: <Icon name="pen" />, divider: true, onClick: () => p.onRename(c) },
         { label: 'Unterhaltungs-ID kopieren', icon: '⧉', onClick: () => navigator.clipboard?.writeText(c.id) },
         c.hidden
-          ? { label: 'Wieder in der Seitenleiste zeigen', icon: '👁', divider: true, onClick: () => patch(c.id, { hidden: false }) }
-          : { label: 'Aus der Seitenleiste ausblenden', icon: '🚫', divider: true, onClick: () => patch(c.id, { hidden: true }) },
+          ? { label: 'Wieder in der Seitenleiste zeigen', icon: <Icon name="eye" />, divider: true, onClick: () => patch(c.id, { hidden: false }) }
+          : { label: 'Aus der Seitenleiste ausblenden', icon: <Icon name="eyeOff" />, divider: true, onClick: () => patch(c.id, { hidden: true }) },
         ...(c.kind === 'group'
           ? [{
-              label: 'Gruppe löschen', icon: '🗑', danger: true,
+              label: 'Gruppe löschen', icon: <Icon name="trash" />, danger: true,
               onClick: async () => {
                 if (confirm(`Gruppe „${c.title}“ löschen?`)) {
                   await api.deleteChat(c.id)
@@ -182,8 +183,8 @@ export function Sidebar(p: Props) {
         x: r.left,
         y: r.top - (used === null ? 100 : 148),
         items: [
-          ...(used === null ? [] : [{ label: `Nutzung ${Math.round(used)} %`, icon: '📊', onClick: p.onSettings }]),
-          { label: 'Einstellungen', icon: '⚙', onClick: p.onSettings },
+          ...(used === null ? [] : [{ label: `Nutzung ${Math.round(used)} %`, icon: <Icon name="chart" />, onClick: p.onSettings }]),
+          { label: 'Einstellungen', icon: <Icon name="gear" />, onClick: p.onSettings },
           { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
         ],
       })
@@ -332,7 +333,7 @@ export function Sidebar(p: Props) {
           // Rechtsklick auf freie Fläche: neuen Bereich anlegen
           if ((e.target as HTMLElement).closest('.conv, .tile, .block-head, button, input')) return
           e.preventDefault()
-          setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Neuer Bereich …', icon: '🗂', onClick: () => p.onNewSection() }] })
+          setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Neuer Bereich …', icon: <Icon name="folder" />, onClick: () => p.onNewSection() }] })
         }}
       >
         {p.conversations.length === 0 && (

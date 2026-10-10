@@ -694,7 +694,7 @@ function previewText(content: string, source: string | null): string {
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
   if (source?.startsWith('demo:')) return 'Du: Aus Demonstration lernen'
   const call = parseSkillCall(content)
-  if (call) return `🧩 ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
+  if (call) return `Skill ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
   if (!m) return plainText(content)
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'

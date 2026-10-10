@@ -5,6 +5,7 @@ import { Avatar, GroupAvatar, SettingsIcon } from './Avatar'
 import { FileIcon, type FileRef } from './Files'
 import { SkillIcon } from './Skills'
 import { RoutineIcon } from './RoutinesTab'
+import { Icon } from './icons'
 
 // Globale Suche wie bei Grok Bot (Lupe oder Strg+K): eine Liste über Chats, Nachrichten, Dateien, Routinen, Skills und Aktionen.
 // Ohne Suchbegriff zeigt sie die Chats und die wichtigsten Aktionen. Pfeiltasten wählen, Enter öffnet, Escape schließt.
@@ -100,7 +101,7 @@ export function SearchPalette({ conversations, bots, targets, onClose }: { conve
       })),
       ...found.messages.map((m): Item => ({
         key: `msg-${m.id}`,
-        icon: <span className="search-glyph">💬</span>,
+        icon: <span className="search-glyph"><Icon name="chat" /></span>,
         title: m.text,
         sub: (() => {
           // Im Einzelchat ist der Bot schon durch den Chat genannt

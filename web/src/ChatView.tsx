@@ -12,6 +12,7 @@ import { ModelPicker } from './ModelPicker'
 import { RoutineDialog, RoutineIcon } from './RoutinesTab'
 import { useLongPress } from './mobile'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
+import { Icon } from './icons'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const GAP = 60 * 60 * 1000
@@ -520,7 +521,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     textarea.current?.focus()
   }
 
-  /** Menü einer Nachricht an einer Bildschirmstelle (Rechtsklick, Langdruck oder ☺-Knopf). */
+  /** Menü einer Nachricht an einer Bildschirmstelle (Rechtsklick, Langdruck oder Reagieren-Knopf). */
   const openMsgMenu = (m: Message, x: number, y: number) => setMsgMenu({ x, y, m })
   const msgHandlers = (m: Message) => ({
     onContextMenu: (e: React.MouseEvent) => {
@@ -580,7 +581,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     if (m.source === 'error') {
       rows.push(
         <div key={m.id} className="error-line">
-          ⚠ {bot?.name ?? allBots.find((b) => b.id === m.bot_id)?.name ?? 'Bot'} konnte nicht antworten: {m.content}
+          <Icon name="alert" size={14} /> {bot?.name ?? allBots.find((b) => b.id === m.bot_id)?.name ?? 'Bot'} konnte nicht antworten: {m.content}
         </div>,
       )
       return
@@ -623,7 +624,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
     const actions = (
       <div className="hover-actions">
-        <button title="Reagieren" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMsgMenu(m, r.left, r.bottom + 4) }}>☺</button>
+        <button title="Reagieren" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMsgMenu(m, r.left, r.bottom + 4) }}><Icon name="smile" /></button>
         <button title="Antworten" onClick={() => startReply(m)}>↩</button>
         <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
       </div>
@@ -838,7 +839,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={item.pick}
               >
-                <span className="slash-icon">{item.key === 'model' ? '⚙' : <SkillIcon size={16} />}</span>
+                <span className="slash-icon">{item.key === 'model' ? <Icon name="gear" /> : <SkillIcon size={16} />}</span>
                 <strong>{item.title}</strong>
                 <span className="muted">{item.hint}</span>
               </button>
@@ -858,7 +859,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           <div className="pending-files">
             {files.map((f) => (
               <div key={f.key} className={`pending ${f.status}`} title={f.error ?? f.name}>
-                {f.previewUrl ? <img src={f.previewUrl} alt="" /> : <span className="att-icon">📄</span>}
+                {f.previewUrl ? <img src={f.previewUrl} alt="" /> : <span className="att-icon"><Icon name="file" size={18} /></span>}
                 <span className="att-name">{f.name}</span>
                 <span className="muted">{f.status === 'uploading' ? 'lädt …' : f.status === 'error' ? f.error : formatBytes(f.size)}</span>
                 <button className="icon" onClick={() => removeFile(f)} title="Entfernen">✕</button>
@@ -968,7 +969,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           items={[
             { label: 'Antworten', icon: '↩', onClick: () => startReply(msgMenu.m) },
             { label: 'Kopieren', icon: '⧉', onClick: () => copy(msgMenu.m.id, msgMenu.m.content) },
-            { label: 'Weitere Reaktionen', icon: '☺', submenu: REACTIONS.slice(6).map((r) => ({ label: r, onClick: () => react(msgMenu.m, r) })) },
+            { label: 'Weitere Reaktionen', icon: <Icon name="smile" />, submenu: REACTIONS.slice(6).map((r) => ({ label: r, onClick: () => react(msgMenu.m, r) })) },
           ]}
         />
       )}
@@ -978,8 +979,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           y={menu.y}
           onClose={() => setMenu(null)}
           items={[
-            { label: 'Datei anhängen', icon: '📎', onClick: () => fileInput.current?.click() },
-            ...(!group && bots[0] ? [{ label: 'Eine Aufgabe beibringen', icon: '🔴', onClick: () => setDemoOpen(true) }] : []),
+            { label: 'Datei anhängen', icon: <Icon name="paperclip" />, onClick: () => fileInput.current?.click() },
+            ...(!group && bots[0] ? [{ label: 'Eine Aufgabe beibringen', icon: <Icon name="record" />, onClick: () => setDemoOpen(true) }] : []),
             ...(group ? bots.map((b, i) => ({ label: `@${b.name} ansprechen`, icon: '', divider: i === 0, onClick: () => mention(b) })) : []),
           ]}
         />

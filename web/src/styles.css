@@ -96,7 +96,9 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .menu-item { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; border-radius: 9px; padding: 9px 10px; text-align: left; font-size: 14.5px; }
 .menu-item:hover { background: #2a2a2e; }
 .menu-item.danger { color: #ff7b80; }
-.menu-icon { width: 20px; text-align: center; font-size: 14px; }
+.menu-icon { width: 20px; text-align: center; font-size: 14px; display: inline-grid; place-items: center; color: var(--muted); }
+.menu-item.danger .menu-icon { color: inherit; }
+.ico { flex: none; vertical-align: -3px; }
 .menu-divider { height: 1px; background: #2f2f33; margin: 5px 6px; }
 
 /* ---------- Chat ---------- */

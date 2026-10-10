@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bot, Conversation } from './api'
 import { Avatar, GroupAvatar } from './Avatar'
+import { Icon } from './icons'
 
 interface Item {
   key: string
@@ -29,7 +30,7 @@ export function NewChatPalette(props: {
     const list: Item[] = []
     if (!q) {
       list.push({ key: 'new-bot', label: 'Neuen Bot erstellen', icon: <span className="palette-icon">＋</span>, run: props.onNewBot })
-      list.push({ key: 'new-group', label: 'Gruppenchat erstellen', icon: <span className="palette-icon">👥</span>, run: props.onNewGroup })
+      list.push({ key: 'new-group', label: 'Gruppenchat erstellen', icon: <span className="palette-icon"><Icon name="users" size={14} /></span>, run: props.onNewGroup })
     }
     const convs = [...props.conversations].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'dm' ? -1 : 1))
     for (const c of convs) {
