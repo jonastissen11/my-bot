@@ -102,6 +102,19 @@ export interface RoutineEdit {
   newName?: string
 }
 
+/**
+ * Löscht eine einmalige Routine nach ihrem Lauf, aber nur, wenn sie noch einmalig, abgeschaltet und ohne neuen Termin ist
+ * (wurde sie währenddessen auf eine neue Zeit gestellt, bleibt sie). Gibt zurück, ob gelöscht wurde.
+ */
+export function deleteFinishedOnce(id: string): boolean {
+  const routine = db.prepare('SELECT * FROM routines WHERE id = ?').get(id) as unknown as Routine | undefined
+  if (!routine || routine.enabled) return false
+  const schedule = parseSchedule(routine)
+  if (schedule.type !== 'once' || nextRun(schedule) !== null) return false
+  db.prepare('DELETE FROM routines WHERE id = ?').run(id)
+  return true
+}
+
 export const routinesOf = (botId: string): Routine[] =>
   db.prepare('SELECT * FROM routines WHERE bot_id = ? ORDER BY created_at').all(botId) as unknown as Routine[]
 
