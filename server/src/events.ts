@@ -48,5 +48,7 @@ export function notify(notice: Notice): void {
     desktopToast(notice.title, notice.body)
     // Push aufs Handy; push.ts wird erst hier geladen, damit Tests ohne Datenbank/Schlüssel auskommen
     void import('./push.js').then((m) => m.pushNotice(notice)).catch(() => {})
+    // und an die native iPhone-App (Apple Push, nur wenn ein Schlüssel eingerichtet ist)
+    void import('./apns.js').then((m) => m.apnsNotice(notice)).catch(() => {})
   }
 }

@@ -40,6 +40,7 @@ import { TOKEN, cookieToken, tokenOk, vncPassword, webhookKeyOk } from './auth.j
 import { createPairCode, redeemPairCode } from './pairing.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
+import { addDevice, apnsConfigured, hasDevice, parseDevice, removeDevice } from './apns.js'
 import { cleanupOrphanProfiles, ensureScreen, releaseScreen, sleepIdleScreens, slotOf, watchScreen, wsPortOf } from './screens.js'
 
 const PORT = Number(process.env.PORT || 3001)
@@ -161,6 +162,24 @@ app.post<{ Body: { subscription?: unknown } }>('/api/push/subscribe', async (req
 
 app.post<{ Body: { endpoint?: string } }>('/api/push/unsubscribe', async (req) => {
   if (req.body?.endpoint) removeSubscription(req.body.endpoint)
+  return { ok: true }
+})
+
+// Native iPhone-App (ios/): meldet ihr Geräte-Kennzeichen für Apple Push. „configured“ sagt, ob der Server Apple-Hinweise schicken kann.
+app.get<{ Querystring: { token?: string } }>('/api/push/apns/status', async (req) => ({
+  configured: apnsConfigured(),
+  registered: !!req.query.token && hasDevice(req.query.token),
+}))
+
+app.post<{ Body: { token?: string; environment?: string } }>('/api/push/apns', async (req, reply) => {
+  const device = parseDevice(req.body)
+  if (!device) return reply.code(400).send({ error: 'Ungültiges Geräte-Kennzeichen' })
+  addDevice(device)
+  return { ok: true, configured: apnsConfigured() }
+})
+
+app.post<{ Body: { token?: string } }>('/api/push/apns/remove', async (req) => {
+  if (typeof req.body?.token === 'string') removeDevice(req.body.token)
   return { ok: true }
 })
 

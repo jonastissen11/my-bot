@@ -7,4 +7,11 @@ interface Window {
     setTitleBarColor?: (color: string) => void
     onOpenChat: (callback: (chatId: string) => void) => () => void
   }
+  /** Wird von der nativen iPhone-App (ios/) vor dem Laden angelegt, siehe iosApp.ts. */
+  mybotIos?: {
+    version: string
+    /** Geräte-Kennzeichen für Apple Push, sobald Hinweise erlaubt sind. */
+    push?: { token: string; environment: 'production' | 'sandbox' }
+  }
+  webkit?: { messageHandlers?: { mybot?: { postMessage: (message: unknown) => void } } }
 }

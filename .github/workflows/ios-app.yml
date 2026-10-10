@@ -1,0 +1,32 @@
+# Baut die iPhone-App (Ordner ios/) auf einem Mac von GitHub.
+# Bei Pull Requests, die die App betreffen, nur zur Probe für den Simulator und ohne Signatur: So fällt ein Fehler im
+# Swift-Code auf, ohne dass es ein Apple-Entwicklerkonto braucht. Das Hochladen zu TestFlight kommt dazu, sobald das Konto da ist.
+name: iPhone-App bauen
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-app.yml'
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: XcodeGen installieren
+        run: brew install xcodegen
+
+      - name: Xcode-Projekt erzeugen
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Für den Simulator bauen (ohne Signatur)
+        working-directory: ios
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcodebuild -project MyBot.xcodeproj -scheme MyBot -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build

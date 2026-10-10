@@ -5,6 +5,7 @@ import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, t
 import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
+import { inIosApp, postToApp, requestPush } from './iosApp'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
   // direkt in <body>, damit kein Elternteil den Dialog abschneidet (z. B. die ausgeblendeten Ränder im rechten Panel)
@@ -105,7 +106,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <PrimaryBotRow />
       <UsageSection />
       <UpdatesRow />
-      <NotificationRow />
+      {inIosApp ? <IosAppRows /> : <NotificationRow />}
       <PairRow />
       <ProvidersSection providers={props.providers} status={props.status} />
       <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
@@ -364,6 +365,72 @@ function NotificationRow() {
         {error && <span className="muted">{error}</span>}
       </div>
     </div>
+  )
+}
+
+/** In der iPhone-App: Hinweise über Apple Push statt Web Push, dazu die Adresse des Servers. */
+function IosAppRows() {
+  const push = window.mybotIos?.push
+  const [state, setState] = useState<{ configured: boolean; registered: boolean } | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api.apnsStatus(push?.token ?? '').then(setState).catch(() => {})
+  }, [push?.token])
+
+  const enable = async () => {
+    setError('')
+    setBusy(true)
+    const result = await requestPush()
+    setBusy(false)
+    if (result.type === 'push-denied') setError('Hinweise sind für My Bot ausgeschaltet. Erlaube sie in den iPhone-Einstellungen unter Mitteilungen → My Bot.')
+    else if (result.type === 'push-error') setError(result.message)
+    else if (result.type === 'push-token') {
+      try {
+        const { configured } = await api.apnsRegister(result.token, result.environment)
+        setState({ configured, registered: true })
+      } catch (e) {
+        setError((e as Error).message)
+      }
+    }
+  }
+
+  const on = !!state?.registered
+  const body = !state
+    ? 'Wird geprüft …'
+    : on && state.configured
+      ? 'Aktiv, auch wenn die App geschlossen ist.'
+      : on
+        ? 'Dieses iPhone ist angemeldet. Der Server hat aber noch keinen Apple-Schlüssel, deshalb kommen noch keine Hinweise an (siehe docs/ios.md).'
+        : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'
+
+  return (
+    <>
+      <div className="connection">
+        <span className={`dot ${on && state?.configured ? 'ok' : ''}`} />
+        <div className="conv-text">
+          <strong>Benachrichtigungen</strong>
+          <span className="muted">{body}</span>
+          {state && !on && (
+            <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} disabled={busy} onClick={enable}>
+              Aktivieren
+            </button>
+          )}
+          {error && <span className="muted">{error}</span>}
+        </div>
+      </div>
+      <div className="connection">
+        <span className="dot ok" />
+        <div className="conv-text">
+          <strong>Server</strong>
+          <span className="muted">{location.host}</span>
+          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => postToApp({ type: 'change-server' })}>
+            Adresse ändern
+          </button>
+        </div>
+      </div>
+    </>
   )
 }
 
