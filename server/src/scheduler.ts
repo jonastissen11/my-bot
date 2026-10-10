@@ -2,7 +2,7 @@ import { db, type Bot, type Routine } from './db.js'
 import { dmChatOf } from './chats.js'
 import { isRunning, startRound } from './runs.js'
 import { nextRun } from './schedule.js'
-import { lateness, parseSchedule } from './routines.js'
+import { deleteFinishedOnce, lateness, parseSchedule } from './routines.js'
 import { changed } from './events.js'
 
 const TICK_MS = 15_000
@@ -33,12 +33,15 @@ export function runRoutine(routine: Routine, userName: () => string, extra = '',
   const late = dueAt !== undefined ? lateness(dueAt, now, waited.has(routine.id)) : null
   waited.delete(routine.id)
   const schedule = parseSchedule(routine)
-  // Einmalige Routinen schalten sich nach dem Lauf ab
+  // Einmalige Routinen sind erledigt, sobald ihr Zeitpunkt da ist: Sie schalten sich ab und werden nach einem
+  // erfolgreichen Lauf gelöscht. „Jetzt ausführen“ vor dem Termin lässt sie stehen.
+  const next = nextRun(schedule)
+  const onceDone = schedule.type === 'once' && next === null
   db.prepare("UPDATE routines SET last_run_at = ?, next_run_at = ?, last_status = 'läuft', last_late = ?, enabled = ? WHERE id = ?").run(
     now,
-    nextRun(schedule),
+    next,
     late ? JSON.stringify(late) : '',
-    schedule.type === 'once' ? 0 : routine.enabled,
+    onceDone ? 0 : routine.enabled,
     routine.id,
   )
   changed()
@@ -54,6 +57,8 @@ export function runRoutine(routine: Routine, userName: () => string, extra = '',
     late: late ? JSON.stringify(late) : undefined,
     onFinish: ({ ok, error }) => {
       db.prepare('UPDATE routines SET last_status = ? WHERE id = ?').run(ok ? 'ok' : `Fehler: ${error}`.slice(0, 200), routine.id)
+      // Bei einem Fehler bleibt sie (pausiert) stehen, damit man sieht, was schiefging
+      if (ok && onceDone) deleteFinishedOnce(routine.id)
       changed()
     },
   })

@@ -1,0 +1,49 @@
+// Tests für einmalige Routinen: Nach dem Lauf werden sie gelöscht, außer sie wurden inzwischen umgestellt.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+process.env.MYBOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'mybot-once-test-'))
+
+import { strict as assert } from 'node:assert'
+import { describe, it } from 'node:test'
+
+const { db } = await import('../src/db.js')
+const { createRoutine, deleteFinishedOnce } = await import('../src/routines.js')
+
+const exists = (id: string) => !!db.prepare('SELECT id FROM routines WHERE id = ?').get(id)
+const local = (t: number) => {
+  const d = new Date(t)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+describe('Einmalige Routinen', () => {
+  db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('o-bot', 'Otto', 'claude', 0)").run()
+  const once = (at: number) => createRoutine('o-bot', `Erinnerung ${Math.random()}`, 'Erinnere an den Müll', { type: 'once', at: local(at) })
+  const pause = (id: string) => db.prepare('UPDATE routines SET enabled = 0 WHERE id = ?').run(id)
+
+  it('wird nach dem Lauf gelöscht, wenn ihr Zeitpunkt vorbei ist', () => {
+    const r = once(Date.now() + 120_000)
+    db.prepare('UPDATE routines SET schedule = ? WHERE id = ?').run(JSON.stringify({ type: 'once', at: local(Date.now() - 120_000) }), r.id)
+    pause(r.id)
+    assert.equal(deleteFinishedOnce(r.id), true)
+    assert.equal(exists(r.id), false)
+  })
+
+  it('bleibt, wenn sie inzwischen auf eine neue Zeit gestellt oder wieder eingeschaltet wurde', () => {
+    const later = once(Date.now() + 3_600_000)
+    pause(later.id)
+    assert.equal(deleteFinishedOnce(later.id), false)
+    const past = once(Date.now() + 120_000)
+    db.prepare('UPDATE routines SET schedule = ? WHERE id = ?').run(JSON.stringify({ type: 'once', at: local(Date.now() - 120_000) }), past.id)
+    assert.equal(deleteFinishedOnce(past.id), false) // noch eingeschaltet
+    assert.equal(exists(later.id) && exists(past.id), true)
+  })
+
+  it('löscht keine regelmäßigen Routinen', () => {
+    const r = createRoutine('o-bot', 'Bericht', 'Schreib den Bericht', { type: 'interval', minutes: 60 })
+    pause(r.id)
+    assert.equal(deleteFinishedOnce(r.id), false)
+    assert.equal(exists(r.id), true)
+  })
+})
