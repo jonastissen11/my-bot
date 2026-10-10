@@ -133,7 +133,7 @@ My Bot läuft im Browser jedes Geräts. Am Handy zeigt die Oberfläche eine Spal
 
 ## iPhone-App (nativ)
 
-Eine schlanke Swift-App (`ios/`) zeigt die Web-App deines Servers und ergänzt Mikrofon ohne ständige Nachfrage, Benachrichtigungen über Apple Push und das Öffnen des Chats per Tipp auf einen Hinweis. Installiert wird sie über TestFlight; dafür braucht es das Apple Developer Program (99 € im Jahr). Einrichtung und Technik: [docs/ios.md](docs/ios.md).
+Eine schlanke Swift-App (`ios/`) zeigt die Web-App deines Servers und fragt nur einmal nach dem Mikrofon. GitHub baut sie (*Actions → iPhone-App bauen → Run workflow*), installiert wird sie kostenlos mit AltStore und der eigenen Apple-ID. Ohne bezahltes Apple-Konto läuft sie 7 Tage (AltStore verlängert sie von selbst) und empfängt keine Hinweise; die kommen weiter über die Web-App. Einrichtung und Technik: [docs/ios.md](docs/ios.md).
 
 ## Bedienung (nach dem Vorbild von Grok Bot)
 
@@ -221,7 +221,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Server dauerhaft auf dem Heimserver** (Omarchy, seit 2026-10-05): systemd-Dienst, Tailscale-HTTPS, Container vom Heimnetz abgeschottet, nächtliches Backup. `npm test` und `npm run smoke` dort komplett grün. Anleitung: [docs/omarchy.md](docs/omarchy.md).
    - ✅ **Windows-App aktualisiert sich selbst** (2026-10-09, ab Version 0.1.2): sucht stündlich über den Heimserver nach einem neuen Windows-Release, lädt es im Hintergrund und installiert es per Klick auf den Hinweis oder beim Beenden, siehe [Windows](#windows). Getestet sind der Server-Teil (Tests) und der Probe-Bau; das echte Update auf Windows kann erst Jonas beim Schritt 0.1.2 → 0.1.3 prüfen.
    - ✅ **Mac-App als Client des Heimservers** (2026-10-07): GitHub baut `.dmg` für Apple-Chip und Intel, siehe [Mac](#mac). Ein Test auf einem echten Mac steht noch aus.
-   - In Arbeit: **native iPhone-App** (2026-10-10, [docs/ios.md](docs/ios.md)): Grundgerüst steht (Hülle um die Web-App, Mikrofon ohne Nachfrage, Apple Push im Server, Probe-Bau bei GitHub). Es fehlen das Apple-Entwicklerkonto, das Hochladen zu TestFlight und der erste Test am echten iPhone.
+   - In Arbeit: **native iPhone-App** (2026-10-10, [docs/ios.md](docs/ios.md)): Grundgerüst steht (Hülle um die Web-App, Mikrofon ohne Nachfrage, Bau bei GitHub, Installation kostenlos mit AltStore). Apple Push ist im Server vorbereitet, geht aber nur mit bezahltem Apple-Konto, das Jonas nicht möchte. Es fehlt der erste Test am echten iPhone.
    - Offen: Synchronisierung von Dateien zwischen Geräten (Chats und Routinen liegen zentral auf dem Server).
    - ✅ **Apple-Look** (2026-10-08, Jonas' Wunsch): zweite Optik wie iMessage mit Glas-Effekt (durchscheinende, verschwommene Knöpfe und Leisten, Chat läuft unter Kopfzeile und Eingabefeld durch, blaue/graue Sprechblasen, Apple-Schrift). Umschalten unter **Einstellungen → Aussehen**, gilt pro Gerät; auf iPhone/iPad ohne Wahl voreingestellt. Echtes Liquid Glass (Lichtbrechung) geht nur in einer nativen App.
    - Später: echtes Liquid Glass in der nativen iPhone-App (native Leisten statt der Web-Optik). Gebaut wird in der Cloud bei GitHub, weil Xcode 27 einen Mac mit Apple-Chip braucht und Jonas' iMac Intel hat.

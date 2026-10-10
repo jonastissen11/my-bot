@@ -8,7 +8,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.delegate = self
         // Bei jedem Start neu anmelden, wenn Hinweise schon erlaubt sind: Apple kann das Kennzeichen ändern.
         center.getNotificationSettings { settings in
-            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            guard AppModel.pushAvailableInBundle, settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
             Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
         }
         return true

@@ -1,6 +1,7 @@
-# Baut die iPhone-App (Ordner ios/) auf einem Mac von GitHub.
-# Bei Pull Requests, die die App betreffen, nur zur Probe für den Simulator und ohne Signatur: So fällt ein Fehler im
-# Swift-Code auf, ohne dass es ein Apple-Entwicklerkonto braucht. Das Hochladen zu TestFlight kommt dazu, sobald das Konto da ist.
+# Baut die iPhone-App (Ordner ios/) auf einem Mac von GitHub, ohne Apple-Entwicklerkonto.
+# - Bei Pull Requests, die die App betreffen: nur zur Probe bauen, damit Fehler im Swift-Code auffallen.
+# - Von Hand (Actions → "iPhone-App bauen" → "Run workflow"): unsignierte App fürs iPhone als .ipa unter "Releases".
+#   AltStore auf dem PC signiert sie mit deiner kostenlosen Apple-ID und installiert sie (Anleitung: docs/ios.md).
 name: iPhone-App bauen
 
 on:
@@ -9,6 +10,9 @@ on:
     paths:
       - 'ios/**'
       - '.github/workflows/ios-app.yml'
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,10 +27,30 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
-      - name: Für den Simulator bauen (ohne Signatur)
+      - name: Fürs iPhone bauen (unsigniert)
         working-directory: ios
         shell: bash
         run: |
           xcodebuild -version
-          xcodebuild -project MyBot.xcodeproj -scheme MyBot -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
+          # Build-Nummer = Laufnummer, damit AltStore eine neue Version als Update erkennt
+          xcodebuild -project MyBot.xcodeproj -scheme MyBot -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" -quiet build
+          app="build/Build/Products/Release-iphoneos/My Bot.app"
+          test -x "$app/My Bot" || { echo "App fehlt: $app"; ls -R build/Build/Products; exit 1; }
+          mkdir -p Payload
+          cp -R "$app" Payload/
+          zip -qry My-Bot.ipa Payload
+          ls -lh My-Bot.ipa
+
+      - name: Als Release veröffentlichen
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' ios/project.yml)
+          tag="ios-v${version}-build${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" ios/My-Bot.ipa \
+            --target "$GITHUB_SHA" \
+            --title "My Bot für iPhone ${version} (Build ${GITHUB_RUN_NUMBER})" \
+            --notes "iPhone-App ohne Signatur. Installieren mit AltStore (kostenlos, mit deiner Apple-ID), Anleitung in docs/ios.md: My-Bot.ipa aufs iPhone laden, in AltStore unter „My Apps“ auf + tippen und die Datei wählen."

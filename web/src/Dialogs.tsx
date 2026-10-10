@@ -375,9 +375,11 @@ function IosAppRows() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const available = !!window.mybotIos?.pushAvailable
+
   useEffect(() => {
-    api.apnsStatus(push?.token ?? '').then(setState).catch(() => {})
-  }, [push?.token])
+    if (available) api.apnsStatus(push?.token ?? '').then(setState).catch(() => {})
+  }, [available, push?.token])
 
   const enable = async () => {
     setError('')
@@ -397,13 +399,15 @@ function IosAppRows() {
   }
 
   const on = !!state?.registered
-  const body = !state
-    ? 'Wird geprüft …'
-    : on && state.configured
-      ? 'Aktiv, auch wenn die App geschlossen ist.'
-      : on
-        ? 'Dieses iPhone ist angemeldet. Der Server hat aber noch keinen Apple-Schlüssel, deshalb kommen noch keine Hinweise an (siehe docs/ios.md).'
-        : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'
+  const body = !available
+    ? 'Diese iPhone-App kann keine Hinweise empfangen (das erlaubt Apple nur mit bezahltem Entwicklerkonto). Hinweise bekommst du weiter über die Web-App: in Safari öffnen, Teilen → „Zum Home-Bildschirm“ und dort unter Einstellungen aktivieren.'
+    : !state
+      ? 'Wird geprüft …'
+      : on && state.configured
+        ? 'Aktiv, auch wenn die App geschlossen ist.'
+        : on
+          ? 'Dieses iPhone ist angemeldet. Der Server hat aber noch keinen Apple-Schlüssel, deshalb kommen noch keine Hinweise an (siehe docs/ios.md).'
+          : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'
 
   return (
     <>

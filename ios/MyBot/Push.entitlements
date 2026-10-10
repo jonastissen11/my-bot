@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Apple Push; beim Hochladen zu TestFlight macht Xcode daraus automatisch „production“ -->
+	<!-- Nur mit bezahltem Apple-Entwicklerkonto (siehe docs/ios.md); beim Hochladen zu TestFlight macht Xcode daraus „production“ -->
 	<key>aps-environment</key>
 	<string>development</string>
 </dict>

@@ -4,65 +4,66 @@ Die iPhone-App im Ordner `ios/` ist eine schlanke Hülle in Swift um die My-Bot-
 Web-App wie Safari, kann aber, was eine Web-App am iPhone nicht kann:
 
 - **Mikrofon ohne ständige Nachfrage:** iOS fragt einmal nach dem Mikrofon, danach erlaubt die App es selbst. Das Mikrofon wird nach jeder Aufnahme sofort freigegeben (kein dauerhafter orangener Punkt mehr).
-- **Echte Benachrichtigungen** über Apples Push-Dienst (APNs), wie bei WhatsApp. Ein Tipp auf den Hinweis öffnet den Chat.
 - **Fremde Links öffnen Safari**, die Google-Anmeldung auch (Google erlaubt keine Anmeldung in eingebauten Browsern; danach zeigt die Seite einen Code, den du in der App eingibst, wie bei der Desktop-App).
 
 Jede Verbesserung an der Web-App ist sofort auch in der iPhone-App, ohne neue App zu bauen. Neu bauen muss man nur, wenn sich etwas im Ordner `ios/` ändert.
 
-## Was du brauchst
+## Kostenlos, mit zwei Grenzen von Apple
 
-1. **Apple Developer Program** (99 € im Jahr): <https://developer.apple.com/programs/enroll/>. Anmelden mit deiner Apple-ID (Zwei-Faktor-Anmeldung muss an sein), als **Einzelperson** registrieren, bezahlen. Die Freischaltung dauert meist ein paar Stunden, manchmal bis zu zwei Tage.
-   Ohne das Konto läuft eine selbst gebaute App nur **7 Tage** und kann **keine Benachrichtigungen** empfangen.
-2. **Tailscale** auf dem iPhone (aus dem App Store, mit demselben Konto wie der Heimserver), damit die App den Heimserver erreicht.
-3. **TestFlight** auf dem iPhone (kostenlose App von Apple aus dem App Store). Darüber installierst du My Bot und bekommst Updates.
+Jonas nutzt die App **ohne** bezahltes Apple-Entwicklerkonto (Entscheidung vom 2026-10-10). GitHub baut die App, **AltStore** auf dem Windows-PC installiert sie mit der normalen Apple-ID. Apple setzt dabei zwei Grenzen:
 
-Einen Mac brauchst du dafür nicht: GitHub baut die App auf seinen Macs. Das ist wichtig, weil das aktuelle Xcode (Xcode 27) nur auf Macs mit Apple-Chip läuft; ein Intel-Mac kommt höchstens bis macOS 26 und Xcode 26.
+1. **7 Tage:** Mit einer kostenlosen Apple-ID signierte Apps laufen nur 7 Tage. AltStore verlängert sie von selbst, solange der PC an ist (AltServer läuft) und im selben WLAN wie das iPhone. Höchstens 3 solche Apps gleichzeitig.
+2. **Keine Benachrichtigungen aus der App:** Apple Push gibt es nur mit dem bezahlten Konto. Hinweise kommen weiter über die Web-App vom Home-Bildschirm (Safari → Teilen → *Zum Home-Bildschirm*, dort *Einstellungen → Benachrichtigungen → Aktivieren*). Gepusht wird nur, wenn gerade keine Oberfläche offen ist, also auch nicht, während die iPhone-App im Vordergrund ist.
 
-## So geht es weiter (Reihenfolge)
+## Einrichten (einmalig)
 
-1. Du: Apple-Entwicklerkonto beantragen (siehe oben) und Bescheid geben, wenn es freigeschaltet ist.
-2. Du, mit Anleitung von Claude: in deinem Apple-Konto drei Dinge anlegen, die nur du anlegen kannst (dabei kommen keine Passwörter in den Chat):
-   - einen **API-Schlüssel für App Store Connect**, damit GitHub die App hochladen darf,
-   - einen **Schlüssel für Apple Push**, damit dein Server Hinweise schicken darf,
-   - die App selbst in **App Store Connect** (nur Name und Kennung, sie wird **nicht** veröffentlicht).
-3. Claude: GitHub-Ablauf „iPhone-App bauen“ um das Hochladen zu TestFlight erweitern.
-4. Du: Auf GitHub *Actions → iPhone-App bauen → Run workflow*. Nach etwa 10 bis 20 Minuten Bearbeitung bei Apple bekommst du eine Mail von TestFlight.
-5. Du: Auf dem iPhone TestFlight öffnen → **My Bot → Installieren**. Beim ersten Start die Adresse des Heimservers eingeben, dann mit dem 6-stelligen Code anmelden (*Einstellungen → Gerät koppeln* auf einem angemeldeten Gerät).
-6. In der App: *Einstellungen → Benachrichtigungen → Aktivieren*.
+**Auf dem Windows-PC:**
 
-TestFlight-Versionen laufen 90 Tage; vorher einfach neu bauen lassen.
+1. **iTunes** und **iCloud** direkt von Apples Webseite installieren, nicht aus dem Microsoft Store (AltServer braucht die Apple-Versionen): <https://support.apple.com/de-de/106372> und <https://support.apple.com/de-de/103232>.
+2. **AltServer für Windows** von <https://altstore.io> laden, entpacken, `setup.exe` ausführen. Danach sitzt ein Rauten-Symbol unten rechts im Infobereich.
+3. iPhone per Kabel anschließen, auf dem iPhone „Diesem Computer vertrauen“ bestätigen. In iTunes beim iPhone **„Mit diesem iPhone über WLAN synchronisieren“** anhaken, damit AltStore später ohne Kabel verlängern kann.
+4. Rauten-Symbol → **Install AltStore** → dein iPhone wählen → mit deiner Apple-ID anmelden (das Passwort geht nur an Apple).
 
-## Apple Push auf dem Server einrichten
+**Auf dem iPhone:**
 
-Der Server schickt Hinweise an die App, sobald diese drei Angaben da sind (ohne sie ist Apple Push einfach aus; Web Push läuft davon unabhängig weiter):
+5. *Einstellungen → Allgemein → VPN und Geräteverwaltung* → deine Apple-ID → **Vertrauen**.
+6. *Einstellungen → Datenschutz & Sicherheit → Entwicklermodus* → einschalten, iPhone startet neu, danach „Einschalten“ bestätigen.
+7. **Tailscale** aus dem App Store installieren und mit demselben Konto wie der Heimserver anmelden.
 
-1. Die Schlüsseldatei `AuthKey_XXXXXXXXXX.p8` (aus Schritt 2) auf dem Heimserver als `data/apns.p8` ablegen (`chmod 600`), oder den Pfad in `APNS_KEY_FILE` angeben.
-2. In `~/.config/mybot.env` ergänzen:
-   ```
-   APNS_KEY_ID=XXXXXXXXXX      # die 10 Zeichen aus dem Dateinamen
-   APNS_TEAM_ID=YYYYYYYYYY     # Team-ID, steht oben rechts unter developer.apple.com/account
-   ```
-3. `systemctl --user restart mybot`
+## My Bot installieren und aktualisieren
 
-Gepusht wird wie beim Web Push nur, wenn gerade keine Oberfläche offen ist.
+1. Auf GitHub: *Actions → iPhone-App bauen → Run workflow*. Nach etwa 10 Minuten liegt unter *Releases* „My Bot für iPhone …“ mit der Datei `My-Bot.ipa`.
+2. Die Datei auf dem iPhone in Safari herunterladen (bei GitHub angemeldet, das Repo ist privat). Sie landet in der Dateien-App unter *Downloads*.
+3. AltStore öffnen → **My Apps** → **+** oben links → `My-Bot.ipa` wählen. PC mit AltServer muss an und im selben WLAN sein.
+4. My Bot öffnen, Adresse des Heimservers eingeben (z. B. `heimserver.tail1234.ts.net`), dann mit dem 6-stelligen Code anmelden (*Einstellungen → Gerät koppeln* auf einem angemeldeten Gerät).
+
+Für ein Update dieselben Schritte mit der neuen `.ipa`; die Anmeldung bleibt erhalten. Läuft die App einmal ab (PC war länger aus), in AltStore unter *My Apps* auf **Refresh All** tippen.
+
+## Mit bezahltem Konto (falls es später doch eins gibt)
+
+Das Apple Developer Program kostet 99 € im Jahr. Damit fällt die 7-Tage-Grenze weg, die Installation geht über TestFlight, und die App kann echte Benachrichtigungen empfangen. Der Server ist dafür schon vorbereitet:
+
+- In `ios/project.yml` `MYBOT_PUSH: "YES"` setzen und beim Ziel `CODE_SIGN_ENTITLEMENTS: MyBot/Push.entitlements` ergänzen.
+- Push-Schlüssel (*Certificates, Identifiers & Profiles → Keys → Apple Push Notifications service*) auf dem Heimserver als `data/apns.p8` ablegen (`chmod 600`) oder den Pfad in `APNS_KEY_FILE` angeben, dazu in `~/.config/mybot.env` `APNS_KEY_ID` (10 Zeichen aus dem Dateinamen) und `APNS_TEAM_ID`, dann `systemctl --user restart mybot`.
+- Den GitHub-Ablauf um Signieren und Hochladen zu TestFlight erweitern (braucht einen App-Store-Connect-API-Schlüssel als GitHub-Secret).
 
 ## Selbst bauen auf einem Mac (optional)
 
-Nur nötig, wenn du am Code der App arbeitest. Braucht einen Mac mit Xcode und [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+Nur nötig, wenn du am Code der App arbeitest. Braucht einen Mac mit Xcode und [XcodeGen](https://github.com/yonaskolb/XcodeGen). Achtung: Xcode 27 läuft nur auf Macs mit Apple-Chip, ein Intel-Mac kommt höchstens bis Xcode 26.
 
 ```
 brew install xcodegen
 cd ios && xcodegen generate && open MyBot.xcodeproj
 ```
 
-In Xcode unter *Signing & Capabilities* dein Team wählen, iPhone per Kabel verbinden und auf ▶ drücken. Aus Xcode gestartete Apps bekommen Hinweise über Apples Testserver („sandbox“); der Server unterscheidet das selbst.
+In Xcode unter *Signing & Capabilities* dein Team (auch die kostenlose Apple-ID geht) wählen, iPhone per Kabel verbinden und auf ▶ drücken.
 
 ## Technik
 
-- `ios/project.yml`: Bauplan für XcodeGen (Kennung `de.jonastissen.mybot`, ab iOS 17). Das Xcode-Projekt wird daraus erzeugt und liegt nicht im Git.
+- `ios/project.yml`: Bauplan für XcodeGen (Kennung `de.jonastissen.mybot`, ab iOS 17). Das Xcode-Projekt wird daraus erzeugt und liegt nicht im Git. `MYBOT_PUSH` landet als `MyBotPush` in der Info.plist.
 - `ios/MyBot/WebView.swift`: eingebauter Browser (WKWebView). Mikrofon für den eigenen Server ohne Nachfrage, fremde Links in Safari, `alert`/`confirm` als iPhone-Dialoge, neue Fenster der Web-App als Blatt mit „Fertig“.
-- `ios/MyBot/AppModel.swift`, `web/src/iosApp.ts`: Brücke zwischen App und Web-App. Die App legt vor dem Laden `window.mybotIos` an; die Web-App schickt Wünsche über `window.webkit.messageHandlers.mybot` (`push-enable`, `change-server`), die App antwortet mit dem Ereignis `mybot-ios` (`push-token`, `push-denied`, `push-error`, `open-chat`).
-- `ios/MyBot/AppDelegate.swift`: Geräte-Kennzeichen für Apple Push, Tipp auf einen Hinweis.
-- `server/src/apns.ts`: Versand über HTTP/2 an Apple mit einer selbst signierten Kennung (ES256), Geräteliste in den Einstellungen (`apnsDevices`), gelöschte Apps werden vergessen. Schnittstellen: `GET /api/push/apns/status`, `POST /api/push/apns`, `POST /api/push/apns/remove`.
-- `.github/workflows/ios-app.yml`: baut die App bei Pull Requests zur Probe für den Simulator (ohne Signatur).
+- `ios/MyBot/AppModel.swift`, `web/src/iosApp.ts`: Brücke zwischen App und Web-App. Die App legt vor dem Laden `window.mybotIos` an (`version`, `pushAvailable`, `push`); die Web-App schickt Wünsche über `window.webkit.messageHandlers.mybot` (`push-enable`, `change-server`), die App antwortet mit dem Ereignis `mybot-ios` (`push-token`, `push-denied`, `push-error`, `open-chat`).
+- `ios/MyBot/AppDelegate.swift`: Geräte-Kennzeichen für Apple Push (nur mit `MyBotPush`), Tipp auf einen Hinweis.
+- `server/src/apns.ts`: Versand über HTTP/2 an Apple mit einer selbst signierten Kennung (ES256), Geräteliste in den Einstellungen (`apnsDevices`), gelöschte Apps werden vergessen. Ohne Schlüssel ist er aus. Schnittstellen: `GET /api/push/apns/status`, `POST /api/push/apns`, `POST /api/push/apns/remove`.
+- `.github/workflows/ios-app.yml`: Probe-Bau für den Simulator bei Pull Requests, unsignierte `.ipa` als Release beim Start von Hand.
 - App-Symbol: `ios/MyBot/Assets.xcassets/AppIcon.appiconset/icon-1024.png` aus `desktop/make-icon.mjs`.

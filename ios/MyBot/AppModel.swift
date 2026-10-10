@@ -16,6 +16,10 @@ final class AppModel: ObservableObject {
     /// Chat aus einem Hinweis, der die App gestartet hat, bevor die Seite geladen war.
     var pendingChat: String?
 
+    /// Apple Push geht nur mit bezahltem Apple-Entwicklerkonto; ohne Konto gebaute Apps haben MyBotPush = NO (ios/project.yml).
+    let pushAvailable = AppModel.pushAvailableInBundle
+    nonisolated static let pushAvailableInBundle = (Bundle.main.object(forInfoDictionaryKey: "MyBotPush") as? String) == "YES"
+
     private(set) var pushToken: String? = UserDefaults.standard.string(forKey: "pushToken")
 
     /// Aus Xcode gestartete Apps bekommen Hinweise über Apples Testserver, TestFlight-Apps über den echten.
@@ -44,7 +48,7 @@ final class AppModel: ObservableObject {
     /// Wird vor dem Laden jeder Seite ausgeführt: Die Web-App erkennt daran, dass sie in der iPhone-App läuft.
     var bootstrapScript: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        var info: [String: Any] = ["version": version]
+        var info: [String: Any] = ["version": version, "pushAvailable": pushAvailable]
         if let token = pushToken { info["push"] = ["token": token, "environment": pushEnvironment] }
         return "window.mybotIos = \(json(info));"
     }
@@ -52,6 +56,10 @@ final class AppModel: ObservableObject {
     // MARK: Hinweise
 
     func enablePush() {
+        guard pushAvailable else {
+            send(["type": "push-error", "message": "Diese App wurde ohne Apple-Entwicklerkonto gebaut und kann keine Hinweise empfangen."])
+            return
+        }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
             let problem = error?.localizedDescription
             Task { @MainActor in

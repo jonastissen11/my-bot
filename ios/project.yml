@@ -11,6 +11,8 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Apple Push geht nur mit bezahltem Apple-Entwicklerkonto. Mit Konto: YES und CODE_SIGN_ENTITLEMENTS auf MyBot/Push.entitlements.
+    MYBOT_PUSH: "NO"
 targets:
   MyBot:
     type: application
@@ -19,6 +21,7 @@ targets:
       - path: MyBot
         excludes:
           - Info.plist
+          - Push.entitlements
     settings:
       base:
         PRODUCT_NAME: My Bot
@@ -26,7 +29,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: de.jonastissen.mybot
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: MyBot/MyBot.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: MyBot/Info.plist
@@ -54,3 +56,4 @@ targets:
           NSAllowsLocalNetworking: true
         # Keine eigene Verschlüsselung außer HTTPS: erspart die Exportfrage bei jedem TestFlight-Upload
         ITSAppUsesNonExemptEncryption: false
+        MyBotPush: $(MYBOT_PUSH)
