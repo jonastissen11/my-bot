@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
-// Push-Hinweise (werden später vom Server geschickt): { title, body, chatId, approvalMessageId? }
+// Push-Hinweise vom Server: { title, body, chatId, approvalMessageId? }
 self.addEventListener('push', (event) => {
   let data = {}
   try {
@@ -60,14 +60,36 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { title: 'My Bot', body: event.data ? event.data.text() : '' }
   }
+  const tag = data.approvalMessageId || data.chatId || undefined
   event.waitUntil(
     self.registration.showNotification(data.title || 'My Bot', {
       body: data.body || '',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
-      tag: data.approvalMessageId || data.chatId || undefined,
+      tag,
+      // Ein neuer Hinweis im selben Chat ersetzt den alten, soll aber trotzdem wieder Ton und Banner auslösen
+      // (ohne „renotify“ wurde er still ausgetauscht und wirkte wie verloren).
+      renotify: !!tag,
       data: { chatId: data.chatId || null },
     }),
+  )
+})
+
+// Browser/iOS hat die Push-Anmeldung erneuert: neue Anmeldung beim Server eintragen, alte austragen.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const post = (path, body) =>
+    fetch(path, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  event.waitUntil(
+    (async () => {
+      const old = event.oldSubscription
+      let sub = event.newSubscription
+      if (!sub) {
+        const key = old && old.options.applicationServerKey ? old.options.applicationServerKey : (await (await fetch('/api/push/key', { credentials: 'include' })).json()).key
+        sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+      }
+      await post('/api/push/subscribe', { subscription: sub.toJSON() })
+      if (old && old.endpoint !== sub.endpoint) await post('/api/push/unsubscribe', { endpoint: old.endpoint })
+    })().catch(() => {}),
   )
 })
 

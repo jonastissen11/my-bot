@@ -58,9 +58,9 @@ export function removeSubscription(endpoint: string): void {
 
 export const hasSubscription = (endpoint: string): boolean => read().some((s) => s.endpoint === endpoint)
 
-/** Schickt einen Hinweis an alle gekoppelten Geräte; abgemeldete (410/404) werden vergessen. */
-export async function pushNotice(notice: Notice): Promise<void> {
-  const subs = read()
+/** Schickt einen Hinweis an alle gekoppelten Geräte außer `skip` (dort ist die App offen); abgemeldete (410/404) werden vergessen. */
+export async function pushNotice(notice: Notice, skip: Set<string> = new Set()): Promise<void> {
+  const subs = read().filter((s) => !skip.has(s.endpoint))
   if (subs.length === 0) return
   const payload = JSON.stringify({
     title: notice.title,
@@ -71,8 +71,11 @@ export async function pushNotice(notice: Notice): Promise<void> {
   const dead: string[] = []
   await Promise.all(
     subs.map((s) =>
-      webpush.sendNotification(s, payload, { TTL: 60 * 60 }).catch((e: { statusCode?: number }) => {
+      // urgency „high“: Apple/Google stellen sonst im Stromsparmodus verzögert oder gar nicht zu; TTL 1 Tag, damit ein
+      // Handy ohne Netz den Hinweis später noch bekommt.
+      webpush.sendNotification(s, payload, { TTL: 24 * 60 * 60, urgency: 'high' }).catch((e: { statusCode?: number; body?: string }) => {
         if (e.statusCode === 404 || e.statusCode === 410) dead.push(s.endpoint)
+        else console.warn(`Push an ${new URL(s.endpoint).host} fehlgeschlagen: ${e.statusCode ?? ''} ${e.body ?? e}`)
       }),
     ),
   )

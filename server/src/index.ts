@@ -1041,9 +1041,11 @@ app.post<{ Params: { id: string }; Body: { emoji?: string } }>('/api/messages/:i
 
 // ---------- Globale Ereignisse (Seitenleiste, Benachrichtigungen) ----------
 
-app.get('/api/events', (req, reply) =>
+app.get<{ Querystring: { push?: string } }>('/api/events', (req, reply) =>
   openStream(req, reply, (send) => {
-    trackUi(1)
+    // Die Handy-App sagt, unter welcher Push-Adresse sie angemeldet ist: Solange sie offen ist, bekommt sie keinen Push.
+    const pushEndpoint = typeof req.query.push === 'string' && req.query.push ? req.query.push : undefined
+    trackUi(1, pushEndpoint)
     const onChanged = () => send('changed', {})
     const onNotify = (n: unknown) => send('notify', n)
     const onDismiss = (d: unknown) => send('dismiss', d)
@@ -1051,7 +1053,7 @@ app.get('/api/events', (req, reply) =>
     bus.on('notify', onNotify)
     bus.on('dismiss', onDismiss)
     return () => {
-      trackUi(-1)
+      trackUi(-1, pushEndpoint)
       bus.off('changed', onChanged)
       bus.off('notify', onNotify)
       bus.off('dismiss', onDismiss)
