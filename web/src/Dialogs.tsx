@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { currentTheme, setTheme, type Theme } from './theme'
-import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
+import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type TelegramStatus, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
@@ -104,6 +104,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <ThemeRow />
       <PrimaryBotRow />
+      <TelegramRow />
       <UsageSection />
       <UpdatesRow />
       {inIosApp ? <IosAppRows /> : <NotificationRow />}
@@ -167,6 +168,88 @@ function PrimaryBotRow() {
         </div>
       )}
       {note && <p className="muted">{note}</p>}
+    </>
+  )
+}
+
+/** Dem Hauptbot aus Telegram schreiben: Schlüssel von BotFather eintragen, dann das eigene Konto über den Link verbinden. */
+function TelegramRow() {
+  const [status, setStatus] = useState<TelegramStatus | null>(null)
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    api.telegram().then(setStatus).catch(() => {})
+  }, [])
+  // Solange auf das Verbinden in Telegram gewartet wird, alle paar Sekunden nachsehen
+  const waiting = !!status?.connected && !status.linked
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setInterval(() => api.telegram().then(setStatus).catch(() => {}), 3000)
+    return () => clearInterval(timer)
+  }, [waiting])
+  if (!status) return null
+  const act = (fn: () => Promise<TelegramStatus>) => {
+    setBusy(true)
+    setError('')
+    fn()
+      .then((s) => {
+        setStatus(s)
+        setToken('')
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false))
+  }
+  const disconnect = () => {
+    if (confirm('Telegram trennen? Danach musst du den Schlüssel neu eintragen.')) act(api.disconnectTelegram)
+  }
+  return (
+    <>
+      <h3 className="dialog-section">Telegram</h3>
+      {!status.connected && (
+        <>
+          <p className="muted">
+            Schreib deinem Hauptbot aus Telegram. So geht's: Öffne in Telegram den Kontakt <strong>@BotFather</strong>, schicke <code>/newbot</code> und wähle einen Namen. BotFather antwortet mit einem Schlüssel (sieht aus wie <code>123456789:ABC…</code>). Den hier einfügen:
+          </p>
+          <div className="row">
+            <input className="grow" value={token} placeholder="Schlüssel von BotFather" autoComplete="off" spellCheck={false} onChange={(e) => setToken(e.target.value)} />
+            <button className="pill-btn on" disabled={busy || !token.trim()} onClick={() => act(() => api.connectTelegram(token))}>
+              {busy ? 'Prüfe…' : 'Verbinden'}
+            </button>
+          </div>
+        </>
+      )}
+      {waiting && (
+        <div className="connection">
+          <span className="dot" />
+          <div className="conv-text">
+            <strong>Fast fertig: @{status.botName}</strong>
+            <span className="muted">Öffne den Link auf dem Handy mit Telegram und tippe dort auf „Starten“. Nur dein Konto kann sich so verbinden.</span>
+            <div className="row" style={{ marginTop: 6 }}>
+              {status.link && (
+                <a className="pill-btn on" style={{ textDecoration: 'none' }} href={status.link} target="_blank" rel="noreferrer">In Telegram öffnen</a>
+              )}
+              <button className="pill-btn" onClick={disconnect}>Abbrechen</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {status.connected && status.linked && (
+        <div className="connection">
+          <span className={`dot ${status.error ? '' : 'ok'}`} />
+          <div className="conv-text">
+            <strong>Verbunden{status.user ? ` mit ${status.user}` : ''} über @{status.botName}</strong>
+            <span className="muted">Was du dort schreibst, geht an deinen Hauptbot; seine Antworten kommen in Telegram zurück und stehen auch hier im Chat.</span>
+            <label className="check" style={{ marginTop: 6 }}>
+              <input type="checkbox" checked={status.notify} onChange={(e) => act(() => api.setTelegramNotify(e.target.checked))} />
+              <span>Meldungen des Hauptbots (Mitdenken, Routinen, Ergebnisse) auch per Telegram</span>
+            </label>
+            <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={disconnect}>Trennen</button>
+          </div>
+        </div>
+      )}
+      {status.error && <p className="muted">{status.error}</p>}
+      {error && <p className="muted">{error}</p>}
     </>
   )
 }

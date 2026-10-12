@@ -177,6 +177,20 @@ Rechts im Eingabefeld sitzt ein **Mikrofon**: Klick startet die Aufnahme (roter 
 - Das Mikrofon geht nur über HTTPS oder `localhost` (am Handy also über die Tailscale-Adresse). Beim ersten Mal fragt der Browser nach der Erlaubnis, in der Desktop-App ein eigenes Fenster („Darf My Bot dein Mikrofon benutzen?“). Ein „Erlauben“ merkt sich die App, nach „Nicht erlauben“ fragt sie beim nächsten Klick wieder.
 - Ältere Arbeitsrechner haben die Spracherkennung noch nicht. Dann erscheint im Reiter **Computer** der Hinweis *Update für den Arbeitsrechner verfügbar* → **Aktualisieren** (einige Minuten, braucht rund 5 GB freien Speicher; das alte Image wird danach gelöscht).
 
+## Telegram
+
+Du schreibst deinem Hauptbot (★) aus Telegram, seine Antworten kommen dort zurück und stehen auch im Chat in My Bot (mit „per Telegram“ markiert).
+
+1. In Telegram den Kontakt **@BotFather** öffnen, `/newbot` schicken, Namen und @-Namen wählen. BotFather antwortet mit einem Schlüssel.
+2. In My Bot **Einstellungen → Telegram** den Schlüssel einfügen und *Verbinden* drücken.
+3. *In Telegram öffnen* auf dem Handy antippen und dort *Starten*. Nur das Konto mit diesem Link wird verbunden, alle anderen bekommen keine Antwort.
+
+- Der Server holt neue Nachrichten selbst bei Telegram ab; der Heimserver muss dafür **nicht** aus dem Internet erreichbar sein.
+- Fotos und Dateien landen im Ordner „Eingang“ des Hauptbots, Dateien des Bots (`datei_zeigen`) kommen als Datei zurück. Rückfragen kommen als Liste (A, B …), Freigaben und Anmeldungen als Hinweis, sie gehen nur in My Bot.
+- Schreibst du, während der Hauptbot arbeitet, bekommt er deine Nachrichten gesammelt, sobald er frei ist.
+- Wahlweise kommen auch seine Meldungen (Mitdenken, Routinen, Ergebnisse von Aufträgen) per Telegram, solange du den Chat nicht gerade in der App offen hast.
+- Sprachnachrichten versteht er noch nicht (das Diktieren braucht WAV, Telegram schickt OGG).
+
 ## Private Nachrichten zwischen Bots
 
 Ein Bot schreibt einem anderen privat (`<send to="Name">…</send>`, mit `priority="true"` weckt er den Empfänger sofort, ohne priority liest der ihn erst bei seiner nächsten Arbeit). Im Chat des Absenders steht zentriert „Nachricht gesendet ◉ Name“, beim Empfänger „Nachricht von ◉ Name“. Ein Klick darauf öffnet das schreibgeschützte Gespräch der beiden („Peter ⇄ Sören“, unten *Chat schließen*). Pro Bot-Paar sind höchstens 6 Weckrufe in 10 Minuten erlaubt, damit sich Bots nicht endlos gegenseitig wecken; darüber hinaus wird leise zugestellt und du bekommst einen Hinweis.
@@ -215,6 +229,8 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Bildschirm im Chat übernehmen** (2026-10-08, Jonas' Vorschlag für „Anmelden mit Google“): Karte mit Live-Bildschirm des Bots, Übernehmen → groß, Fertig → Bot macht weiter. Live getestet mit einem ChatGPT-Test-Bot auf About You (Karte, große Ansicht am Laptop und im nachgebildeten iPhone, Fertig weckt den Bot, der ehrlich nachprüft).
    - ✅ **Sicheres Formular für Anmeldungen** (2026-10-08, Jonas' Wunsch nach Grok-Bot-Vorbild): Bots fragen mit `anmeldung_anfragen` statt nach Passwörtern im Chat oder Bildschirm-Übernahme; Karte mit Logo, Formular mit den Feldern der echten Seite. Live getestet: Claude-Bot auf einer Übungsseite angemeldet (Passwort danach nirgends im Bot-Verlauf, in Datenbank oder Protokoll), ChatGPT-Bot auf About You (Felder und Adresse en.aboutyou.de erkannt, nicht abgeschickt).
    - ✅ **Dateikarte, Vorschau und Bibliothek nach Datum** (2026-10-08, nach Codex' Grok-Bot-Analyse): Bots zeigen fertige Dateien mit `datei_zeigen` als Karte im Chat; die Vorschau zeigt den echten Inhalt (Text, Markdown, CSV-Tabelle, PDF, Bild). Live getestet mit einem Claude- und einem ChatGPT-Test-Bot (u. a. `ui-test.txt` mit KIESEL-42 wie im Grok-Test).
+   - ✅ **Telegram** (2026-10-10, `server/src/telegram.ts`): dem Hauptbot aus Telegram schreiben, Antworten, Fotos und Dateien kommen zurück, wahlweise auch seine Meldungen. Statt WhatsApp, weil Telegram Bots erlaubt (keine Zweitnummer, kein Sperr-Risiko, Heimserver bleibt zu). Siehe [Telegram](#telegram). Getestet mit einem nachgebauten Telegram; der Durchlauf mit dem echten Telegram steht noch aus.
+   - Offen: Sprachnachrichten in Telegram (OGG → WAV fürs Diktieren), Antwortknöpfe für Rückfragen in Telegram
    - Offen: weitere Apps
 9. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ **Konto-Anmeldung über Google OAuth** (optional, mit Erlaubnisliste; der Schlüssel `data/token` bleibt als Notzugang) – Einrichtung: [docs/omarchy.md](docs/omarchy.md). Getestet mit simuliertem Google; ein Durchlauf mit echtem Google-Konto steht noch aus.

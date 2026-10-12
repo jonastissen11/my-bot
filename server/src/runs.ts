@@ -60,6 +60,21 @@ export const NOTHING = /^\s*\[?\s*nichts\s*\]?\s*\.?\s*$/i
 
 const snippet = (text: string, n = 140) => (text.length > n ? `${text.slice(0, n)}…` : text)
 
+/** Was ein Hook nach jeder Runde erfährt (z. B. telegram.ts, um Antworten weiterzuleiten). */
+export interface RoundInfo {
+  chatId: string
+  startedAt: number
+  /** Die Runde begann mit einer Nachricht des Nutzers (nicht bei Weckruf, Rundgang, Fortsetzung). */
+  hadContent: boolean
+  source?: string
+  /** Jemand sah den Chat in der App live an. */
+  watched: boolean
+  failure: string
+}
+const roundHooks: ((info: RoundInfo) => void)[] = []
+/** Wird nach jeder Runde aufgerufen, auch nach Fehlern. */
+export const onRoundDone = (hook: (info: RoundInfo) => void) => void roundHooks.push(hook)
+
 const idleHooks: ((chatId: string) => void)[] = []
 /** Wird aufgerufen, sobald in einem Chat keine Antwort mehr läuft (z. B. für wartende Aufträge an Teammates). */
 export const onChatIdle = (hook: (chatId: string) => void) => void idleHooks.push(hook)
@@ -118,6 +133,8 @@ export function startRound(opts: {
   replyTo?: string
   /** Verspätung einer Routine (JSON, siehe scheduler.ts). */
   late?: string
+  /** Keine Benachrichtigung am Ende (die Antwort kommt auf anderem Weg an, z. B. per Telegram). */
+  silent?: boolean
   onFinish?: (result: { ok: boolean; error: string }) => void
 }): void {
   const { chat } = opts
@@ -192,6 +209,13 @@ export function startRound(opts: {
     const watched = (watchers.get(chat.id)?.size ?? 0) > 0
     runs.delete(chat.id)
     opts.onFinish?.({ ok: !failure, error: failure })
+    for (const hook of roundHooks) {
+      try {
+        hook({ chatId: chat.id, startedAt, hadContent: !!(opts.content || opts.attachments?.length), source: opts.source, watched, failure })
+      } catch (e) {
+        console.warn('Hook nach der Runde:', e instanceof Error ? e.message : e)
+      }
+    }
     if (!watched && visibleMessages > 0) db.prepare('UPDATE chats SET unread = 1 WHERE id = ?').run(chat.id)
     changed()
     // Ein Teammate hat den Bot geweckt, während er arbeitete: jetzt ist er dran (außer der Nutzer hat gestoppt).
@@ -200,7 +224,7 @@ export function startRound(opts: {
       if (botId) wakeBot(botId)
     }
     if (!runs.has(chat.id)) for (const hook of idleHooks) hook(chat.id)
-    if (watched) return
+    if (watched || opts.silent) return
     // Titel beginnt mit dem Bot-Namen (wird auf dem Handy sonst abgeschnitten); Routinenname steht vorne im Text
     const prefix = opts.label ? `${opts.label} · ` : ''
     const asked = lastMessageId

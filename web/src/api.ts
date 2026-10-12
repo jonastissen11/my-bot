@@ -291,6 +291,19 @@ export interface UpdateStatus {
   last: { at: number; changes: { label: string; from: string | null; to: string }[]; newModels: string[]; error?: string } | null
   running: boolean
 }
+export interface TelegramStatus {
+  /** Ein Schlüssel von BotFather ist hinterlegt */
+  connected: boolean
+  botName: string
+  /** Ein Telegram-Konto ist verbunden */
+  linked: boolean
+  user: string
+  /** Link zum Verbinden, solange noch kein Konto verbunden ist */
+  link: string | null
+  /** Meldungen des Hauptbots auch per Telegram */
+  notify: boolean
+  error: string
+}
 export interface Settings {
   userName: string
   /** Hauptbot (Stern), null = keiner */
@@ -397,6 +410,10 @@ export const api = {
   library: (by: { bot: string } | { chat: string }) =>
     request<LibraryFile[]>(`/library?${'bot' in by ? `bot=${encodeURIComponent(by.bot)}` : `chat=${encodeURIComponent(by.chat)}`}`),
   settings: () => request<Settings>('/settings'),
+  telegram: () => request<TelegramStatus>('/telegram'),
+  connectTelegram: (token: string) => request<TelegramStatus>('/telegram', json('POST', { token })),
+  setTelegramNotify: (notify: boolean) => request<TelegramStatus>('/telegram', json('PUT', { notify })),
+  disconnectTelegram: () => request<TelegramStatus>('/telegram', { method: 'DELETE' }),
   saveSettings: (s: Partial<Settings>) => request<Settings>('/settings', json('PUT', s)),
   demo: (botId: string) => request<{ demo: { startedAt: number; steps: number } | null }>(`/bots/${botId}/demo`),
   startDemo: (botId: string) => request<{ startedAt: number }>(`/bots/${botId}/demo/start`, { method: 'POST' }),

@@ -13,6 +13,7 @@ import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
+import { connectTelegram, disconnectTelegram, setTelegramNotify, startTelegram, telegramView } from './telegram.js'
 import { rememberedModel, setSetting, userName } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
@@ -224,6 +225,29 @@ app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinu
 app.post('/api/proactive/run', async (_req, reply) => {
   if (!primaryBotId()) return reply.code(400).send({ error: 'Es ist kein Hauptbot ausgewählt' })
   return { started: await runProactiveRound() }
+})
+
+// ---------- Telegram (siehe telegram.ts) ----------
+
+app.get('/api/telegram', async () => telegramView())
+
+/** Schlüssel von BotFather hinterlegen; danach verbindest du dein Konto über den Link. */
+app.post<{ Body: { token?: string } }>('/api/telegram', async (req, reply) => {
+  try {
+    return await connectTelegram(String(req.body?.token ?? ''))
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.put<{ Body: { notify?: boolean } }>('/api/telegram', async (req) => {
+  if (req.body?.notify !== undefined) setTelegramNotify(!!req.body.notify)
+  return telegramView()
+})
+
+app.delete('/api/telegram', async () => {
+  disconnectTelegram()
+  return telegramView()
 })
 
 /** Routine „per Link“ starten, z. B. aus einem iPhone-Kurzbefehl. Text im Inhalt (oder ?text=) geht an den Bot. */
@@ -1149,6 +1173,7 @@ await app.listen({ port: PORT, host: '127.0.0.1' })
 startScheduler(userName)
 startTriggers()
 startProactive()
+startTelegram()
 startUpdates()
 // Unbenutzte Bildschirme schlafen legen (siehe screens.ts)
 setInterval(() => void sleepIdleScreens().catch(() => {}), 5 * 60_000).unref()
