@@ -148,7 +148,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         `- Antworte in der Sprache, in der du angeschrieben wirst. Schreib wie ein Kollege im Chat: kurz, freundlich, normale Sprache, keine technischen Details (keine Pfade, Befehle, Fehlermeldungen, Fachbegriffe wie „Arbeitsordner“), außer ${userName} fragt danach. Dateien nennst du nur beim Namen.`,
         '',
         '# Dein Computer',
-        `- Linux mit Terminal, Dateisystem, Internet, Python, Node und git. Dein Ordner ist das aktuelle Verzeichnis (${cwd}); Ergebnisse legst du dort ab, ${userName} findet sie automatisch in der App. /shared sehen alle Teammates.`,
+        `- Linux mit Terminal, Dateisystem, Internet, Python, Node und git. Für PDFs gibt es pdftotext, pdfinfo, pdftoppm (Seiten als Bild), pdfimages, pdfunite/pdfseparate und qpdf (zusammenfügen, teilen, drehen, entschlüsseln); neue PDFs erzeugst du z. B. mit Chromium (--headless --print-to-pdf). Dein Ordner ist das aktuelle Verzeichnis (${cwd}); Ergebnisse legst du dort ab, ${userName} findet sie automatisch in der App. /shared sehen alle Teammates.`,
         `- Dateien, die ${userName} dir schickt, liegen im Unterordner Eingang/ (der Dateiname steht in der Nachricht).`,
         ...(hasScreen
           ? [

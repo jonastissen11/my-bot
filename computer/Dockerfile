@@ -6,6 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       acl iptables xauth \
       python3 python3-pip python3-venv python-is-python3 \
       ripgrep jq unzip zip less procps tree nano \
+      poppler-utils qpdf \
       build-essential \
       xvfb x11vnc openbox novnc websockify xdotool x11-utils x11-xserver-utils dbus-x11 \
       tint2 pcmanfm lxterminal mousepad gpicview xdg-utils adwaita-icon-theme webp-pixbuf-loader \
@@ -58,7 +59,7 @@ WORKDIR /workspaces
 
 # Version des Arbeitsrechners; muss zu IMAGE_VERSION in server/src/computer.ts passen. Ist sie älter, bietet die App ein Update an.
 # Steht am Ende, damit ein Versionswechsel nicht alle Schichten neu baut.
-LABEL mybot.computer.version="5"
+LABEL mybot.computer.version="6"
 
 # Ein schon vorhandenes Volume /auth bekommt neue Unterordner nicht aus dem Image, deshalb beim Start anlegen.
 CMD ["sh", "-c", "mkdir -p /auth/gemini && exec sleep infinity"]
