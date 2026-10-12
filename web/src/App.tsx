@@ -262,7 +262,7 @@ export function App() {
         {pair ? (
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
         ) : active ? (
-          <ChatView key={active.id} chatId={active.id} focus={focus?.chatId === active.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} />
+          <ChatView key={active.id} chatId={active.id} focus={focus?.chatId === active.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={active.botIds.join(',')} />
         ) : (
           <div className="empty">
             <h2>{conversations.length ? 'Wähle einen Teammate' : 'Willkommen'}</h2>

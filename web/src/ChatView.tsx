@@ -159,6 +159,8 @@ interface Props {
   onChanged: () => void
   /** Aus der Suche: diese Nachricht anspringen bzw. diese Routine öffnen. */
   focus?: { messageId?: string; routineId?: string; at: number }
+  /** Mitglieder laut Chatliste; ändern sie sich (Teammate hinzugefügt/entfernt), wird der Chat neu geladen. */
+  memberKey?: string
 }
 
 interface Speaker {
@@ -196,7 +198,7 @@ export function activityText(step: Step): string {
   }
 }
 
-export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus }: Props) {
+export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   const [input, setInput] = useState('')
   const [running, setRunning] = useState(false)
@@ -321,6 +323,10 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
   const load = () => api.chat(chatId).then(setChat).catch((e) => setError(e.message))
   const loadSkills = () => api.skills().then(setSkills).catch(() => {})
+  const firstMemberKey = useRef(memberKey)
+  useEffect(() => {
+    if (memberKey !== firstMemberKey.current) load()
+  }, [memberKey])
   useEffect(() => {
     loadSkills()
   }, [chatId])

@@ -429,6 +429,8 @@ export const api = {
   createGroup: (botIds: string[], title?: string) => request<{ id: string }>('/chats', json('POST', { botIds, title })),
   patchChat: (id: string, patch: ChatPatch) => request<unknown>(`/chats/${id}`, json('PATCH', patch)),
   deleteChat: (id: string) => request<unknown>(`/chats/${id}`, { method: 'DELETE' }),
+  addGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots`, json('POST', { botId })),
+  removeGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, { method: 'DELETE' }),
   chat: (id: string) => request<ChatDetail>(`/chats/${id}`),
   send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string) =>
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),

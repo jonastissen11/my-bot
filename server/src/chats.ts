@@ -26,3 +26,25 @@ export function findBotByName(name: string, exclude?: string): Bot | undefined {
 }
 
 export const allBots = () => db.prepare('SELECT * FROM bots ORDER BY created_at').all() as unknown as Bot[]
+
+/** Gruppen-Titel, der automatisch aus den Namen entsteht (so wie beim Anlegen ohne eigenen Namen). */
+const autoTitle = (bots: Bot[]) => bots.map((b) => b.name).join(', ')
+
+/**
+ * Nimmt einen Bot in eine Gruppe auf oder entfernt ihn. Hieß die Gruppe bisher nur nach ihren Mitgliedern,
+ * wird der Name mitgezogen. Gibt bei Problemen eine Fehlermeldung zurück, sonst null.
+ */
+export function setGroupMember(chatId: string, botId: string, member: boolean): string | null {
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId) as unknown as Chat | undefined
+  if (!chat) return 'Chat nicht gefunden'
+  if (chat.kind !== 'group') return 'Nur in Gruppen lassen sich Teammates hinzufügen oder entfernen'
+  if (!db.prepare('SELECT id FROM bots WHERE id = ?').get(botId)) return 'Bot nicht gefunden'
+  const before = botsOfChat(chatId)
+  const inside = before.some((b) => b.id === botId)
+  if (member === inside) return null
+  if (!member && before.length <= 2) return 'Eine Gruppe braucht mindestens zwei Teammates'
+  if (member) db.prepare('INSERT INTO chat_bots (chat_id, bot_id) VALUES (?,?)').run(chatId, botId)
+  else db.prepare('DELETE FROM chat_bots WHERE chat_id = ? AND bot_id = ?').run(chatId, botId)
+  if (chat.title === autoTitle(before)) db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(autoTitle(botsOfChat(chatId)), chatId)
+  return null
+}

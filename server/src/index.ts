@@ -27,7 +27,7 @@ import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAp
 import { setDisabledTools } from './apps/tools.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
-import { botsOfChat, dmChatOf } from './chats.js'
+import { botsOfChat, dmChatOf, setGroupMember } from './chats.js'
 import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
   removeUpload, resolveBotFile, saveUpload, uploadFile, uploadInfo, type Attachment,
@@ -774,6 +774,22 @@ app.patch<{
   // Gelesen: Zeitpunkt merken, damit beim nächsten Öffnen der „NEU“-Trenner an der richtigen Stelle steht
   if (b.unread === false) run('UPDATE chats SET read_at = ? WHERE id = ?', Date.now(), chat.id)
   if (b.sectionId !== undefined) run('UPDATE chats SET section_id = ? WHERE id = ?', b.sectionId, chat.id)
+  return { ok: true }
+})
+
+/** Teammate in eine Gruppe aufnehmen. */
+app.post<{ Params: { id: string }; Body: { botId?: string } }>('/api/chats/:id/bots', async (req, reply) => {
+  if (isRunning(req.params.id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
+  const error = setGroupMember(req.params.id, req.body?.botId ?? '', true)
+  if (error) return reply.code(400).send({ error })
+  return { ok: true }
+})
+
+/** Teammate aus einer Gruppe entfernen. Sein eigener Chat und seine Dateien bleiben. */
+app.delete<{ Params: { id: string; botId: string } }>('/api/chats/:id/bots/:botId', async (req, reply) => {
+  if (isRunning(req.params.id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
+  const error = setGroupMember(req.params.id, req.params.botId, false)
+  if (error) return reply.code(400).send({ error })
   return { ok: true }
 })
 
