@@ -1,24 +1,84 @@
 import SwiftUI
 
-/// Erster Start: Adresse des Servers eingeben. Danach die Web-App, bei Verbindungsproblemen mit Hinweis darüber.
+/// Erster Start: Adresse des Servers eingeben, dann mit Code anmelden, danach die App.
 struct RootView: View {
     @ObservedObject private var model = AppModel.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        ZStack {
-            appBackground.ignoresSafeArea()
+        Group {
             if let server = model.server, !model.editingServer {
-                WebView(server: server)
-                    .id(server)
-                    .ignoresSafeArea()
-                if let error = model.loadError {
-                    ConnectionProblem(message: error, server: server)
-                        .environment(\.colorScheme, .dark)
+                switch model.session {
+                case .checking:
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .loggedOut:
+                    LoginView()
+                case .loggedIn:
+                    MainView()
+                case .offline(let message):
+                    ConnectionProblem(message: message, server: server)
                 }
             } else {
                 SetupView()
-                    .environment(\.colorScheme, .dark)
             }
+        }
+        .task(id: model.server) { await model.checkSession() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, case .offline = model.session { Task { await model.checkSession() } }
+        }
+    }
+}
+
+/// Anmelden mit dem 6-stelligen Code, den ein angemeldetes Gerät unter Einstellungen → Gerät koppeln zeigt.
+struct LoginView: View {
+    @ObservedObject private var model = AppModel.shared
+    @State private var code = ""
+    @State private var error: String?
+    @State private var busy = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Spacer()
+            Image(systemName: "lock.iphone").font(.system(size: 52)).foregroundStyle(.tint)
+            Text("Anmelden").font(.largeTitle.bold())
+            Text("Öffne My Bot auf einem Gerät, wo du schon angemeldet bist: Einstellungen → Gerät koppeln → Code erzeugen. Gib den Code hier ein.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            TextField("000000", text: $code)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 12)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+                .focused($focused)
+                .onChange(of: code) { _, value in
+                    let digits = String(value.filter(\.isNumber).prefix(6))
+                    if digits != value { code = digits }
+                    if digits.count == 6 { Task { await login() } }
+                }
+            if busy { ProgressView() }
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+            Spacer()
+            Button("Andere Server-Adresse") { model.editingServer = true }
+                .font(.footnote)
+        }
+        .padding(24)
+        .frame(maxWidth: 480)
+        .onAppear { focused = true }
+    }
+
+    private func login() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await API.shared.send("/login", body: ["code": code])
+            await API.shared.syncCookiesToWeb()
+            model.session = .loggedIn
+        } catch {
+            self.error = error.localizedDescription
+            code = ""
         }
     }
 }
@@ -42,7 +102,7 @@ struct SetupView: View {
                 .submitLabel(.go)
                 .onSubmit(connect)
                 .padding(12)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
             }
@@ -103,14 +163,13 @@ struct ConnectionProblem: View {
             Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Text("Ist Tailscale eingeschaltet und der Server an?").font(.callout).foregroundStyle(.secondary)
             Button("Erneut versuchen") {
-                model.loadError = nil
-                model.webView?.load(URLRequest(url: server))
+                Task { await model.checkSession() }
             }
             .buttonStyle(.borderedProminent)
             Button("Adresse ändern") { model.editingServer = true }
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(appBackground.ignoresSafeArea())
+        .background(Color(.systemBackground).ignoresSafeArea())
     }
 }

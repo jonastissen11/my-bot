@@ -1,12 +1,14 @@
 # iPhone-App (nativ)
 
-Die iPhone-App im Ordner `ios/` ist eine schlanke Hülle in Swift um die My-Bot-Oberfläche deines Servers. Sie zeigt dieselbe
-Web-App wie Safari, kann aber, was eine Web-App am iPhone nicht kann:
+Die iPhone-App im Ordner `ios/` ist ab Version 0.2 eine echte iPhone-App in SwiftUI: Chat-Liste, Chats, Bot-Profile, Routinen und
+Einstellungen sind mit Apples eigenen Bausteinen gebaut (ab iOS 26 mit Liquid Glass für Eingabefeld und Knöpfe). Sie spricht direkt
+mit der Schnittstelle deines Servers (`/api/…`), dieselbe, die auch die Web-App benutzt.
 
-- **Mikrofon ohne ständige Nachfrage:** iOS fragt einmal nach dem Mikrofon, danach erlaubt die App es selbst. Das Mikrofon wird nach jeder Aufnahme sofort freigegeben (kein dauerhafter orangener Punkt mehr).
-- **Fremde Links öffnen Safari**, die Google-Anmeldung auch (Google erlaubt keine Anmeldung in eingebauten Browsern; danach zeigt die Seite einen Code, den du in der App eingibst, wie bei der Desktop-App).
+- **Diktieren mit Apples Spracherkennung** direkt auf dem iPhone, der Text erscheint schon beim Sprechen. iOS fragt nur beim ersten Mal nach Mikrofon und Spracherkennung.
+- **Anmelden mit dem 6-stelligen Code** (Einstellungen → Gerät koppeln auf einem angemeldeten Gerät).
+- Was es nur in der Web-Oberfläche gibt (Live-Bildschirm eines Bots, Apps verbinden), öffnet die App als Blatt mit der Web-Ansicht.
 
-Jede Verbesserung an der Web-App ist sofort auch in der iPhone-App, ohne neue App zu bauen. Neu bauen muss man nur, wenn sich etwas im Ordner `ios/` ändert.
+Neue Funktionen der Web-App kommen deshalb nicht mehr von selbst in die iPhone-App, sondern müssen dort nachgebaut werden.
 
 ## Kostenlos, mit zwei Grenzen von Apple
 
@@ -60,8 +62,12 @@ In Xcode unter *Signing & Capabilities* dein Team (auch die kostenlose Apple-ID 
 
 ## Technik
 
-- `ios/project.yml`: Bauplan für XcodeGen (Kennung `de.jonastissen.mybot`, ab iOS 17). Das Xcode-Projekt wird daraus erzeugt und liegt nicht im Git. `MYBOT_PUSH` landet als `MyBotPush` in der Info.plist.
-- `ios/MyBot/WebView.swift`: eingebauter Browser (WKWebView). Mikrofon für den eigenen Server ohne Nachfrage, fremde Links in Safari, `alert`/`confirm` als iPhone-Dialoge, neue Fenster der Web-App als Blatt mit „Fertig“.
+- `ios/project.yml`: Bauplan für XcodeGen (Kennung `de.jonastissen.mybot`, ab iOS 26, wegen Liquid Glass). Das Xcode-Projekt wird daraus erzeugt und liegt nicht im Git. `MYBOT_PUSH` landet als `MyBotPush` in der Info.plist.
+- `ios/MyBot/API.swift`: Datenmodelle und Zugriff auf `/api/…` (Cookie `mybot`, das sich URLSession und der eingebaute Browser teilen), Live-Ereignisse per Server-Sent Events.
+- `ios/MyBot/Stores.swift`: Chat-Liste (lädt bei `changed` neu) und offener Chat (Live-Antwort über `/api/chats/:id/stream`).
+- `ios/MyBot/ChatListView.swift`, `ChatView.swift`, `BotViews.swift`, `SettingsView.swift`: die Bildschirme. `Support.swift`: Avatare, Glas-Effekt, Dateivorschau (QuickLook).
+- `ios/MyBot/Dictation.swift`: Diktieren mit `SFSpeechRecognizer` (Deutsch, mit Satzzeichen).
+- `ios/MyBot/WebView.swift`: eingebauter Browser (WKWebView) für die Web-Ansicht. Mikrofon für den eigenen Server ohne Nachfrage, fremde Links in Safari, `alert`/`confirm` als iPhone-Dialoge, neue Fenster der Web-App als Blatt mit „Fertig“.
 - `ios/MyBot/AppModel.swift`, `web/src/iosApp.ts`: Brücke zwischen App und Web-App. Die App legt vor dem Laden `window.mybotIos` an (`version`, `pushAvailable`, `push`); die Web-App schickt Wünsche über `window.webkit.messageHandlers.mybot` (`push-enable`, `change-server`), die App antwortet mit dem Ereignis `mybot-ios` (`push-token`, `push-denied`, `push-error`, `open-chat`).
 - `ios/MyBot/AppDelegate.swift`: Geräte-Kennzeichen für Apple Push (nur mit `MyBotPush`), Tipp auf einen Hinweis.
 - `server/src/apns.ts`: Versand über HTTP/2 an Apple mit einer selbst signierten Kennung (ES256), Geräteliste in den Einstellungen (`apnsDevices`), gelöschte Apps werden vergessen. Ohne Schlüssel ist er aus. Schnittstellen: `GET /api/push/apns/status`, `POST /api/push/apns`, `POST /api/push/apns/remove`.

@@ -9,6 +9,8 @@ struct MyBotApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .preferredColorScheme(.dark) // wie die Web-App: immer dunkel, schwarzer Grund
+                .tint(Theme.accent)
         }
     }
 }

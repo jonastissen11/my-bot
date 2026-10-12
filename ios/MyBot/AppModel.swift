@@ -11,6 +11,33 @@ final class AppModel: ObservableObject {
     @Published var server: URL? = ServerAddress.saved
     @Published var editingServer = false
     @Published var loadError: String?
+    @Published var session: SessionState = .checking
+    /// Geöffneter Chat (Navigation), z. B. nach einem Tipp auf einen Hinweis
+    @Published var path: [String] = []
+
+    enum SessionState: Equatable {
+        case checking, loggedOut, loggedIn, offline(String)
+    }
+
+    /// Prüft, ob der Server erreichbar ist und dieses Gerät angemeldet ist.
+    func checkSession() async {
+        guard server != nil else { return }
+        if case .loggedIn = session {} else { session = .checking }
+        await API.shared.syncCookiesFromWeb()
+        do {
+            session = try await API.shared.isLoggedIn() ? .loggedIn : .loggedOut
+        } catch {
+            session = .offline(error.localizedDescription)
+        }
+    }
+
+    func logout() async {
+        try? await API.shared.send("/logout")
+        for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == "mybot" { HTTPCookieStorage.shared.deleteCookie(cookie) }
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        for cookie in await store.allCookies() where cookie.name == "mybot" { await store.deleteCookie(cookie) }
+        session = .loggedOut
+    }
 
     weak var webView: WKWebView?
     /// Chat aus einem Hinweis, der die App gestartet hat, bevor die Seite geladen war.
@@ -32,6 +59,7 @@ final class AppModel: ObservableObject {
     func setServer(_ url: URL) {
         ServerAddress.saved = url
         loadError = nil
+        session = .checking
         server = url
         editingServer = false
     }
@@ -87,11 +115,7 @@ final class AppModel: ObservableObject {
     }
 
     func openChat(_ chatId: String) {
-        if webView?.url != nil {
-            send(["type": "open-chat", "chatId": chatId])
-        } else {
-            pendingChat = chatId
-        }
+        path = [chatId]
     }
 
     // MARK: Brücke
