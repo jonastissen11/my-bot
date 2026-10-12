@@ -10,12 +10,13 @@ import { Marketplace } from './Marketplace'
 import { NewChatPalette } from './NewChatPalette'
 import { PairView } from './PairView'
 import { LoginScreen, useAuth } from './Login'
-import { isMobileNow, useIsMobile } from './mobile'
+import { isMobileNow, useIsMobile, useSwipeBack } from './mobile'
 import { useUpdateCheck } from './update'
 import { SearchPalette } from './SearchPalette'
 import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { inIosApp, onAppEvent, registerPushToken } from './iosApp'
+import { refreshPush } from './webPush'
 
 type Dialog =
   | { type: 'group' }
@@ -144,6 +145,7 @@ export function App() {
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === 'open-chat' && e.data.chatId) select(e.data.chatId)
     }
+    if (!inIosApp) void refreshPush()
     navigator.serviceWorker?.addEventListener('message', onMessage)
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
   }, [auth])
@@ -188,6 +190,14 @@ export function App() {
   }, [activeId, conversations, active])
 
   const close = () => setDialog(null)
+
+  // Handy: vom linken Rand nach rechts wischen = Zurück (Details → Chat, Zweier-Ansicht → Chat, Chat → Liste)
+  const swipeTarget: 'right' | 'pair' | 'chat' | null = !mobile || dialog ? null : active && rightOpen ? 'right' : pair ? 'pair' : mobileChat ? 'chat' : null
+  useSwipeBack(
+    swipeTarget && (() => (swipeTarget === 'right' ? toggleRight() : swipeTarget === 'pair' ? setPair(null) : setMobileChat(false))),
+    () => document.querySelector<HTMLElement>(swipeTarget === 'right' ? '.app.mobile .right' : '.app.mobile main'),
+    swipeTarget === 'chat',
+  )
 
   /** Neuer Bot sofort (wie bei Grok Bot): ohne Formular anlegen, der Bot stellt sich im Chat vor und lernt dich kennen. */
   const newBot = async () => {

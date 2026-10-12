@@ -84,3 +84,93 @@ export function trackVisualViewport(): void {
   vv.addEventListener('scroll', apply)
   apply()
 }
+
+/**
+ * Zurück per Wischen vom linken Rand nach rechts (wie in iOS-Apps; als Web-App vom Home-Bildschirm gibt es die Geste
+ * sonst nicht). Die Ansicht folgt dem Finger; weit genug oder schnell genug gewischt, geht es zurück.
+ * `target` liefert das Element, das verschoben wird; `reveal` zeigt währenddessen die Liste darunter.
+ */
+export function useSwipeBack(onBack: (() => void) | null, target: () => HTMLElement | null, reveal: boolean): void {
+  const latest = useRef({ onBack, target, reveal })
+  latest.current = { onBack, target, reveal }
+  const enabled = !!onBack
+
+  useEffect(() => {
+    if (!enabled) return
+    const EDGE = 28
+    let start: { x: number; y: number; t: number } | null = null
+    let el: HTMLElement | null = null
+    let dragging = false
+    let dx = 0
+
+    const app = () => document.querySelector<HTMLElement>('.app')
+    const reset = () => {
+      if (el) {
+        el.style.transition = ''
+        el.style.transform = ''
+      }
+      app()?.classList.remove('swiping')
+      el = null
+      dragging = false
+    }
+
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0]
+      start = e.touches.length === 1 && t.clientX <= EDGE ? { x: t.clientX, y: t.clientY, t: e.timeStamp } : null
+    }
+    const onMove = (e: TouchEvent) => {
+      if (!start) return
+      const t = e.touches[0]
+      dx = t.clientX - start.x
+      const dy = t.clientY - start.y
+      if (!dragging) {
+        // Eher senkrecht: normales Scrollen, keine Geste
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          start = null
+          return
+        }
+        if (dx < 10 || dx < Math.abs(dy)) return
+        el = latest.current.target()
+        if (!el) {
+          start = null
+          return
+        }
+        dragging = true
+        el.style.transition = 'none'
+        if (latest.current.reveal) app()?.classList.add('swiping')
+      }
+      e.preventDefault()
+      el!.style.transform = `translateX(${Math.max(0, dx)}px)`
+    }
+    const onEnd = (e: TouchEvent) => {
+      if (!start || !dragging || !el) {
+        start = null
+        return
+      }
+      const speed = dx / Math.max(1, e.timeStamp - start.t)
+      start = null
+      const width = el.offsetWidth
+      const target = el
+      const back = dx > width * 0.35 || (speed > 0.5 && dx > 40)
+      target.style.transition = 'transform .2s ease-out'
+      target.style.transform = `translateX(${back ? width : 0}px)`
+      setTimeout(() => {
+        if (back) latest.current.onBack?.()
+        // erst nach dem Umschalten zurücksetzen, damit die Ansicht nicht kurz zurückspringt
+        requestAnimationFrame(reset)
+      }, 200)
+    }
+
+    document.addEventListener('touchstart', onStart, { passive: true })
+    document.addEventListener('touchmove', onMove, { passive: false })
+    document.addEventListener('touchend', onEnd)
+    document.addEventListener('touchcancel', reset)
+    return () => {
+      document.removeEventListener('touchstart', onStart)
+      document.removeEventListener('touchmove', onMove)
+      document.removeEventListener('touchend', onEnd)
+      document.removeEventListener('touchcancel', reset)
+      reset()
+    }
+  }, [enabled])
+}

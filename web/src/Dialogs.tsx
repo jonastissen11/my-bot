@@ -6,6 +6,7 @@ import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
 import { inIosApp, postToApp, requestPush } from './iosApp'
+import { isStandalone as isStandaloneNow, subscribePush, unsubscribePush } from './webPush'
 
 export function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
   // direkt in <body>, damit kein Elternteil den Dialog abschneidet (z. B. die ausgeblendeten Ränder im rechten Panel)
@@ -286,13 +287,8 @@ function PairRow() {
   )
 }
 
-const urlBase64ToBytes = (value: string): Uint8Array<ArrayBuffer> => {
-  const raw = atob((value + '='.repeat((4 - (value.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0))
-}
-
 const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent)
-const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+const isStandalone = isStandaloneNow()
 
 /** Hinweise: im Browser als Benachrichtigung, in der installierten Web-App zusätzlich per Push bei geschlossener App. */
 function NotificationRow() {
@@ -316,21 +312,14 @@ function NotificationRow() {
       const result = await Notification.requestPermission()
       setPermission(result)
       if (result !== 'granted') return
-      const reg = await navigator.serviceWorker.ready
-      const { key } = await api.pushKey()
-      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(key) }))
-      await api.pushSubscribe(sub.toJSON())
+      await subscribePush()
       setPushOn(true)
     } catch (e) {
       setError((e as Error).message)
     }
   }
   const disablePush = async () => {
-    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription()
-    if (sub) {
-      await api.pushUnsubscribe(sub.endpoint).catch(() => {})
-      await sub.unsubscribe().catch(() => {})
-    }
+    await unsubscribePush()
     setPushOn(false)
   }
 

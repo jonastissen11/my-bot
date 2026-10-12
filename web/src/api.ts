@@ -502,32 +502,55 @@ export interface Notice {
 /** Wurde über eine Freigabe schon entschieden (z. B. woanders)? Das ist kein Fehler, nur ein veralteter Knopf. */
 export const isAlreadyDecided = (e: unknown) => /schon entschieden/.test((e as Error)?.message ?? '')
 
+/** Push-Adresse dieses Geräts, falls es angemeldet ist (ohne Service Worker gibt es keine). */
+export async function pushEndpoint(): Promise<string | undefined> {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return undefined
+  try {
+    const reg = await navigator.serviceWorker.getRegistration()
+    return (await reg?.pushManager.getSubscription())?.endpoint
+  } catch {
+    return undefined
+  }
+}
+
 /** Globale Ereignisse: Seitenleiste neu laden, Benachrichtigungen anzeigen. */
 export function watchEvents(handlers: { onChanged: () => void; onNotify: (n: Notice) => void; onDismiss?: (approvalMessageId: string) => void }): () => void {
   let source: EventSource | null = null
-  const open = () => {
-    source = new EventSource('/api/events')
+  let closed = false
+  const touch = window.matchMedia('(pointer: coarse)').matches
+  const open = async () => {
+    // Am Handy die eigene Push-Adresse mitschicken: Solange die App offen ist, zeigt sie Hinweise selbst statt per Push.
+    const endpoint = touch ? await pushEndpoint() : undefined
+    if (closed || source || (touch && document.hidden)) return
+    source = new EventSource(endpoint ? `/api/events?push=${encodeURIComponent(endpoint)}` : '/api/events')
     source.addEventListener('changed', handlers.onChanged)
     source.addEventListener('notify', (ev) => handlers.onNotify(JSON.parse((ev as MessageEvent).data)))
     source.addEventListener('dismiss', (ev) => handlers.onDismiss?.(JSON.parse((ev as MessageEvent).data).approvalMessageId))
   }
-  open()
+  void open()
 
   // Am Handy gilt eine App im Hintergrund als „nicht offen“: Die Verbindung wird dann beendet, damit der Server stattdessen
   // einen Push schickt (und das Handy keinen Akku verbraucht). Beim Zurückkehren wird neu verbunden und alles neu geladen.
-  const touch = window.matchMedia('(pointer: coarse)').matches
+  // „pagehide“ zusätzlich, weil iOS beim Wegwischen der App nicht immer „visibilitychange“ meldet.
+  const onHide = () => {
+    source?.close()
+    source = null
+  }
   const onVisibility = () => {
-    if (document.hidden) {
-      source?.close()
-      source = null
-    } else if (!source) {
-      open()
+    if (document.hidden) onHide()
+    else if (!source) {
+      void open()
       handlers.onChanged()
     }
   }
-  if (touch) document.addEventListener('visibilitychange', onVisibility)
+  if (touch) {
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onHide)
+  }
   return () => {
+    closed = true
     document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('pagehide', onHide)
     source?.close()
   }
 }
