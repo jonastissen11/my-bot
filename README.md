@@ -71,7 +71,7 @@ Jeder Bot hat im Arbeitsrechner einen **eigenen Desktop** (virtueller Bildschirm
 
 ## Arbeitsrechner (Docker)
 
-Alle Bots teilen sich einen Linux-Container (`mybot-computer`) mit Terminal, Dateisystem, Internet, Python, Node und git.
+Alle Bots teilen sich einen Linux-Container (`mybot-computer`) mit Terminal, Dateisystem, Internet, Python, Node und git; seit Arbeitsrechner-Version 6 auch PDF-Werkzeuge (`poppler-utils`: Text und Bilder herausholen, Seiten als Bild, zusammenfügen und teilen; `qpdf`: drehen, entschlüsseln, reparieren).
 Dort laufen `claude` und `codex` mit vollen Werkzeugen; der Container ist die Sandbox.
 
 - Jeder Bot arbeitet in `/workspaces/<id>` (= `data/workspaces/<id>` auf dem PC, erscheint in der **Bibliothek**). `/shared` (= `data/shared`) sehen alle Bots.
@@ -200,6 +200,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ **Gespräche zwischen Bots wie bei Grok Bot** (Jonas' Hinweis vom 2026-10-07): Im Chat stehen nur Zeilen „Nachricht gesendet / Nachricht von / Antwort gesendet / Antwort von ◉ Name“, der Inhalt steht im Gespräch „A ⇄ B“. Bots klären Rückfragen erst untereinander, geben Jonas' Antworten an den Teammate weiter und berichten in eigenen Worten statt wörtlich.
    - ✅ **Neue Regeln:** handeln statt ankündigen, ehrlich bei fehlendem Zugang, kurz bei Smalltalk; **Live-Zeile**, was der Bot gerade tut; **Fehler bleiben im Chat sichtbar**; Datei-Links öffnen die Datei.
    - ✅ **Bildschirme schlafen ein** nach 30 Minuten ohne Auftrag/Zuschauer (`SCREEN_IDLE_MINUTES`), sonst stößt der Arbeitsrechner mit vielen Bots an seine Prozessgrenze (jeder Chromium hat über 100 Prozesse); Grenze für neue Container 4096.
+   - ✅ **PDF-Werkzeuge im Arbeitsrechner** (2026-10-12, Version 6): Bots lesen, teilen, zusammenfügen und drehen PDFs (poppler-utils, qpdf) und erzeugen neue über Chromium.
    - ✅ **Eigener Benutzer pro Bot** im Arbeitsrechner (2026-10-07): Ordner, Browser, Bildschirm, Gesprächsverläufe und App-Zugänge eines Bots sind für die anderen gesperrt; getestet mit zwei Test-Bots in einem Test-Arbeitsrechner (Dateien, Profil, Debug-Port, Bildschirm, VNC, Prozesse) und echten Läufen von Claude und ChatGPT samt Werkzeugen.
    - ✅ **Durchgehende Gespräche** (2026-10-07, `server/src/sessions.ts`): Claude- und ChatGPT-Bots setzen pro Chat ihre Sitzung fort und bekommen nur das Neue seit ihrer letzten Antwort, statt jedes Mal Regeln und die letzten 40 Nachrichten. Sie wissen so auch noch, was sie selbst getan haben. Neu angefangen wird bei geänderter Rolle, Regeln, Team, Apps oder Modell, nach 30 Antworten (`MAX_SESSION_TURNS`), nach 12 Stunden Pause (`SESSION_IDLE_HOURS`) oder nach einem Fehler. Getestet mit Test-Bots (Claude und ChatGPT) und dem Verhaltenstest (Aufträge, Rückfragen, Chef).
    - ✅ **Hauptbot, der mitdenkt** (2026-10-08, wie Grok Bots „primary Bot“): ein Bot mit Stern (★) ist deine erste Anlaufstelle (Einstellungen → Hauptbot oder im Bot unter Details). Alle 1, 2 oder 4 Stunden (7–22 Uhr, `server/src/proactive.ts`) macht er einen Rundgang über neue Mails, Termine der nächsten 24 Stunden, ungelesene Ergebnisse der Teammates und offene Freigaben und meldet sich nur, wenn er dir etwas abnehmen kann; sonst bleibt der Rundgang unsichtbar. „Jetzt mitdenken“ startet ihn sofort.
