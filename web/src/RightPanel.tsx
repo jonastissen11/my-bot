@@ -69,19 +69,73 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
         {bot && tab === 'computer' && (
           <ComputerTab bot={bot} />
         )}
-        {!bot && tab === 'members' && (
+        {!bot && tab === 'members' && <GroupMembers conversation={conversation} members={members} bots={bots} onChanged={onChanged} />}
+      </div>
+    </aside>
+  )
+}
+
+/** Mitglieder einer Gruppe: Teammates entfernen und weitere hinzufügen. */
+function GroupMembers({ conversation, members, bots, onChanged }: { conversation: Conversation; members: Bot[]; bots: Bot[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const others = bots.filter((b) => !conversation.botIds.includes(b.id))
+
+  const change = async (bot: Bot, add: boolean) => {
+    if (!add && !confirm(`${bot.name} aus der Gruppe entfernen? Der Teammate selbst und sein eigener Chat bleiben erhalten.`)) return
+    setError('')
+    setBusy(bot.id)
+    try {
+      await (add ? api.addGroupBot(conversation.id, bot.id) : api.removeGroupBot(conversation.id, bot.id))
+      onChanged()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <div className="details">
+      {error && <div className="banner">{error}</div>}
+      <section>
+        <h4>In der Gruppe</h4>
+        <div className="member-list">
+          {members.map((m) => (
+            <div key={m.id} className="member">
+              <Avatar bot={m} size={30} />
+              <strong>{m.name}</strong>
+              {m.role && <span className="pill">{m.role}</span>}
+              <span className="grow" />
+              <button
+                className="pill-btn"
+                disabled={!!busy || members.length <= 2}
+                title={members.length <= 2 ? 'Eine Gruppe braucht mindestens zwei Teammates' : undefined}
+                onClick={() => change(m, false)}
+              >
+                Entfernen
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+      {others.length > 0 && (
+        <section>
+          <h4>Hinzufügen</h4>
           <div className="member-list">
-            {members.map((m) => (
-              <div key={m.id} className="member">
-                <Avatar bot={m} size={30} />
-                <strong>{m.name}</strong>
-                {m.role && <span className="pill">{m.role}</span>}
+            {others.map((b) => (
+              <div key={b.id} className="member">
+                <Avatar bot={b} size={30} />
+                <strong>{b.name}</strong>
+                {b.role && <span className="pill">{b.role}</span>}
+                <span className="grow" />
+                <button className="pill-btn" disabled={!!busy} onClick={() => change(b, true)}>Hinzufügen</button>
               </div>
             ))}
           </div>
-        )}
-      </div>
-    </aside>
+        </section>
+      )}
+    </div>
   )
 }
 
