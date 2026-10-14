@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
 import { PALETTE, SHAPES } from './Avatar'
 import { applyAccent } from './theme'
+import type { BotTemplate } from './templates'
 import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
 import { ChatView } from './ChatView'
@@ -203,12 +204,19 @@ export function App() {
   )
 
   /** Neuer Bot sofort (wie bei Grok Bot): ohne Formular anlegen, der Bot stellt sich im Chat vor und lernt dich kennen. */
-  const newBot = async () => {
+  /** Neuer Bot: ohne Vorlage mit Kennenlernen im Chat, mit Vorlage gleich fertig (Name, Label, Anweisungen). */
+  const newBot = async (template?: BotTemplate) => {
     close()
     try {
       const provider = providers[0]?.id ?? 'claude'
+      // Gibt es den Namen schon, bekommt der neue eine Nummer („Lena 2“)
+      const taken = new Set(bots.map((b) => b.name.toLowerCase()))
+      let name = template?.name ?? 'Neuer Teammate'
+      for (let i = 2; template && taken.has(name.toLowerCase()); i++) name = `${template.name} ${i}`
       const created = await api.createBot({
-        name: 'Neuer Teammate',
+        name,
+        role: template?.role,
+        instructions: template?.instructions,
         provider,
         model: providers[0]?.models[0]?.id ?? '',
         color: PALETTE[Math.floor(Math.random() * PALETTE.length)],
@@ -216,7 +224,7 @@ export function App() {
       })
       await reload()
       select(created.chatId)
-      await api.startOnboarding(created.id)
+      if (!template) await api.startOnboarding(created.id)
     } catch (e) {
       alert((e as Error).message)
     }
@@ -228,7 +236,8 @@ export function App() {
       conversations={conversations}
       onClose={close}
       onOpen={select}
-      onNewBot={newBot}
+      onNewBot={() => newBot()}
+      onTemplate={newBot}
       onNewGroup={() => setDialog({ type: 'group' })}
     />
   )
