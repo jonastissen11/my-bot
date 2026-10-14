@@ -140,7 +140,7 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
                 aufgabe: { type: 'string', description: 'Bei aendern: neue vollständige Aufgabe.' },
                 neuer_name: { type: 'string' },
                 uhrzeit: { type: 'string', description: 'Bei aendern: neue Uhrzeit HH:MM.' },
-                tage: { type: 'string', description: 'Leer = täglich; „werktags“ oder „mo,mi,fr“.' },
+                tage: { type: 'string', description: 'Leer = bisherige Tage bleiben; „täglich“, „werktags“ oder „mo,mi,fr“.' },
                 alle: { type: 'string', description: 'Stattdessen fester Abstand, z. B. 30m oder 2h.' },
                 einmal: { type: 'string', description: 'Stattdessen einmalig, Ortszeit wie 2026-10-09T09:00.' },
                 bei: { type: 'string', enum: ['mail', 'termin', 'link'] },
@@ -216,7 +216,7 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
         },
         required: ['frage', 'optionen'],
       },
-      reply: 'Die Frage steht als Karte im Chat. Beende jetzt deine Antwort, du wirst mit Jonas Antwort geweckt.',
+      reply: 'Die Frage steht als Karte im Chat. Beende jetzt deine Antwort, ohne die Frage, die Antworten oder die Karte im Text zu erwähnen; du wirst mit Jonas Antwort geweckt.',
     },
     {
       name: 'datei_zeigen',

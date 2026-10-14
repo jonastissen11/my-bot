@@ -502,11 +502,38 @@ const STREAM_EVENTS = ['snapshot', 'start', 'turn_start', 'delta', 'segment_rese
 
 /** Verbindet sich mit dem Live-Stream eines Chats (Antworten laufen auf dem Server, auch ohne offenen Browser). */
 export function watchChat(chatId: string, onEvent: (e: StreamEvent) => void): () => void {
-  const source = new EventSource(`/api/chats/${chatId}/stream`)
-  for (const type of STREAM_EVENTS) {
-    source.addEventListener(type, (ev) => onEvent({ type, ...JSON.parse((ev as MessageEvent).data) }))
+  let source: EventSource | null = null
+  const open = () => {
+    source = new EventSource(`/api/chats/${chatId}/stream`)
+    for (const type of STREAM_EVENTS) {
+      source.addEventListener(type, (ev) => {
+        // Das eingebaute „error“ der Verbindung (Abbruch, Server-Neustart) hat keine Daten; nur Fehler des Servers zeigen
+        const data = (ev as MessageEvent).data
+        if (typeof data === 'string') onEvent({ type, ...JSON.parse(data) })
+      })
+    }
   }
-  return () => source.close()
+  open()
+  // Wie bei watchEvents: Am Handy zählt ein offener Chat im Hintergrund nicht als „angesehen“, sonst schickt der Server
+  // keinen Push und setzt keinen Ungelesen-Punkt. Beim Zurückkommen neu verbinden; der Stand kommt dann neu (snapshot).
+  const touch = window.matchMedia('(pointer: coarse)').matches
+  const onHide = () => {
+    source?.close()
+    source = null
+  }
+  const onVisibility = () => {
+    if (document.hidden) onHide()
+    else if (!source) open()
+  }
+  if (touch) {
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onHide)
+  }
+  return () => {
+    document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('pagehide', onHide)
+    source?.close()
+  }
 }
 
 export interface Notice {

@@ -33,7 +33,7 @@ function stepFromItem(item: any, finished: boolean): Step | null {
         status: finished && item.status === 'failed' ? 'error' : finished ? 'done' : 'running',
       }
     case 'web_search':
-      return { id: item.id, kind: 'web', title: String(item.query ?? 'Websuche'), status: finished ? 'done' : 'running' }
+      return { id: item.id, kind: 'web', title: String(item.query || 'Websuche'), status: finished ? 'done' : 'running' }
     case 'mcp_tool_call':
       return { id: item.id, kind: 'tool', title: `${item.server ?? ''} ${item.tool ?? ''}`.trim(), status }
     default:
@@ -115,7 +115,7 @@ export const codexProvider: Provider = {
 
   resumable: true,
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall, session, onSession }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall, onToolFailed, session, onSession }) {
     // Codex meldet das Modell nicht im Ereignisstrom; deshalb vorher aus Auswahl bzw. Standard bestimmen.
     if (onModel) {
       const { list, standard } = await codexModels(exec)
@@ -165,9 +165,11 @@ export const codexProvider: Provider = {
         }
         if (ev.type === 'thread.started' && typeof ev.thread_id === 'string') {
           if (session) onSession?.(ev.thread_id)
-        } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && ev.item.text) {
-          onDelta(segment.length ? `\n\n${ev.item.text}` : ev.item.text)
-          segment.push(ev.item.text)
+        } else if (ev.type === 'item.completed' && ev.item?.type === 'agent_message' && String(ev.item.text ?? '').trim()) {
+          // Codex hängt oft einen Zeilenumbruch an; sonst stünden zwischen zwei Absätzen drei Leerzeilen
+          const text = String(ev.item.text).trim()
+          onDelta(segment.length ? `\n\n${text}` : text)
+          segment.push(text)
         } else if ((ev.type === 'item.started' || ev.type === 'item.completed') && ev.item?.type === 'mcp_tool_call' && ev.item.server === TOOL_SERVER) {
           // My-Bot-Werkzeuge führt My Bot selbst aus; sie sind kein Arbeitsschritt
           let args = ev.item.arguments ?? {}
@@ -179,6 +181,7 @@ export const codexProvider: Provider = {
             }
           }
           onToolCall?.({ id: String(ev.item.id), server: TOOL_SERVER, tool: String(ev.item.tool ?? ''), args })
+          if (ev.type === 'item.completed' && (ev.item.status === 'failed' || ev.item.error || ev.item.result?.isError || ev.item.result?.is_error)) onToolFailed?.(String(ev.item.id))
         } else if (ev.type === 'item.started' || ev.type === 'item.completed') {
           const finished = ev.type === 'item.completed'
           const step = stepFromItem(ev.item ?? {}, finished)

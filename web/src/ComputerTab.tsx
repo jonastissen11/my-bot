@@ -36,7 +36,7 @@ export function ComputerTab({ bot }: { bot: Bot }) {
       {running && (status.outdated || status.busy) && <UpdateCard status={status} onChanged={refresh} />}
       {running ? <ScreenView bot={bot} /> : <SetupCard status={status} onChanged={refresh} />}
       {running && (
-        <button className="link restart" onClick={() => api.restartComputer().then(refresh).catch((e) => setError(e.message))}>
+        <button className="link restart" onClick={() => confirm('Arbeitsrechner neu starten? Laufende Aufträge der Teammates werden abgebrochen.') && api.restartComputer().then(refresh).catch((e) => setError(e.message))}>
           Arbeitsrechner neu starten
         </button>
       )}

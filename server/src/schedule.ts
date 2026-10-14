@@ -13,7 +13,7 @@ export type Schedule =
 /** Läuft nicht nach Uhr, sondern wenn etwas passiert (siehe triggers.ts). */
 export const isEventSchedule = (s: Schedule) => s.type === 'mail' || s.type === 'calendar' || s.type === 'webhook'
 const ONCE_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/
-const parseOnce = (at: string) => {
+export const parseOnce = (at: string) => {
   const m = ONCE_RE.exec(at)
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : NaN
 }

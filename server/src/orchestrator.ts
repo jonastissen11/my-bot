@@ -13,9 +13,9 @@ import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
-import { approvalRules, getSetting, matchApprovalRule, rememberModel } from './settings.js'
+import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
-import { describeAction, eventTitle, runAction, type ApprovalAction } from './apps/google.js'
+import { describeAction, eventTitle, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { waitForMaintenance } from './maintenance.js'
@@ -43,6 +43,9 @@ const ROUTINE_LINES: Record<RoutineEdit['action'], string> = {
   loeschen: 'Routine gelöscht',
   aendern: 'Routine geändert',
 }
+
+/** Text einer Antwort, die Jonas gestoppt hat, bevor der Bot etwas geschrieben hat. */
+const STOPPED = '(Gestoppt)'
 
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
@@ -168,6 +171,8 @@ export async function runRound(opts: {
       return
     }
 
+    // Wird der Arbeitsrechner gerade aktualisiert oder zurückgesetzt, erst warten: sonst liefe der Bot ohne Werkzeuge auf dem PC
+    await waitForMaintenance()
     const exec = await executorFor(bot.id)
     emit({ type: 'turn_start', botId: bot.id, name: bot.name, sandboxed: exec.sandboxed })
 
@@ -198,6 +203,8 @@ export async function runRound(opts: {
         ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), rules: !!approvalRules().trim() }) }
         : {}
       const toolCalls: ToolCall[] = []
+      // Vom Werkzeug-Server abgelehnte Aufrufe: Der Bot hat die Fehlermeldung bekommen und es meist richtig wiederholt
+      const failedCalls = new Set<string>()
       const history = db
         .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
         .all(chat.id) as unknown as Message[]
@@ -233,6 +240,8 @@ export async function runRound(opts: {
         .map((a) => (exec.sandboxed ? `${exec.cwd}/${INBOX}/${a.saved}` : join(exec.cwd, INBOX, a.saved)))
 
       // Hat der Bot schon etwas gezeigt? Dann darf ein fehlgeschlagenes Fortsetzen nicht neu gestartet werden.
+      // Stand des Gedächtnisses, den der Bot in diesem Lauf kennt; was andere währenddessen merken, bekommt er beim nächsten Mal
+      const knownMemory = memoryHash(bot.id)
       let streamed = false
       const attempt = (s: typeof session) => provider.run({
         prompt: promptFor(s),
@@ -241,6 +250,7 @@ export async function runRound(opts: {
         exec,
         apps: { ...apps.servers, ...tools },
         onToolCall: (call) => toolCalls.push(call),
+        onToolFailed: (id) => failedCalls.add(id),
         signal: turnSignal,
         session: resumable ? { resume: s?.session_id } : undefined,
         onSession: (id) => (sessionId = id),
@@ -293,9 +303,11 @@ export async function runRound(opts: {
       if (tail) emit({ type: 'delta', botId: bot.id, text: tail })
 
       const markers = extractMarkers(full)
-      const actions = applyToolCalls(toolCalls, markers)
+      const actions = applyToolCalls(toolCalls.filter((c) => !failedCalls.has(c.id)), markers)
       notes.push(...markers.notes)
       sharedNotes.push(...markers.sharedNotes)
+      // Hat jemand anderes das Gedächtnis während des Laufs geändert? Dann bekommt der Bot es beim nächsten Mal neu
+      const othersUnchanged = memoryHash(bot.id) === knownMemory
       for (const f of actions.forgets) forgetMemory(f.text, f.shared ? undefined : bot.id)
       for (const note of notes) appendMemory(bot.id, note)
       for (const note of sharedNotes) appendUserMemory(note)
@@ -309,7 +321,7 @@ export async function runRound(opts: {
           model: bot.model,
           session_id: sessionId,
           header_hash: headerHash,
-          memory_hash: memoryHash(bot.id),
+          memory_hash: othersUnchanged ? memoryHash(bot.id) : knownMemory,
           cursor,
           turns: session && session.session_id === sessionId ? session.turns + 1 : 1,
         })
@@ -406,6 +418,16 @@ export async function runRound(opts: {
       // Freigabe-Regeln: Beruft sich der Bot bei jeder Aktion auf eine Regel, die wirklich so in den Einstellungen steht,
       // führt My Bot sie gleich aus und weckt ihn mit dem Ergebnis, statt Jonas zu fragen.
       const autoRules = !markers.approvals.length && actions.approvals.length ? actions.approvals.map((a) => (a.regel ? matchApprovalRule(a.regel) : null)) : []
+      // Bei Mails muss die Regel auch zu den Empfängern passen (eigene Adresse oder in der Regel genannt)
+      if (autoRules.length && autoRules.every(Boolean) && actions.approvals.some((a) => a.type === 'mail')) {
+        const token = await appToken('gmail')
+        const own = token ? await gmailAddress(token) : null
+        actions.approvals.forEach((a, i) => {
+          if (a.type !== 'mail') return
+          const recipients = [a.mail.an, a.mail.cc ?? ''].join(',').split(',').filter((r) => r.trim())
+          if (!mailFitsRule(recipients, autoRules[i]!, own)) autoRules[i] = null
+        })
+      }
       let autoApproval: { rule: string; result: string; content: string } | null = null
       if (autoRules.length && autoRules.every(Boolean)) {
         const done = []
@@ -433,6 +455,8 @@ export async function runRound(opts: {
         closeOpenLogins(chat.id)
         login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open', mode: actions.logins[0].mode }
       }
+      // Gestoppt, bevor der Bot etwas geschrieben hat: sagen, warum die Schritte rot sind
+      if (signal.aborted && !markers.text && steps.length) markers.text = STOPPED
       const messageId =
         markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink
           ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
@@ -465,7 +489,7 @@ export async function runRound(opts: {
       for (const s of steps) if (s.status === 'running') s.status = 'error'
       // Im Chat festhalten, sonst sieht man später nicht, warum der Bot geschwiegen hat (nicht Teil des Prompts)
       if (!signal.aborted) saveMessage(chat.id, 'bot', bot.id, friendlyError(message), { steps, source: 'error' })
-      else if (steps.length) saveMessage(chat.id, 'bot', bot.id, '', { steps })
+      else if (steps.length) saveMessage(chat.id, 'bot', bot.id, STOPPED, { steps })
       return
     }
   }

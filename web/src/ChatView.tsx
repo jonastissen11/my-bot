@@ -226,6 +226,8 @@ interface Props {
   focus?: { messageId?: string; routineId?: string; at: number }
   /** Mitglieder laut Chatliste; ändern sie sich (Teammate hinzugefügt/entfernt), wird der Chat neu geladen. */
   memberKey?: string
+  /** false = am Handy liegt die Chatliste darüber: dann nicht live zuhören, damit Push und Ungelesen-Punkt kommen. */
+  live?: boolean
 }
 
 interface Speaker {
@@ -265,7 +267,7 @@ export function activityText(step: Step): string {
   }
 }
 
-export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey }: Props) {
+export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   const [input, setInput] = useState('')
   const [running, setRunning] = useState(false)
@@ -335,6 +337,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [recSeconds, setRecSeconds] = useState(0)
   const [level, setLevel] = useState(0)
   const recording = useRef<Recording | null>(null)
+  // Karten, deren Antwort gerade unterwegs ist: ein Doppeltipp schickt nichts ein zweites Mal (sonst Fehler, obwohl alles klappte)
+  const sending = useRef(new Set<string>())
   const inputRef = useRef('')
   inputRef.current = input
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -420,6 +424,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
   // Die Antworten laufen auf dem Server; hier hören wir nur zu. Beim Öffnen kommt zuerst der aktuelle Stand.
   useEffect(() => {
+    if (!live) return
     // Erst laden (Stand „ungelesen seit …“ für den NEU-Trenner merken), dann als gelesen markieren
     setNewSince(null)
     setReplyTo(null)
@@ -484,7 +489,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           break
       }
     })
-  }, [chatId])
+  }, [chatId, live])
 
   // Während der Aufnahme: Zeit und Lautstärke anzeigen, nach der Höchstdauer automatisch beenden, Esc bricht ab.
   useEffect(() => {
@@ -542,8 +547,10 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
   if (!chat) return <div className="empty">{error || 'Lade …'}</div>
 
-  const bots = chat.bots
+  // Name, Farbe und Bild aus der aktuellen Bot-Liste: ändert man sie im Panel oder per Umbenennen, passt der offene Chat sofort
+  const bots = chat.bots.map((b) => allBots.find((x) => x.id === b.id) ?? b)
   const group = chat.kind === 'group'
+  const title = !group && bots[0] ? bots[0].name : chat.title
   const botById = (id: string | null) => bots.find((b) => b.id === id)
   const busy = running || speaker !== null
 
@@ -594,10 +601,17 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     }
   }
 
-  const answer = (m: Message, body: { answers?: string[]; custom?: string; dismiss?: boolean }) => {
+  const once = (id: string, request: () => Promise<unknown>) => {
+    if (sending.current.has(id)) return
+    sending.current.add(id)
     setError('')
-    api.answer(chatId, m.id, body).then(load).catch((e: Error) => setError(e.message))
+    request()
+      .then(load)
+      .catch((e: Error) => (isAlreadyDecided(e) || /schon beantwortet/.test(e.message) ? load() : setError(e.message)))
+      .finally(() => sending.current.delete(id))
   }
+
+  const answer = (m: Message, body: { answers?: string[]; custom?: string; dismiss?: boolean }) => once(m.id, () => api.answer(chatId, m.id, body))
 
   const react = (m: Message, emoji: string) => api.react(m.id, emoji).then(load).catch((e: Error) => setError(e.message))
 
@@ -617,10 +631,9 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   })
 
   const decide = (m: Message, decision: 'approve' | 'reject') => {
-    setError('')
     setNotes([])
     // War die Freigabe schon entschieden (z. B. über den Hinweis), nur neu laden statt einen Fehler zu zeigen.
-    api.decide(chatId, m.id, decision).then(load).catch((e) => (isAlreadyDecided(e) ? load() : setError(e.message)))
+    once(m.id, () => api.decide(chatId, m.id, decision))
   }
 
   const copy = (id: string, text: string) => {
@@ -868,7 +881,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         {/* Wie bei ChatGPT: großer Avatar, Name darunter; antippen öffnet die Details */}
         <button className="chat-head" onClick={onToggleRight} title="Details ein-/ausblenden">
           {group ? <GroupAvatar bots={bots} size={66} /> : bots[0] && <Avatar bot={bots[0]} size={66} />}
-          <strong>{chat.title}</strong>
+          <strong>{title}</strong>
         </button>
       </div>
 
@@ -877,8 +890,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           {chat.messages.length === 0 && !busy && (
             <div className="intro">
               {group ? <GroupAvatar bots={bots} size={72} /> : bots[0] && <Avatar bot={bots[0]} size={72} />}
-              <h2>{chat.title}</h2>
-              <p>{group ? 'Schreib in die Gruppe. Mit @Name sprichst du einen Teammate gezielt an.' : `Schreib ${chat.title} eine Nachricht.`}</p>
+              <h2>{title}</h2>
+              <p>{group ? 'Schreib in die Gruppe. Mit @Name sprichst du einen Teammate gezielt an.' : `Schreib ${title} eine Nachricht.`}</p>
             </div>
           )}
           {rows}
@@ -1031,8 +1044,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 : dictation === 'transcribing'
                   ? 'Erkenne Sprache …'
                   : busy
-                    ? `${chat.title} arbeitet …`
-                    : `Nachricht an ${chat.title}`
+                    ? `${title} arbeitet …`
+                    : `Nachricht an ${title}`
             }
           />
           {dictation === 'recording' && <span className="rec-time">{Math.floor(recSeconds / 60)}:{pad(recSeconds % 60)}</span>}

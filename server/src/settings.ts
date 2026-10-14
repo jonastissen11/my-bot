@@ -72,9 +72,35 @@ const normalizeRule = (s: string) =>
  */
 export function matchApprovalRule(cited: string, rules = approvalRules()): string | null {
   const want = normalizeRule(cited)
-  if (!want) return null
+  if (!want || ASKS_FIRST.test(want.replace(WITHOUT_ASKING, ''))) return null
   for (const line of rules.split('\n')) {
     if (normalizeRule(line) === want) return line.trim().replace(/^(?:[-*•]|\d+[.)])\s*/, '')
   }
   return null
+}
+
+/** „ohne Nachfrage“, „ohne zu fragen“ erlauben gerade etwas. */
+const WITHOUT_ASKING = /\bohne\s+(?:zu\s+)?(?:nach|r(?:ü|ue)ck)?frag\w*/g
+/**
+ * Regeln, die nach Fragen oder Verbieten klingen („erst fragen“, „nie“, „nicht ohne mich“), erlauben nie etwas automatisch,
+ * auch wenn ein Bot sie wörtlich angibt. Im Zweifel fragt My Bot also lieber einmal zu viel.
+ */
+const ASKS_FIRST = /\b(?:frag\w*|nachfrag\w*|r(?:ü|ue)ckfrag\w*|nie|niemals|nicht|kein\w*|verboten|bestätig\w*)\b/
+
+/** Wörter, die in Regeln vorkommen, aber keinen Empfänger meinen. */
+const RULE_FILLERS = new Set(['mails', 'mail', 'immer', 'erlauben', 'erlaubt', 'darf', 'dürfen', 'ohne', 'nachfrage', 'antworten', 'senden', 'schicken', 'raus', 'alle', 'mich', 'selbst', 'mir', 'meine', 'meinen', 'einfach', 'direkt', 'auch'])
+
+/**
+ * Passt eine Freigabe-Regel zu den Empfängern einer Mail? Jeder Empfänger muss deine eigene Adresse sein, wörtlich in der
+ * Regel stehen oder einen Namen aus der Regel in der Adresse tragen („Antworten an Peter …“ → peter@…). Sonst entscheidest du
+ * per Karte: So kann ein Bot „Mails an mich selbst immer erlauben“ nicht für eine Mail an Fremde benutzen.
+ */
+export function mailFitsRule(recipients: string[], rule: string, ownAddress: string | null): boolean {
+  const text = rule.toLowerCase()
+  const names = (text.match(/[\p{L}]{3,}/gu) ?? []).filter((w) => !RULE_FILLERS.has(w))
+  const addresses = recipients.map((r) => (/<([^>]+)>/.exec(r)?.[1] ?? r).trim().toLowerCase()).filter(Boolean)
+  return (
+    addresses.length > 0 &&
+    addresses.every((a) => a === ownAddress || text.includes(a) || names.some((n) => (a.split('@')[0] ?? '').includes(n)))
+  )
 }

@@ -64,6 +64,12 @@ const idleHooks: ((chatId: string) => void)[] = []
 /** Wird aufgerufen, sobald in einem Chat keine Antwort mehr läuft (z. B. für wartende Aufträge an Teammates). */
 export const onChatIdle = (hook: (chatId: string) => void) => void idleHooks.push(hook)
 
+/**
+ * Runden, die starten sollten, während im selben Chat schon eine lief (z. B. eine Routine, während nach einer Freigabe
+ * noch die Mail rausging). Sie laufen danach der Reihe nach, statt die laufende Runde zu überschreiben.
+ */
+const deferred = new Map<string, Parameters<typeof startRound>[0][]>()
+
 /** Chats, deren Bot eine Weck-Nachricht bekommen hat, während er noch arbeitete. Sie laufen danach an. */
 const pendingWake = new Set<string>()
 
@@ -121,6 +127,10 @@ export function startRound(opts: {
   onFinish?: (result: { ok: boolean; error: string }) => void
 }): void {
   const { chat } = opts
+  if (runs.has(chat.id)) {
+    deferred.set(chat.id, [...(deferred.get(chat.id) ?? []), opts])
+    return
+  }
   const run: Run = { abort: new AbortController(), speaker: null }
   runs.set(chat.id, run)
 
@@ -194,6 +204,9 @@ export function startRound(opts: {
     opts.onFinish?.({ ok: !failure, error: failure })
     if (!watched && visibleMessages > 0) db.prepare('UPDATE chats SET unread = 1 WHERE id = ?').run(chat.id)
     changed()
+    const next = deferred.get(chat.id)?.shift()
+    if (next) startRound(next)
+    if (!deferred.get(chat.id)?.length) deferred.delete(chat.id)
     // Ein Teammate hat den Bot geweckt, während er arbeitete: jetzt ist er dran (außer der Nutzer hat gestoppt).
     if (pendingWake.delete(chat.id) && !run.abort.signal.aborted) {
       const botId = botsOfChat(chat.id)[0]?.id

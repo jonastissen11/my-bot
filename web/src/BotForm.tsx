@@ -19,12 +19,30 @@ export function BotForm(props: {
   const [color, setColor] = useState(bot?.color ?? '')
   const [shape, setShape] = useState(bot?.shape ?? '')
   const [memory, setMemory] = useState('')
+  // Stand beim Laden: Gespeichert wird nur, was Jonas hier geändert hat. Sonst überschriebe „Speichern“ mit dem alten Stand,
+  // was der Bot sich inzwischen gemerkt oder beim Kennenlernen als Anweisungen festgehalten hat.
+  const [loadedMemory, setLoadedMemory] = useState('')
+  const [loadedInstructions, setLoadedInstructions] = useState(bot?.instructions ?? '')
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
 
   useEffect(() => {
-    if (bot) api.memory(bot.id).then((m) => setMemory(m.content)).catch(() => {})
+    if (bot)
+      api
+        .memory(bot.id)
+        .then((m) => {
+          setMemory(m.content)
+          setLoadedMemory(m.content)
+        })
+        .catch(() => {})
   }, [bot?.id])
+
+  // Neue Anweisungen vom Bot übernehmen, solange hier nichts bearbeitet ist
+  useEffect(() => {
+    if (!bot || instructions !== loadedInstructions) return
+    setInstructions(bot.instructions)
+    setLoadedInstructions(bot.instructions)
+  }, [bot?.instructions])
 
   const previewBot = { id: bot?.id ?? 'neu', color, shape, avatar: bot?.avatar }
 
@@ -34,8 +52,18 @@ export function BotForm(props: {
       const data = { name, role, instructions, color, shape }
       if (bot) {
         // nur die Anweisungen: Name, Label und Aussehen speichert der Kopf des Panels selbst
-        const updated = await api.updateBot(bot.id, { instructions })
-        await api.saveMemory(bot.id, memory)
+        const updated = instructions !== loadedInstructions ? await api.updateBot(bot.id, { instructions }) : bot
+        setLoadedInstructions(instructions)
+        if (memory !== loadedMemory) {
+          const current = (await api.memory(bot.id)).content
+          if (current !== loadedMemory && !confirm(`${bot.name} hat sich inzwischen etwas Neues gemerkt. Trotzdem deine Fassung speichern? (Das Neue geht dann verloren.)`)) {
+            setMemory(current)
+            setLoadedMemory(current)
+            return
+          }
+          await api.saveMemory(bot.id, memory)
+          setLoadedMemory(memory)
+        }
         setSaved(true)
         setTimeout(() => setSaved(false), 1500)
         props.onSaved(updated)

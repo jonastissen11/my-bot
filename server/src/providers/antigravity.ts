@@ -121,7 +121,7 @@ export const antigravityProvider: Provider = {
 
   resumable: true,
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, session, onSession }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, onToolFailed, session, onSession }) {
     // Prompt als NDJSON über stdin (keine Längenbegrenzung der Kommandozeile); stdin endet danach, die CLI beendet sich.
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json']
     // Durchgehendes Gespräch: Antigravity speichert jedes Gespräch im eigenen Ordner des Bots, `--conversation` setzt es fort
@@ -209,6 +209,7 @@ export const antigravityProvider: Provider = {
               }
             }
             onToolCall?.({ id: `agy-${step.step_index}`, server: TOOL_SERVER, tool: String(p.ToolName ?? ''), args })
+            if (step.state === 'DONE' && step.tool_info.error) onToolFailed?.(`agy-${step.step_index}`)
           } else if (type === 'tool' && step.tool_info) {
             // step_index bleibt zwischen ACTIVE und DONE gleich, so wird der Schritt aktualisiert statt doppelt angezeigt
             const key = `agy-${step.step_index ?? step.tool_info.name}`
