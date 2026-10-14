@@ -431,7 +431,7 @@ describe('Google-Bots (Antigravity)', async () => {
     const { toolServer } = await import('../src/tools.js')
     const { mybotToolHint } = await import('../src/providers/antigravity.js')
     const hint = mybotToolHint({ mybot: toolServer([{ id: 'm', name: 'Mila', role: 'Style' }] as any, { routines: ['Morgen'] }) })
-    assert.match(hint, /- merken\(notiz: string\)/)
+    assert.match(hint, /- merken\(notiz: string, fuer\?: \"alle\" \| \"mich\"\)/)
     assert.match(hint, /- teammate_beauftragen\(an: "Mila", auftrag: string\)/)
     assert.match(hint, /- frage_stellen\(frage: string, optionen: string\[\]/)
     assert.equal(mybotToolHint({}), '')
@@ -471,7 +471,7 @@ describe('My-Bot-Werkzeuge', async () => {
       { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merken', arguments: {} } },
     ])
     assert.equal(init.result.serverInfo.name, 'mybot')
-    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'routine_anlegen', 'skill_speichern', 'profil_speichern', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'vergessen', 'routine_anlegen', 'skill_speichern', 'profil_speichern', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
     assert.match(ok.result.content[0].text, /Auftrag an Mila ist unterwegs/)
     assert.equal(bad.result.isError, true)
     assert.match(bad.result.content[0].text, /Möglich: Mila/)
@@ -532,7 +532,7 @@ describe('My-Bot-Werkzeuge', async () => {
       markers,
     )
     assert.deepEqual(actions.delegations, [{ to: 'Mila', task: 'Sneaker suchen' }])
-    assert.deepEqual(markers.notes, ['Schuhgröße 44'])
+    assert.deepEqual(markers.sharedNotes, ['Schuhgröße 44'])
     assert.deepEqual(markers.routines, [{ attrs: { name: 'Einkauf', at: '08:00', days: 'mo' }, prompt: 'Erinnern' }])
     assert.deepEqual(markers.approvals, ['Mail senden'])
     assert.deepEqual(markers.sends, [{ to: 'Mila', priority: false, text: 'Info' }])
@@ -671,7 +671,7 @@ describe('Durchgehende Gespräche', async () => {
     assert.match(text, /^# Neu seit deiner letzten Antwort\n\[Jonas\]: Hallo\n\n\[Olaf\]: Olaf sagt was\n\n\[Jonas\]: Und jetzt\?/)
     assert.match(text, /Jetzt ist .*\n\nAntworte jetzt als Sina\./)
     assert.doesNotMatch(text, /So arbeitest du|Gedächtnis/)
-    assert.match(buildFollowUp({ bot, botNames, userName: 'Jonas', messages: [], memoryChanged: true }), /^# Dein Gedächtnis\n\(noch leer\) \(wurde geändert, gilt ab jetzt\)\n\n# Neu seit deiner letzten Antwort\n\(keine neuen Nachrichten/)
+    assert.match(buildFollowUp({ bot, botNames, userName: 'Jonas', messages: [], memoryChanged: true }), /^# Was alle Teammates über Jonas wissen\n\(noch leer\)\n\n# Dein Gedächtnis\n\(noch leer\)\n\n\(Das Gedächtnis wurde geändert, es gilt ab jetzt\.\)\n\n# Neu seit deiner letzten Antwort\n\(keine neuen Nachrichten/)
   })
 
   it('der feste Teil ändert sich nicht mit Uhrzeit, Gedächtnis oder Gespräch', () => {

@@ -74,9 +74,29 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
       : []),
     {
       name: 'merken',
-      description: 'Merk dir etwas dauerhaft (Vorlieben, Fakten über Jonas, laufende Projekte, Entscheidungen). Eine Notiz pro Aufruf, kurz, nur Wichtiges.',
-      inputSchema: { type: 'object', properties: { notiz: { type: 'string' } }, required: ['notiz'] },
+      description:
+        'Merk dir etwas dauerhaft. Eine Notiz pro Aufruf, kurz, nur Wichtiges. ' +
+        'fuer „alle“ (Standard): Fakten und Vorlieben über Jonas, die jeder Teammate kennen soll (z. B. „trinkt Kaffee ohne Zucker“). ' +
+        'fuer „mich“: nur für deine eigene Arbeit (deine Projekte, Absprachen nur mit dir).',
+      inputSchema: {
+        type: 'object',
+        properties: { notiz: { type: 'string' }, fuer: { type: 'string', enum: ['alle', 'mich'] } },
+        required: ['notiz'],
+      },
       reply: 'Gemerkt.',
+    },
+    {
+      name: 'vergessen',
+      description: 'Streiche etwas aus dem Gedächtnis, wenn Jonas darum bittet oder es nicht mehr stimmt. Gestrichen werden alle Zeilen, die den Text enthalten.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'Ein eindeutiges Stück der Zeile, z. B. „Kaffee“.' },
+          aus: { type: 'string', enum: ['alle', 'mich'], description: '„alle“ = gemeinsames Gedächtnis (Standard), „mich“ = dein eigenes.' },
+        },
+        required: ['text'],
+      },
+      reply: 'Erledigt.',
     },
     {
       name: 'routine_anlegen',
@@ -355,6 +375,8 @@ export interface ToolActions {
   profiles: ProfileEdit[]
   /** Anmeldungen im eigenen Browser (sicheres Formular). */
   logins: { service: string; mode: 'form' | 'screen' }[]
+  /** Zeilen, die aus dem Gedächtnis gestrichen werden (shared = gemeinsames Gedächtnis). */
+  forgets: { text: string; shared: boolean }[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -364,7 +386,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], profiles: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], profiles: [], forgets: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -378,7 +400,10 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
         if (str(a.an) && str(a.text)) markers.sends.push({ to: str(a.an), priority: false, text: str(a.text) })
         break
       case 'merken':
-        if (str(a.notiz)) markers.notes.push(str(a.notiz))
+        if (str(a.notiz)) (str(a.fuer) === 'mich' ? markers.notes : markers.sharedNotes).push(str(a.notiz))
+        break
+      case 'vergessen':
+        if (str(a.text)) actions.forgets.push({ text: str(a.text), shared: str(a.aus) !== 'mich' })
         break
       case 'routine_anlegen': {
         const attrs: Record<string, string> = { name: str(a.name) }

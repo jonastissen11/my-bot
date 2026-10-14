@@ -388,6 +388,8 @@ export const api = {
   deleteBot: (id: string) => request<unknown>(`/bots/${id}`, { method: 'DELETE' }),
   memory: (id: string) => request<{ content: string }>(`/bots/${id}/memory`),
   saveMemory: (id: string, content: string) => request<unknown>(`/bots/${id}/memory`, json('PUT', { content })),
+  userMemory: () => request<{ content: string }>('/memory'),
+  saveUserMemory: (content: string) => request<unknown>('/memory', json('PUT', { content })),
   computer: () => request<ComputerStatus>('/computer'),
   setupComputer: (rebuild = false) => request<unknown>('/computer/setup', json('POST', { rebuild })),
   restartComputer: () => request<unknown>('/computer/restart', { method: 'POST' }),

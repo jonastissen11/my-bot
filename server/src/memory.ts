@@ -34,6 +34,39 @@ export function appendMemory(botId: string, note: string): void {
   appendFileSync(memoryFile(botId), `- (${stamp}) ${note.trim()}\n`, 'utf8')
 }
 
+/** Gemeinsames Gedächtnis über den Nutzer, das alle Bots kennen (wie Grok Bots Nutzer-Gedächtnis). */
+const userMemoryFile = () => join(DATA_DIR, 'user-memory.md')
+
+export function readUserMemory(): string {
+  const file = userMemoryFile()
+  return existsSync(file) ? readFileSync(file, 'utf8') : ''
+}
+
+export function writeUserMemory(content: string): void {
+  mkdirSync(DATA_DIR, { recursive: true })
+  writeFileSync(userMemoryFile(), content, 'utf8')
+}
+
+export function appendUserMemory(note: string): void {
+  mkdirSync(DATA_DIR, { recursive: true })
+  const stamp = new Date().toISOString().slice(0, 10)
+  appendFileSync(userMemoryFile(), `- (${stamp}) ${note.trim()}\n`, 'utf8')
+}
+
+/**
+ * Streicht alle Zeilen, die den Text enthalten (Groß-/Kleinschreibung egal), aus dem Gedächtnis eines Bots
+ * oder, ohne botId, aus dem gemeinsamen Gedächtnis. Gibt die Zahl der gestrichenen Zeilen zurück.
+ */
+export function forgetMemory(text: string, botId?: string): number {
+  const needle = text.trim().toLowerCase()
+  if (!needle) return 0
+  const lines = (botId ? readMemory(botId) : readUserMemory()).split('\n')
+  const kept = lines.filter((line) => !line.toLowerCase().includes(needle))
+  const removed = lines.length - kept.length
+  if (removed) botId ? writeMemory(botId, kept.join('\n')) : writeUserMemory(kept.join('\n'))
+  return removed
+}
+
 export function deleteBotFiles(botId: string): void {
   rmSync(botDir(botId), { recursive: true, force: true })
   rmSync(join(WORKSPACES_DIR, botId), { recursive: true, force: true })
@@ -43,6 +76,8 @@ export function deleteBotFiles(botId: string): void {
 export interface Markers {
   text: string
   notes: string[]
+  /** Notizen für das gemeinsame Gedächtnis aller Bots: <remember for="alle">…</remember>. */
+  sharedNotes: string[]
   routines: { attrs: Record<string, string>; prompt: string }[]
   approvals: string[]
   /** Private Nachrichten an andere Teammates: <send to="Name" priority="true">Text</send>. */
@@ -59,12 +94,12 @@ function parseAttrs(raw: string): Record<string, string> {
 
 /** Entfernt <remember>-, <routine>- und <approve>-Blöcke aus der Antwort und gibt ihren Inhalt separat zurück. */
 export function extractMarkers(input: string): Markers {
-  const out: Markers = { text: '', notes: [], routines: [], approvals: [], sends: [] }
+  const out: Markers = { text: '', notes: [], sharedNotes: [], routines: [], approvals: [], sends: [] }
   out.text = input
     .replace(MARKER_RE, (_, tag: string, attrs: string, body: string) => {
       const content = body.trim()
       if (!content) return ''
-      if (tag === 'remember') out.notes.push(content)
+      if (tag === 'remember') (/^alle$/i.test(parseAttrs(attrs).for ?? '') ? out.sharedNotes : out.notes).push(content)
       else if (tag === 'routine') out.routines.push({ attrs: parseAttrs(attrs), prompt: content })
       else if (tag === 'send') {
         const a = parseAttrs(attrs)
@@ -78,7 +113,7 @@ export function extractMarkers(input: string): Markers {
 }
 
 const OPENERS = [
-  { open: '<remember>', close: '</remember>' },
+  { open: '<remember', close: '</remember>' }, // optional mit for="alle"
   { open: '<routine', close: '</routine>' }, // hat Attribute, deshalb ohne ">"
   { open: '<send', close: '</send>' },
   { open: '<approve>', close: '</approve>' },

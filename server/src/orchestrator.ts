@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { db, type Bot, type Chat, type Message } from './db.js'
 import { providers } from './providers/index.js'
 import type { Step } from './providers/types.js'
-import { MarkerStreamFilter, appendMemory, extractMarkers, readMemory } from './memory.js'
+import { MarkerStreamFilter, appendMemory, appendUserMemory, extractMarkers, forgetMemory, readMemory, readUserMemory } from './memory.js'
 import { executorFor, touchScreen } from './screens.js'
 import { buildFollowUp, buildPrompt, promptHeader } from './prompt.js'
 import { dropSession, hash, latestMessage, newMessages, saveSession, usableSession } from './sessions.js'
@@ -32,6 +32,9 @@ export interface SkillLink {
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
+
+/** Stand von eigenem und gemeinsamem Gedächtnis; ändert sich eins, bekommt eine fortgesetzte Sitzung beide neu. */
+const memoryHash = (botId: string) => hash(`${readMemory(botId)}\n---\n${readUserMemory()}`)
 
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
@@ -173,6 +176,7 @@ export async function runRound(opts: {
     let visible = ''
     let filter = new MarkerStreamFilter()
     const notes: string[] = []
+    const sharedNotes: string[] = []
     let noteCount = 0
 
     const turnSignal = AbortSignal.any([signal, AbortSignal.timeout(TURN_TIMEOUT_MS)])
@@ -213,7 +217,7 @@ export async function runRound(opts: {
       let sessionId = ''
       const promptFor = (s: typeof session) =>
         s
-          ? buildFollowUp({ bot, botNames, userName, messages: newMessages(chat.id, bot.id, s.cursor), memoryChanged: hash(readMemory(bot.id)) !== s.memory_hash, instruction: promptOpts.instruction })
+          ? buildFollowUp({ bot, botNames, userName, messages: newMessages(chat.id, bot.id, s.cursor), memoryChanged: memoryHash(bot.id) !== s.memory_hash, instruction: promptOpts.instruction })
           : buildPrompt(promptOpts)
 
       const images = (opts.attachments ?? [])
@@ -245,7 +249,9 @@ export async function runRound(opts: {
           streamed = true
           // Alles, was bisher als Text kam, war ein Zwischenkommentar vor der Tool-Arbeit.
           visible += filter.flush()
-          notes.push(...extractMarkers(raw).notes)
+          const segment = extractMarkers(raw)
+          notes.push(...segment.notes)
+          sharedNotes.push(...segment.sharedNotes)
           if (visible.trim()) upsert({ id: `note-${++noteCount}`, kind: 'note', title: extractMarkers(visible).text, status: 'done' })
           raw = ''
           visible = ''
@@ -281,7 +287,10 @@ export async function runRound(opts: {
       const markers = extractMarkers(full)
       const actions = applyToolCalls(toolCalls, markers)
       notes.push(...markers.notes)
+      sharedNotes.push(...markers.sharedNotes)
+      for (const f of actions.forgets) forgetMemory(f.text, f.shared ? undefined : bot.id)
       for (const note of notes) appendMemory(bot.id, note)
+      for (const note of sharedNotes) appendUserMemory(note)
 
       // Sitzung für die nächste Nachricht merken (das Gedächtnis inklusive der eigenen neuen Notizen kennt der Bot)
       if (resumable && sessionId) {
@@ -292,7 +301,7 @@ export async function runRound(opts: {
           model: bot.model,
           session_id: sessionId,
           header_hash: headerHash,
-          memory_hash: hash(readMemory(bot.id)),
+          memory_hash: memoryHash(bot.id),
           cursor,
           turns: session && session.session_id === sessionId ? session.turns + 1 : 1,
         })
@@ -400,7 +409,7 @@ export async function runRound(opts: {
         markers.text || steps.length || approval || question || shared.files.length || login || skillLink
           ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
           : null
-      emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length, approval })
+      emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length + sharedNotes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
       for (const id of new Set(toWake)) wakeBot(id)
 
