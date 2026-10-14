@@ -123,7 +123,7 @@ export function App() {
         setToasts((t) => [...t, { ...n, id: Date.now() + Math.random() }])
         // In der Desktop-App kümmert sich das Programm selbst um Windows-Hinweise.
         if (!window.mybotDesktop && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-          new Notification(n.title, { body: n.body })
+          new Notification(n.title, { body: n.body, icon: n.botId ? `/api/bots/${encodeURIComponent(n.botId)}/icon` : undefined })
         }
       },
     })

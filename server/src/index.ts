@@ -40,6 +40,7 @@ import type { Step } from './providers/types.js'
 import { TOKEN, cookieToken, tokenOk, vncPassword, webhookKeyOk } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
+import { botIconPng } from './botIcon.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
 import { addDevice, apnsConfigured, hasDevice, parseDevice, removeDevice } from './apns.js'
 import { cleanupOrphanProfiles, ensureScreen, releaseScreen, sleepIdleScreens, slotOf, watchScreen, wsPortOf } from './screens.js'
@@ -599,6 +600,19 @@ app.get<{ Params: { id: string } }>('/api/bots/:id/avatar', async (req, reply) =
     .header('Content-Security-Policy', "sandbox; default-src 'none'")
     .header('Cache-Control', 'private, max-age=86400')
     .send(img.data)
+})
+
+/** Symbol für die Hinweise der Windows- und Mac-App: eigenes Profilbild (PNG/JPEG), sonst die Figur als PNG. */
+app.get<{ Params: { id: string } }>('/api/bots/:id/icon', async (req, reply) => {
+  const bot = one<Bot>('SELECT * FROM bots WHERE id = ?', req.params.id)
+  if (!bot) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  const img = bot.avatar ? readAvatar(bot.id) : null
+  const usePhoto = img && img.mime !== 'image/webp' // WebP können die Hinweise von Windows/Mac nicht anzeigen
+  return reply
+    .header('Content-Type', usePhoto ? img.mime : 'image/png')
+    .header('X-Content-Type-Options', 'nosniff')
+    .header('Cache-Control', 'private, no-cache')
+    .send(usePhoto ? img.data : botIconPng(bot))
 })
 
 app.put<{ Params: { id: string } }>('/api/bots/:id/avatar', async (req, reply) => {
