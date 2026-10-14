@@ -361,10 +361,39 @@ async function quitApp(force) {
 // Offene Windows-Hinweise zu Freigaben, damit sie verschwinden, sobald entschieden wurde.
 const approvalNotes = new Map()
 
-function onNotice(notice) {
+/** Lädt das Symbol des Bots (seine Figur in Farbe und Form, oder sein Profilbild) vom Server; bei Problemen das App-Symbol. */
+async function botIcon(botId) {
+  if (!botId) return iconPath
+  try {
+    const cookie = await eventsCookie()
+    const data = await new Promise((resolve, reject) => {
+      const url = new URL(`${baseUrl()}/api/bots/${encodeURIComponent(botId)}/icon`)
+      const client = url.protocol === 'https:' ? https : http
+      const req = client.get({ host: url.hostname, port: url.port || undefined, path: url.pathname, headers: { cookie }, timeout: 3000 }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume()
+          return reject(new Error(String(res.statusCode)))
+        }
+        const parts = []
+        res.on('data', (c) => parts.push(c))
+        res.on('end', () => resolve(Buffer.concat(parts)))
+        res.on('error', reject)
+      })
+      req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung')))
+      req.on('error', reject)
+    })
+    const image = nativeImage.createFromBuffer(data)
+    return image.isEmpty() ? iconPath : image
+  } catch {
+    return iconPath
+  }
+}
+
+async function onNotice(notice) {
   const focused = win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()
   if (focused || !Notification.isSupported()) return // die Oberfläche zeigt es selbst
-  const note = new Notification({ title: notice.title, body: notice.body, icon: iconPath })
+  // Symbol = Figur des Bots, damit man sofort sieht, wer geschrieben hat
+  const note = new Notification({ title: notice.title, body: notice.body, icon: await botIcon(notice.botId) })
   note.on('click', () => {
     showWindow()
     win.webContents.send('open-chat', notice.chatId)
@@ -418,7 +447,7 @@ async function watchEvents() {
         }
         if (event === 'notify' && data) {
           try {
-            onNotice(JSON.parse(data))
+            onNotice(JSON.parse(data)).catch(() => {})
           } catch {
             // kaputtes Ereignis ignorieren
           }
