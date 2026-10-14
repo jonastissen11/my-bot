@@ -2,7 +2,7 @@ import { db, type Bot, type Message } from './db.js'
 import { parseQuestion } from './questions.js'
 import { parseLogin } from './logins.js'
 import type { Step } from './providers/types.js'
-import { readMemory } from './memory.js'
+import { readMemory, readUserMemory } from './memory.js'
 import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
@@ -190,7 +190,8 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
               `- Antwortet ${userName} auf eine Frage, die eigentlich ein Teammate gestellt hat, gib es ihm gleich weiter (teammate_informieren, oder teammate_beauftragen, wenn er dann weitermachen soll). Bedanken oder Bestätigen unter Teammates ist nicht nötig.`,
             ]
           : []),
-        '- merken: speichert dauerhaft Wichtiges (Vorlieben, Fakten über den Nutzer, Entscheidungen). Nutze es, sobald du so etwas erfährst, ohne extra zu fragen.',
+        `- merken: speichert dauerhaft Wichtiges, sobald du es erfährst, ohne extra zu fragen. Fakten und Vorlieben über ${userName} landen im gemeinsamen Gedächtnis (alle Teammates kennen es), Dinge nur für deine eigene Arbeit mit fuer „mich“. Steht etwas schon im Gedächtnis, merk es nicht noch einmal.`,
+        `- vergessen: streicht etwas aus dem Gedächtnis, wenn ${userName} darum bittet oder es nicht mehr stimmt (bei Änderungen erst vergessen, dann neu merken).`,
         `- routine_anlegen: für Regelmäßiges (tägliche Zusammenfassungen), einmalige Erinnerungen („erinnere mich morgen um 9“) und Ereignisse (bei neuen Mails, vor Terminen, per Link). Bestätige danach kurz, was und wann.`,
         `- skill_verwenden / skill_speichern: Private Skills sind Rezepte von ${userName} für wiederkehrende Aufgaben (Liste am Ende jedes Auftrags). Passt eine Aufgabe zu einem, hol dir mit skill_verwenden die Anweisungen und halte dich daran. Bittet ${userName} dich, dir etwas als Skill zu merken, oder habt ihr gerade einen Ablauf erarbeitet, der sich wiederholen wird, speichere ihn mit skill_speichern.`,
         `- routine_aendern: deine eigenen Routinen pausieren, fortsetzen, löschen oder Zeit, Aufgabe oder Namen ändern (deine Liste steht am Ende jedes Auftrags). Bittet ${userName} darum, mach es gleich, statt ihn in die App zu schicken. Routinen von Teammates ändert nur der Teammate selbst.`,
@@ -204,8 +205,8 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         '# Regeln',
         '- Antworte in der Sprache, in der du angeschrieben wirst.',
         '- Benutze keine Tools und führe keine Befehle aus; antworte nur mit Text.',
-        '- Wenn du dir etwas dauerhaft merken sollst (Vorlieben, Fakten über den Nutzer, laufende Projekte, Entscheidungen), ' +
-          'hänge ans Ende deiner Antwort einen Block <remember>kurze Notiz</remember>. Pro Notiz ein Block, nur Wichtiges, nichts doppelt.',
+        '- Wenn du dir etwas dauerhaft merken sollst, hänge ans Ende deiner Antwort einen Block <remember for="alle">kurze Notiz</remember> ' +
+          `für Fakten und Vorlieben über ${userName} (alle Teammates kennen sie) oder <remember>kurze Notiz</remember> nur für deine eigene Arbeit. Pro Notiz ein Block, nur Wichtiges, nichts doppelt.`,
         `- Freigaben: Brauchst du ${userName}s Zustimmung, beende deine Antwort mit <approve>was genau du tun willst, in einem Satz</approve> und führe die Aktion NICHT aus.`,
         `- Routinen: Bittet dich ${userName}, etwas regelmäßig zu tun, hänge <routine name="Kurzname" every="30m">Aufgabe</routine> ` +
           'oder <routine name="Kurzname" at="08:00" days="werktags">Aufgabe</routine> an (days: werktags oder z. B. mo,mi,fr; ohne days täglich).',
@@ -247,7 +248,9 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
   }
 }
 
-const memorySection = (botId: string) => `# Dein Gedächtnis\n${readMemory(botId).trim() || '(noch leer)'}`
+/** Gemeinsames Gedächtnis über den Nutzer (alle Bots) und das eigene des Bots. */
+const memorySection = (botId: string, userName: string) =>
+  `# Was alle Teammates über ${userName} wissen\n${readUserMemory().trim() || '(noch leer)'}\n\n# Dein Gedächtnis\n${readMemory(botId).trim() || '(noch leer)'}`
 /** Die eigenen Routinen des Bots, damit er weiß, was er mit routine_aendern ändern kann (steht frisch in jedem Auftrag). */
 function routineList(bot: Bot): string {
   const list = routinesOf(bot.id)
@@ -273,7 +276,7 @@ export function buildPrompt(opts: PromptOptions): string {
   return [
     // Gedächtnis gleich nach Rolle und Anweisungen, vor den Regeln
     ...intro,
-    memorySection(opts.bot.id),
+    memorySection(opts.bot.id, opts.userName),
     ...body,
     `# Bisheriges Gespräch\n${lines.join('\n\n')}`,
     closing(opts.bot, opts.instruction),
@@ -287,7 +290,7 @@ export function buildPrompt(opts: PromptOptions): string {
 export function buildFollowUp(opts: Pick<PromptOptions, 'bot' | 'botNames' | 'userName' | 'instruction'> & { messages: Message[]; memoryChanged: boolean }): string {
   const lines = formatMessages(opts.messages, opts)
   return [
-    opts.memoryChanged && `${memorySection(opts.bot.id)} (wurde geändert, gilt ab jetzt)`,
+    opts.memoryChanged && `${memorySection(opts.bot.id, opts.userName)}\n\n(Das Gedächtnis wurde geändert, es gilt ab jetzt.)`,
     `# Neu seit deiner letzten Antwort\n${lines.join('\n\n') || (opts.instruction ? '(keine neuen Nachrichten)' : '(keine neuen Nachrichten; mach weiter, falls noch etwas offen ist)')}`,
     closing(opts.bot, opts.instruction),
   ]

@@ -845,6 +845,7 @@ html.theme-apple .slash-menu { background: var(--glass-bg); border-color: var(--
 .skill-delete:hover { background: rgba(229, 72, 77, .24); }
 .skill-instructions { flex: 1; display: flex; }
 .skill-instructions textarea { min-height: 300px; flex: 1; resize: vertical; font: 14px/1.55 ui-monospace, 'SF Mono', Consolas, monospace; }
+.user-memory { min-height: 130px; flex-shrink: 0; }
 .skill-foot { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--border); font-size: 13px; }
 .skill-foot button:not(.link) { background: #fff; color: #111; border: 0; border-radius: 999px; padding: 8px 20px; font-weight: 600; font-size: 14px; }
 .skill-foot button:disabled { background: var(--surface-2); color: var(--muted); cursor: default; }

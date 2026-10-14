@@ -105,6 +105,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <p className="muted">So sprechen dich deine Teammates an.</p>
       <ThemeRow />
       <PrimaryBotRow />
+      <UserMemoryRow />
       <UsageSection />
       <UpdatesRow />
       {inIosApp ? <IosAppRows /> : <NotificationRow />}
@@ -168,6 +169,32 @@ function PrimaryBotRow() {
         </div>
       )}
       {note && <p className="muted">{note}</p>}
+    </>
+  )
+}
+
+/** Gemeinsames Gedächtnis: was alle Bots über dich wissen; speichert mit eigenem Knopf. */
+function UserMemoryRow() {
+  const [content, setContent] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    api.userMemory().then((m) => {
+      setContent(m.content)
+      setSaved(m.content)
+    }).catch((e: Error) => setNote(e.message))
+  }, [])
+  if (content === null) return note ? <p className="muted">{note}</p> : null
+  const save = () => api.saveUserMemory(content).then(() => setSaved(content)).catch((e: Error) => setNote(e.message))
+  return (
+    <>
+      <h3 className="dialog-section">Gedächtnis über dich</h3>
+      <p className="muted">Das wissen alle deine Teammates. Sie ergänzen es selbst, wenn sie etwas über dich erfahren. Hier kannst du es korrigieren.</p>
+      <textarea className="user-memory" value={content} onChange={(e) => setContent(e.target.value)} rows={6} placeholder="Noch leer. Sag einem Bot zum Beispiel: „Merk dir, dass ich Kaffee ohne Zucker trinke.“" />
+      <div className="row">
+        <span className="muted grow">{note}</span>
+        <button className="pill-btn" disabled={content === saved} onClick={save}>{content === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
+      </div>
     </>
   )
 }

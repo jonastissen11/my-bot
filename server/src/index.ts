@@ -6,7 +6,7 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, realpathSync, sta
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { db, type Bot, type Chat, type Message, type Routine, type Section } from './db.js'
 import { providers } from './providers/index.js'
-import { SHARED_DIR, deleteBotFiles, readMemory, workspaceDir, writeMemory } from './memory.js'
+import { SHARED_DIR, deleteBotFiles, readMemory, readUserMemory, workspaceDir, writeMemory, writeUserMemory } from './memory.js'
 import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
 import { createRoutine, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
@@ -621,6 +621,14 @@ app.get<{ Params: { id: string } }>('/api/bots/:id/memory', async (req) => ({
 app.put<{ Params: { id: string }; Body: { content: string } }>('/api/bots/:id/memory', async (req, reply) => {
   if (!one('SELECT id FROM bots WHERE id = ?', req.params.id)) return reply.code(404).send({ error: 'Bot nicht gefunden' })
   writeMemory(req.params.id, req.body?.content ?? '')
+  return { ok: true }
+})
+
+/** Gemeinsames Gedächtnis über den Nutzer, das alle Bots kennen. */
+app.get('/api/memory', async () => ({ content: readUserMemory() }))
+
+app.put<{ Body: { content: string } }>('/api/memory', async (req) => {
+  writeUserMemory(req.body?.content ?? '')
   return { ok: true }
 })
 
