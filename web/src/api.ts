@@ -401,6 +401,7 @@ export const api = {
   computer: () => request<ComputerStatus>('/computer'),
   setupComputer: (rebuild = false) => request<unknown>('/computer/setup', json('POST', { rebuild })),
   restartComputer: () => request<unknown>('/computer/restart', { method: 'POST' }),
+  resetComputer: (update = false) => request<unknown>('/computer/reset', json('POST', { update })),
   screen: (botId: string) => request<{ slot: number; password: string }>(`/bots/${botId}/screen`, { method: 'POST' }),
   botThread: (a: string, b: string) => request<BotThreadMessage[]>(`/bots/${a}/with/${b}`),
   sharedFiles: () => request<WorkspaceFile[]>('/shared/files'),
@@ -441,6 +442,7 @@ export const api = {
   deleteChat: (id: string) => request<unknown>(`/chats/${id}`, { method: 'DELETE' }),
   addGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots`, json('POST', { botId })),
   removeGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, { method: 'DELETE' }),
+  replaceGroupBot: (chatId: string, botId: string, newBotId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, json('PUT', { botId: newBotId })),
   chat: (id: string) => request<ChatDetail>(`/chats/${id}`),
   send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string) =>
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),

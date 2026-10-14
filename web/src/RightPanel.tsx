@@ -6,6 +6,8 @@ import { BotHeader } from './BotHeader'
 import { ComputerTab } from './ComputerTab'
 import { FileIcon, FilePreview, groupByDate, type FileRef } from './Files'
 import { RoutinesTab } from './RoutinesTab'
+import { ContextMenu } from './ContextMenu'
+import { useLongPress } from './mobile'
 
 type Tab = 'details' | 'library' | 'computer' | 'members'
 
@@ -79,7 +81,23 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
 function GroupMembers({ conversation, members, bots, onChanged }: { conversation: Conversation; members: Bot[]; bots: Bot[]; onChanged: () => void }) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  /** Menü eines Mitglieds (Rechtsklick oder Langdruck): ersetzen oder entfernen. */
+  const [menu, setMenu] = useState<{ x: number; y: number; bot: Bot } | null>(null)
+  const longPress = useLongPress()
   const others = bots.filter((b) => !conversation.botIds.includes(b.id))
+
+  const replace = async (bot: Bot, next: Bot) => {
+    setError('')
+    setBusy(bot.id)
+    try {
+      await api.replaceGroupBot(conversation.id, bot.id, next.id)
+      onChanged()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
 
   const change = async (bot: Bot, add: boolean) => {
     if (!add && !confirm(`${bot.name} aus der Gruppe entfernen? Der Teammate selbst und sein eigener Chat bleiben erhalten.`)) return
@@ -100,9 +118,19 @@ function GroupMembers({ conversation, members, bots, onChanged }: { conversation
       {error && <div className="banner">{error}</div>}
       <section>
         <h4>In der Gruppe</h4>
+        <p className="muted">Rechtsklick auf einen Teammate (am Handy lange drücken): durch anderen Bot ersetzen.</p>
         <div className="member-list">
           {members.map((m) => (
-            <div key={m.id} className="member">
+            <div
+              key={m.id}
+              className="member"
+              title="Rechtsklick: durch anderen Bot ersetzen"
+              onContextMenu={(e) => {
+                e.preventDefault()
+                setMenu({ x: e.clientX, y: e.clientY, bot: m })
+              }}
+              {...longPress.bind((x, y) => setMenu({ x, y, bot: m }))}
+            >
               <Avatar bot={m} size={30} />
               <strong>{m.name}</strong>
               {m.role && <span className="pill">{m.role}</span>}
@@ -119,6 +147,23 @@ function GroupMembers({ conversation, members, bots, onChanged }: { conversation
           ))}
         </div>
       </section>
+      {menu && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: 'Durch anderen Bot ersetzen',
+              icon: '⇄',
+              submenu: others.length
+                ? others.map((b) => ({ label: b.name, icon: <Avatar bot={b} size={18} />, onClick: () => replace(menu.bot, b) }))
+                : [{ label: 'Alle Bots sind schon in der Gruppe', icon: '' }],
+            },
+            ...(members.length > 2 ? [{ label: 'Aus der Gruppe entfernen', icon: '✕', danger: true, divider: true, onClick: () => change(menu.bot, false) }] : []),
+          ]}
+        />
+      )}
       {others.length > 0 && (
         <section>
           <h4>Hinzufügen</h4>

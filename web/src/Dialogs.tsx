@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ACCENTS, applyAccent, currentTheme, setTheme, type Theme } from './theme'
-import { api, type Bot, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
+import { api, type Bot, type ComputerStatus, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
@@ -109,6 +109,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <UserMemoryRow />
       <UsageSection />
       <UpdatesRow />
+      <ComputerRow />
       {inIosApp ? <IosAppRows /> : <NotificationRow />}
       <PairRow />
       <ProvidersSection providers={props.providers} status={props.status} />
@@ -275,6 +276,56 @@ function ThemeRow() {
       </div>
       <span className="muted">Gilt nur auf diesem Gerät.</span>
     </div>
+  )
+}
+
+/** Gemeinsamer Bot-Computer: neu starten, auf sauberen Stand zurücksetzen oder komplett aktualisieren (wie bei Grok Bot). */
+function ComputerRow() {
+  const [status, setStatus] = useState<ComputerStatus | null>(null)
+  const [note, setNote] = useState('')
+  const load = () => api.computer().then(setStatus).catch((e: Error) => setNote(e.message))
+  useEffect(() => {
+    load()
+  }, [])
+  // Während des Aufbaus den Fortschritt zeigen
+  useEffect(() => {
+    if (!status?.busy) return
+    const timer = setInterval(load, 2000)
+    return () => clearInterval(timer)
+  }, [status?.busy])
+  if (!status || !status.docker) return null
+  const act = (what: 'restart' | 'reset' | 'update') => {
+    const question = {
+      restart: 'Arbeitsrechner neu starten? Laufende Aufträge der Teammates werden abgebrochen.',
+      reset: 'Arbeitsrechner auf einen sauberen Stand zurücksetzen? Was Bots am System verändert oder nachinstalliert haben, ist danach weg. Dateien, Logins der KI-Programme und Anmeldungen im Browser bleiben. Dauert etwa eine Minute.',
+      update: 'Arbeitsrechner komplett neu bauen, mit dem neuesten Grundsystem? Dateien und Logins bleiben. Das dauert 10 bis 20 Minuten und braucht rund 5 GB freien Speicher; die Bots warten so lange.',
+    }[what]
+    if (!confirm(question)) return
+    setNote('')
+    const call = what === 'restart' ? api.restartComputer() : api.resetComputer(what === 'update')
+    call.then(() => {
+      if (what === 'restart') setNote('Neu gestartet.')
+      load()
+    }).catch((e: Error) => setNote(e.message))
+  }
+  const state = status.busy ? 'Wird eingerichtet …' : status.container === 'running' ? 'Läuft' : 'Ausgeschaltet'
+  return (
+    <>
+      <h3 className="dialog-section">Arbeitsrechner</h3>
+      <p className="muted">Der gemeinsame Computer deiner Teammates. Zurücksetzen räumt ihn auf, Aktualisieren baut ihn mit dem neuesten Stand neu. Die KI-Programme holt My Bot danach von selbst wieder auf den neuesten Stand.</p>
+      {status.busy && <pre className="build-log">{status.log.slice(-6).join('\n')}</pre>}
+      {status.error && !status.busy && <p className="muted">Zuletzt fehlgeschlagen: {status.error}</p>}
+      <div className="row">
+        <span className="muted grow">{note || state}</span>
+        {!status.busy && (
+          <>
+            {status.container === 'running' && <button className="pill-btn" onClick={() => act('restart')}>Neu starten</button>}
+            <button className="pill-btn" onClick={() => act('reset')}>Zurücksetzen</button>
+            <button className="pill-btn" onClick={() => act('update')}>Aktualisieren</button>
+          </>
+        )}
+      </div>
+    </>
   )
 }
 
