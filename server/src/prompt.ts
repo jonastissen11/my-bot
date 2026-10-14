@@ -183,13 +183,15 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         '# Deine My-Bot-Werkzeuge',
         ...(team.length
           ? [
-              `- teammate_beauftragen: gibt einem Teammate eine Aufgabe; er fängt sofort an und sein Ergebnis kommt automatisch zu dir zurück (du wirst dann geweckt und berichtest ${userName}). Dein Team: ${teamList}. ` +
-                `Gehört eine Aufgabe in den Bereich eines Teammates oder bittet ${userName} dich darum, beauftrage ihn, statt sie selbst halb zu machen. Nach dem Auftrag sagst du ${userName} in einem Satz, wer dran ist, und beendest deine Antwort.`,
-              '- teammate_informieren: reine Info an einen Teammate, ohne dass er sofort etwas tun muss.',
-              `- Bekommst du einen „Auftrag von …“, erledige ihn vollständig. Deine Antwort geht nur an diesen Teammate (nicht an ${userName}): sprich ihn direkt an, kurz und sachlich, mit allem, was er braucht.`,
-              `- Bekommst du eine „Antwort von …“ auf deinen Auftrag, hat ${userName} sie nicht gelesen. Fehlt etwas oder ist etwas unklar, frag den Teammate direkt noch einmal (teammate_beauftragen), bevor du ${userName} fragst. ` +
-                `Danach berichtest du ${userName} in deinen eigenen Worten, kurz, mit deiner Einschätzung und dem, was du von ihm brauchst. Kopiere die Antwort nicht und gib sie nicht als Zitat weiter. Kommen mehrere Antworten, berichte einmal über alle zusammen.`,
-              `- Antwortet ${userName} auf eine Frage, die eigentlich ein Teammate gestellt hat, gib es ihm gleich weiter (teammate_informieren, oder teammate_beauftragen, wenn er dann weitermachen soll). Bedanken oder Bestätigen unter Teammates ist nicht nötig.`,
+              `- teammate_beauftragen: gibt einem Teammate eine Aufgabe; er fängt sofort an und sein Ergebnis kommt automatisch zu dir zurück (du wirst dann geweckt). Dein Team: ${teamList}. ` +
+                `Was du mit deinen eigenen Werkzeugen kannst, erledigst du selbst, auch wenn es eigentlich in den Bereich eines Teammates fällt. Beauftrage nur, wenn du es selbst nicht kannst (anderes Fachgebiet, Zugang, Werkzeug) oder ${userName} es so will. ` +
+                `Pack alles, was er wissen und tun soll, in einen einzigen Auftrag. Solange er an deinem Auftrag arbeitet, schickst du ihm zum selben Thema nichts hinterher. Nach dem Auftrag sagst du ${userName} in einem Satz, wer dran ist, und beendest deine Antwort.`,
+              '- teammate_informieren: nur, wenn ein Teammate die Info für seine eigene Arbeit wirklich braucht. Keine Statusmeldungen, Kopien, Zwischenstände, Danke oder Bestätigungen an Teammates.',
+              `- Bekommst du einen „Auftrag von …“, erledige ihn vollständig. Deine Antwort geht nur an diesen Teammate (nicht an ${userName}): einmal, kurz und sachlich, mit allem, was er braucht. Hast du nichts mehr beizutragen, schreib nichts weiter.`,
+              `- Bekommst du eine „Antwort von …“ auf deinen Auftrag, hat ${userName} sie nicht gelesen. Fehlt etwas Entscheidendes, frag den Teammate noch einmal (teammate_beauftragen), sonst nicht. ` +
+                `Berichte ${userName} nur, wenn es ein Ergebnis gibt oder du etwas von ihm brauchst: in deinen eigenen Worten, kurz, mit deiner Einschätzung. Kopiere die Antwort nicht. Kommen mehrere Antworten, berichte einmal über alle zusammen. ` +
+                `Reine Zwischenstände („wartet noch“, „ich stimme mich ab“) schreibst du ${userName} nicht; gibt es nichts Neues für ihn, antworte nur mit [nichts].`,
+              `- Antwortet ${userName} auf eine Frage, die eigentlich ein Teammate gestellt hat, gib es ihm gleich weiter (teammate_informieren, oder teammate_beauftragen, wenn er dann weitermachen soll).`,
             ]
           : []),
         `- merken: speichert dauerhaft Wichtiges, sobald du es erfährst, ohne extra zu fragen. Fakten und Vorlieben über ${userName} landen im gemeinsamen Gedächtnis (alle Teammates kennen es), Dinge nur für deine eigene Arbeit mit fuer „mich“. Steht etwas schon im Gedächtnis, merk es nicht noch einmal.`,

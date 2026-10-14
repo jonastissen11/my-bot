@@ -12,7 +12,7 @@ import { userName } from './settings.js'
 // Die Warteschlange liegt im Speicher; nach einem Neustart des Servers gehen offene Aufträge verloren.
 
 type Item =
-  | { kind: 'task'; id: string; fromId: string; toId: string; originChatId: string }
+  | { kind: 'task'; id: string; fromId: string; toId: string; originChatId: string; messageId: string }
   | { kind: 'resume'; botId: string }
 
 const queues = new Map<string, Item[]>()
@@ -20,9 +20,10 @@ const queues = new Map<string, Item[]>()
 const outstanding = new Map<string, number>()
 const key = (fromId: string, originChatId: string) => `${fromId}|${originChatId}`
 
-const insertMessage = (chatId: string, botId: string, content: string, source: string) => {
+const insertMessage = (chatId: string, botId: string, content: string, source: string): string => {
+  const id = randomUUID()
   db.prepare("INSERT INTO messages (id, chat_id, author, bot_id, content, source, created_at) VALUES (?,?,'bot',?,?,?,?)").run(
-    randomUUID(),
+    id,
     chatId,
     botId,
     content,
@@ -30,17 +31,26 @@ const insertMessage = (chatId: string, botId: string, content: string, source: s
     Date.now(),
   )
   changed()
+  return id
 }
 
 /** Gibt einem Teammate einen Auftrag; das Ergebnis geht zurück an den Auftraggeber in `originChatId`. */
 export function delegate(opts: { fromId: string; toId: string; task: string; originChatId: string }): boolean {
   const dm = dmChatOf(opts.toId)
   if (!dm) return false
+  // Wartet schon ein Auftrag desselben Auftraggebers auf den Empfänger, kommt der neue als Nachtrag dazu:
+  // ein Lauf und eine Antwort statt zwei, die sich überschneiden
+  const waiting = queues.get(dm.id)?.find((i): i is Extract<Item, { kind: 'task' }> => i.kind === 'task' && i.fromId === opts.fromId && i.originChatId === opts.originChatId)
+  if (waiting) {
+    db.prepare('UPDATE messages SET content = content || ? WHERE id = ?').run(`\n\nNachtrag: ${opts.task}`, waiting.messageId)
+    changed()
+    return true
+  }
   // Sichtbar im Chat des Empfängers und für ihn im Prompt als Auftrag erkennbar
-  insertMessage(dm.id, opts.fromId, opts.task, `task:${opts.fromId}`)
+  const messageId = insertMessage(dm.id, opts.fromId, opts.task, `task:${opts.fromId}`)
   const k = key(opts.fromId, opts.originChatId)
   outstanding.set(k, (outstanding.get(k) ?? 0) + 1)
-  enqueue(dm.id, { kind: 'task', id: randomUUID(), fromId: opts.fromId, toId: opts.toId, originChatId: opts.originChatId })
+  enqueue(dm.id, { kind: 'task', id: randomUUID(), fromId: opts.fromId, toId: opts.toId, originChatId: opts.originChatId, messageId })
   return true
 }
 
