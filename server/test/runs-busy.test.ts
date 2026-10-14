@@ -36,9 +36,9 @@ describe('Runden im selben Chat', () => {
     const chat = db.prepare("SELECT * FROM chats WHERE id = 'c1'").get() as any
     const bots = [db.prepare("SELECT * FROM bots WHERE id = 'b1'").get() as any]
     startRound({ chat, bots, content: 'erste', userName: 'Jonas' })
-    await new Promise((r) => setTimeout(r, 50))
+    for (let i = 0; i < 200 && !order.length; i++) await new Promise((r) => setTimeout(r, 20))
     startRound({ chat, bots, content: 'zweite', userName: 'Jonas' })
-    await new Promise((r) => setTimeout(r, 50))
+    await new Promise((r) => setTimeout(r, 100))
     assert.deepEqual(order, ['start erste'])
     release()
     // Die zweite Runde startet direkt, wenn die erste fertig ist: warten, bis beide durch sind
