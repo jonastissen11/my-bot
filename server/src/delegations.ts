@@ -51,7 +51,10 @@ let hooked = false
 function enqueue(chatId: string, item: Item) {
   if (!hooked) {
     hooked = true
-    onChatIdle(drain)
+    onChatIdle((id) => {
+      deliverFollowUp(id)
+      drain(id)
+    })
   }
   const list = queues.get(chatId) ?? []
   list.push(item)
@@ -98,6 +101,9 @@ function deliverResult(item: Extract<Item, { kind: 'task' }>, chatId: string, si
   const origin = db.prepare('SELECT id FROM chats WHERE id = ?').get(item.originChatId) as { id: string } | undefined
   if (!origin) return
   insertMessage(origin.id, item.toId, result, `result:${item.fromId}`)
+  // Wartet der Empfänger jetzt auf Jonas (Freigabe, Rückfrage, Anmeldung), kommt sein eigentliches Ergebnis später nach
+  const card = waitingCard(chatId, item.toId, since)
+  if (card) followUps.set(chatId, { fromId: item.fromId, toId: item.toId, originChatId: item.originChatId, cardId: card })
   const k = key(item.fromId, item.originChatId)
   const left = Math.max(0, (outstanding.get(k) ?? 1) - 1)
   if (left > 0) return void outstanding.set(k, left) // weitere Ergebnisse abwarten, dann einmal berichten
@@ -106,8 +112,63 @@ function deliverResult(item: Extract<Item, { kind: 'task' }>, chatId: string, si
 }
 
 
+/**
+ * Aufträge, deren Empfänger am Ende auf Jonas wartete (Karte noch offen). Ist die Karte erledigt und hat der Empfänger danach
+ * weitergearbeitet, geht sein Ergebnis noch einmal an den Auftraggeber, der dafür geweckt wird.
+ * Liegt wie die Warteschlange nur im Speicher.
+ */
+const followUps = new Map<string, { fromId: string; toId: string; originChatId: string; cardId: string }>()
+
+const isOpenCard = (m: Pick<Message, 'approval' | 'question' | 'login'>): boolean => {
+  try {
+    if (m.approval && JSON.parse(m.approval).status === 'pending') return true
+    if (m.question && JSON.parse(m.question).status === 'open') return true
+    if (m.login && JSON.parse(m.login).status === 'open') return true
+  } catch {
+    // kaputte Karte: zählt nicht als offen
+  }
+  return false
+}
+
+/** Die Nachricht des Empfängers aus diesem Lauf, deren Karte noch auf Jonas wartet, oder null. */
+function waitingCard(chatId: string, botId: string, since: number): string | null {
+  const rows = db
+    .prepare("SELECT id, approval, question, login FROM messages WHERE chat_id = ? AND author = 'bot' AND bot_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC")
+    .all(chatId, botId, since) as unknown as (Pick<Message, 'id' | 'approval' | 'question' | 'login'>)[]
+  return rows.find(isOpenCard)?.id ?? null
+}
+
+/** Nach einem Lauf im Chat des Empfängers: Ist seine Karte erledigt, sein neues Ergebnis zum Auftraggeber bringen. */
+function deliverFollowUp(chatId: string) {
+  const f = followUps.get(chatId)
+  if (!f) return
+  const card = db.prepare('SELECT * FROM messages WHERE id = ?').get(f.cardId) as unknown as Message | undefined
+  if (!card) return void followUps.delete(chatId)
+  if (isOpenCard(card)) return // Jonas hat noch nicht entschieden
+  const replies = db
+    .prepare("SELECT * FROM messages WHERE chat_id = ? AND author = 'bot' AND bot_id = ? AND source IS NULL AND content != '' AND rowid > (SELECT rowid FROM messages WHERE id = ?) ORDER BY created_at, rowid")
+    .all(chatId, f.toId, f.cardId) as unknown as Message[]
+  if (!replies.length) {
+    // Noch kein Text, aber vielleicht schon die nächste Karte (z. B. erst Rückfrage, dann Freigabe): auf die warten
+    const next = waitingCard(chatId, f.toId, card.created_at)
+    if (next) followUps.set(chatId, { ...f, cardId: next })
+    return
+  }
+  followUps.delete(chatId)
+  const mark = db.prepare('UPDATE messages SET source = ? WHERE id = ?')
+  for (const m of replies) mark.run(`reply:${f.fromId}`, m.id)
+  // Wartet er schon wieder auf Jonas (z. B. die nächste Freigabe), auch das Folgeergebnis noch nachliefern
+  const next = waitingCard(chatId, f.toId, replies[0].created_at)
+  if (next) followUps.set(chatId, { ...f, cardId: next })
+  const origin = db.prepare('SELECT id FROM chats WHERE id = ?').get(f.originChatId) as { id: string } | undefined
+  if (!origin) return
+  insertMessage(origin.id, f.toId, replies.map((m) => m.content).join('\n\n').trim(), `result:${f.fromId}`)
+  enqueue(origin.id, { kind: 'resume', botId: f.fromId })
+}
+
 /** Für Tests: alle Warteschlangen leeren. */
 export const resetDelegations = () => {
   queues.clear()
   outstanding.clear()
+  followUps.clear()
 }
