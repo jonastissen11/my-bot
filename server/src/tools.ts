@@ -54,7 +54,8 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
           {
             name: 'teammate_beauftragen',
             description:
-              'Gib einem Teammate eine Aufgabe oder Frage. Er fängt sofort an; sein Ergebnis kommt automatisch zu dir zurück und du wirst dafür geweckt. ' +
+              'Gib einem Teammate eine Aufgabe oder Frage, die du mit deinen eigenen Werkzeugen nicht selbst erledigen kannst. Er fängt sofort an; sein Ergebnis kommt automatisch zu dir zurück und du wirst dafür geweckt. ' +
+              'Alles in einen Auftrag packen; solange er daran arbeitet, nichts zum selben Thema hinterherschicken. ' +
               'Schreib den Auftrag vollständig und ohne Vorwissen verständlich (was, wofür, bis wann, was zurückkommen soll). ' +
               'Danach: sag Jonas in einem Satz, wer jetzt dran ist, und beende deine Antwort. Nicht warten, nicht nachfragen.',
             inputSchema: {
@@ -66,7 +67,7 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
           },
           {
             name: 'teammate_informieren',
-            description: 'Schick einem Teammate eine reine Info, ohne dass er sofort etwas tun muss. Er liest sie, wenn er das nächste Mal arbeitet.',
+            description: 'Schick einem Teammate eine Info, die er für seine eigene Arbeit braucht, ohne dass er sofort etwas tun muss. Er liest sie, wenn er das nächste Mal arbeitet. Nicht für Statusmeldungen, Kopien oder Bestätigungen.',
             inputSchema: {
               type: 'object' as const,
               properties: { an: who, text: { type: 'string', description: 'Die Info, ohne Vorwissen verständlich.' } },

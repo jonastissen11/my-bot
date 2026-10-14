@@ -188,12 +188,13 @@ export function startRound(opts: {
     if (e.type === 'turn_start' || e.type === 'turn_done' || e.type === 'done' || e.type === 'error') changed()
   }
 
-  const startedAt = Date.now()
+  // Letzte Nachricht vor dem Lauf: Was im selben Moment davor gespeichert wurde (z. B. das Ergebnis, das den Bot weckt), gehört nicht zu ihm
+  const startRow = (db.prepare('SELECT COALESCE(MAX(rowid), 0) AS n FROM messages').get() as { n: number }).n
   const finish = () => {
     // Auch nach einem Fehler braucht der Client ein Abschluss-Signal, sonst wartet er ewig.
     if (!doneSent) emit({ type: 'done', truncated: false, pending: [] })
     if (opts.quietIfNothing && !failure && !approval) {
-      const fresh = db.prepare("SELECT id, content FROM messages WHERE chat_id = ? AND author = 'bot' AND created_at >= ?").all(chat.id, startedAt) as { id: string; content: string }[]
+      const fresh = db.prepare("SELECT id, content FROM messages WHERE chat_id = ? AND author = 'bot' AND rowid > ?").all(chat.id, startRow) as { id: string; content: string }[]
       if (fresh.length && fresh.every((m) => NOTHING.test(m.content))) {
         for (const m of fresh) db.prepare('DELETE FROM messages WHERE id = ?').run(m.id)
         visibleMessages = 0

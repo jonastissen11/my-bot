@@ -64,6 +64,7 @@ describe('Aufträge mit Freigabe dazwischen', () => {
   })
 
   it('schreibt Jonas dem Empfänger selbst, bleibt dessen Antwort bei Jonas und die Karte sichtbar', async () => {
+    await idle() // Läufe aus dem vorigen Test zu Ende kommen lassen
     db.prepare('DELETE FROM messages').run()
     const prompts: string[] = []
     providers.fake = {
@@ -99,6 +100,33 @@ describe('Aufträge mit Freigabe dazwischen', () => {
     const answer = db.prepare("SELECT source FROM messages WHERE chat_id = 'cb' AND content LIKE 'Sorry%'").get() as { source: string | null }
     assert.equal(answer.source, null)
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = 'ca' AND content LIKE 'Sorry%'").get() as { n: number }).n, 0)
+    delete providers.fake
+  })
+
+  it('weitere Aufträge an einen beschäftigten Teammate kommen als Nachtrag in einen Lauf', async () => {
+    await idle() // Läufe aus dem vorigen Test zu Ende kommen lassen
+    db.prepare('DELETE FROM messages').run()
+    let bernd = 0
+    providers.fake = {
+      id: 'fake',
+      label: 'Fake',
+      models: async () => [],
+      status: async () => ({ ok: true, detail: '' }),
+      async run({ prompt, onDelta }) {
+        if (prompt.startsWith('Du bist Bernd')) bernd++
+        const text = prompt.startsWith('Du bist Bernd') ? 'Erledigt.' : '[nichts]'
+        onDelta(text)
+        return text
+      },
+    }
+    delegate({ fromId: 'a', toId: 'b', task: 'Leg Ticket 1 an', originChatId: 'ca' })
+    delegate({ fromId: 'a', toId: 'b', task: 'Leg Ticket 2 an', originChatId: 'ca' })
+    delegate({ fromId: 'a', toId: 'b', task: 'Und Ticket 3', originChatId: 'ca' })
+    for (let i = 0; i < 100 && bernd < 2; i++) await new Promise((r) => setTimeout(r, 20))
+    await idle()
+    assert.equal(bernd, 2)
+    const tasks = (db.prepare("SELECT content FROM messages WHERE chat_id = 'cb' AND source = 'task:a' ORDER BY rowid").all() as { content: string }[]).map((m) => m.content)
+    assert.deepEqual(tasks, ['Leg Ticket 1 an', 'Leg Ticket 2 an\n\nNachtrag: Und Ticket 3'])
     delete providers.fake
   })
 })
