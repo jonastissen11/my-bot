@@ -165,6 +165,8 @@ export interface Approval {
   status: 'pending' | 'approved' | 'rejected'
   /** Was My Bot nach der Freigabe selbst erledigt hat (z. B. „Mail an … ist gesendet.“) */
   result?: string
+  /** Ohne Nachfrage erlaubt, weil diese Freigabe-Regel passte (Einstellungen → Freigabe-Regeln) */
+  rule?: string
 }
 export const parseApproval = (m: Message): Approval | null => {
   try {
@@ -305,6 +307,8 @@ export interface Settings {
   timeZone: string
   /** Zeitzone des Servers (für „Automatisch“) */
   systemTimeZone: string
+  /** Freigabe-Regeln in eigenen Worten, eine pro Zeile */
+  approvalRules: string
 }
 export type Schedule =
   | { type: 'interval'; minutes: number }

@@ -13,9 +13,9 @@ import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
-import { getSetting, rememberModel } from './settings.js'
+import { approvalRules, getSetting, matchApprovalRule, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
-import { describeAction, eventTitle, type ApprovalAction } from './apps/google.js'
+import { describeAction, eventTitle, runAction, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { waitForMaintenance } from './maintenance.js'
@@ -195,7 +195,7 @@ export async function runRound(opts: {
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])) }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), rules: !!approvalRules().trim() }) }
         : {}
       const toolCalls: ToolCall[] = []
       const history = db
@@ -403,7 +403,22 @@ export async function runRound(opts: {
       // Läuft ein Schritt beim Abbruch noch, als abgebrochen kennzeichnen.
       for (const s of steps) if (s.status === 'running') s.status = 'error'
       const approvalTexts = [...markers.approvals, ...actions.approvals.map(describeAction)]
-      const approval = approvalTexts.length ? approvalTexts.join('\n\n') : null
+      // Freigabe-Regeln: Beruft sich der Bot bei jeder Aktion auf eine Regel, die wirklich so in den Einstellungen steht,
+      // führt My Bot sie gleich aus und weckt ihn mit dem Ergebnis, statt Jonas zu fragen.
+      const autoRules = !markers.approvals.length && actions.approvals.length ? actions.approvals.map((a) => (a.regel ? matchApprovalRule(a.regel) : null)) : []
+      let autoApproval: { rule: string; result: string; content: string } | null = null
+      if (autoRules.length && autoRules.every(Boolean)) {
+        const done = []
+        for (const a of actions.approvals) done.push(await runAction(a, appToken))
+        const results = done.map((r) => r.text).join('\n')
+        const rule = [...new Set(autoRules as string[])].join(' · ')
+        autoApproval = {
+          rule,
+          result: done.every((r) => r.ok) ? (done.length === 1 ? done[0].text : 'Alles erledigt') : results,
+          content: `Automatisch erlaubt nach der Regel „${rule}“: ${approvalTexts.join('\n\n')}\n\nErgebnis (von My Bot ausgeführt): ${results}\nBestätige es kurz oder mach mit dem Rest weiter.`,
+        }
+      }
+      const approval = approvalTexts.length && !autoApproval ? approvalTexts.join('\n\n') : null
       // Rückfrage mit Antwortknöpfen: eine Karte je Lauf (stellt der Bot mehrere, gilt die erste)
       const question = actions.questions[0]
       // Dateien, die der Bot zeigt, hängen als Karten an seiner Antwort
@@ -419,9 +434,16 @@ export async function runRound(opts: {
         login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open', mode: actions.logins[0].mode }
       }
       const messageId =
-        markers.text || steps.length || approval || question || shared.files.length || login || skillLink
+        markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink
           ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
           : null
+      // Automatisch erlaubt: Karte gleich als erledigt zeigen; der Bot erfährt danach das Ergebnis (Nachricht im Chat ausgeblendet).
+      if (autoApproval && messageId) {
+        const { rule, result } = autoApproval
+        db.prepare('UPDATE messages SET approval = ? WHERE id = ?').run(JSON.stringify({ text: approvalTexts.join('\n\n'), status: 'approved', actions: actions.approvals, rule, result }), messageId)
+        saveMessage(chat.id, 'user', null, autoApproval.content, { source: `auto:${messageId}` })
+        queue.unshift(bot)
+      }
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length + sharedNotes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
       for (const id of new Set(toWake)) wakeBot(id)

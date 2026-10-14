@@ -107,6 +107,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <GeneralRows />
       <PrimaryBotRow />
       <UserMemoryRow />
+      <ApprovalRulesRow />
       <UsageSection />
       <UpdatesRow />
       <ComputerRow />
@@ -196,6 +197,38 @@ function UserMemoryRow() {
       <div className="row">
         <span className="muted grow">{note}</span>
         <button className="pill-btn" disabled={content === saved} onClick={save}>{content === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
+      </div>
+    </>
+  )
+}
+
+/** Freigabe-Regeln in eigenen Worten (wie bei Grok Bot): danach entscheiden die Bots, ob sie fragen oder es gleich tun. */
+function ApprovalRulesRow() {
+  const [rules, setRules] = useState<string | null>(null)
+  const [saved, setSaved] = useState('')
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    api.settings().then((s) => {
+      setRules(s.approvalRules)
+      setSaved(s.approvalRules)
+    }).catch((e: Error) => setNote(e.message))
+  }, [])
+  if (rules === null) return note ? <p className="muted">{note}</p> : null
+  const save = () => {
+    setNote('')
+    api.saveSettings({ approvalRules: rules }).then((s) => {
+      setRules(s.approvalRules)
+      setSaved(s.approvalRules)
+    }).catch((e: Error) => setNote(e.message))
+  }
+  return (
+    <>
+      <h3 className="dialog-section">Freigabe-Regeln</h3>
+      <p className="muted">Eine Regel pro Zeile, in deinen Worten. Passt eine Regel, erledigt der Bot die Aktion ohne zu fragen; sonst fragt er wie gewohnt. Auf der Karte im Chat siehst du, welche Regel gegriffen hat.</p>
+      <textarea className="user-memory" value={rules} onChange={(e) => setRules(e.target.value)} rows={5} placeholder={'Zum Beispiel:\nMails an mich selbst immer erlauben\nTermine löschen immer erst fragen'} />
+      <div className="row">
+        <span className="muted grow">{note}</span>
+        <button className="pill-btn" disabled={rules === saved} onClick={save}>{rules === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
       </div>
     </>
   )

@@ -647,7 +647,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
   const rows: React.ReactNode[] = []
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
-  const messages = chat.messages.filter((m) => !m.source?.startsWith('answer:') && !m.source?.startsWith('login:'))
+  const messages = chat.messages.filter((m) => !/^(answer|login|auto):/.test(m.source ?? ''))
   const byId = new Map(chat.messages.map((m) => [m.id, m]))
   let newShown = false
   messages.forEach((m, i) => {
@@ -751,7 +751,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         {reactionRow}
         {approval && (
           <div className={`approval ${approval.status}`}>
-            <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
+            <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.rule ? 'Automatisch erlaubt ✓' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
+            {approval.rule && <div className="approval-rule">Regel: {approval.rule}</div>}
             <div className="approval-text">{approval.text}</div>
             {approval.result && <div className="approval-result">{approval.result}</div>}
             {approval.status === 'pending' && (

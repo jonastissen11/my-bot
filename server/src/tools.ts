@@ -36,10 +36,14 @@ export interface ToolOptions {
   routines?: string[]
   /** Private Skills: Kurzname → Anweisungen (für skill_verwenden). */
   skills?: Record<string, string>
+  /** Jonas hat Freigabe-Regeln eingetragen: Mail senden und Termin löschen können sich auf eine berufen. */
+  rules?: boolean
 }
 
 /** Die Werkzeuge für einen Bot; `team` sind die Teammates, die er erreichen kann. */
 export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
+  const regel = { type: 'string', description: 'Nur wenn eine Freigabe-Regel von Jonas diese Aktion eindeutig erlaubt: die Regel wörtlich (ganze Zeile). Dann läuft sie ohne Nachfrage.' }
+  const ruleReply = opts.rules ? ' Hast du eine passende Regel angegeben, führt My Bot es gleich ohne Nachfrage aus und weckt dich mit dem Ergebnis.' : ''
   const names = team.map((b) => b.name)
   const who = names.length
     ? { type: 'string', enum: names, description: `Name des Teammates: ${team.map((b) => `${b.name}${b.role ? ` (${b.role})` : ''}`).join(', ')}` }
@@ -276,10 +280,13 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
                 text: { type: 'string', description: 'Der fertige Mailtext mit Anrede und Gruß' },
                 cc: { type: 'string' },
                 antwort_auf: { type: 'string' },
+                ...(opts.rules ? { regel } : {}),
               },
               required: ['an', 'text'],
             },
-            reply: 'Die Mail an {an} liegt Jonas zur Freigabe vor. Sag ihm in einem Satz, dass sie bereitliegt, und beende jetzt deine Antwort.',
+            reply: opts.rules
+              ? `Die Mail an {an} liegt Jonas zur Freigabe vor.${ruleReply} Beende jetzt deine Antwort.`
+              : 'Die Mail an {an} liegt Jonas zur Freigabe vor. Sag ihm in einem Satz, dass sie bereitliegt, und beende jetzt deine Antwort.',
           },
         ]
       : []),
@@ -290,10 +297,12 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
             description: 'Löscht einen Termin aus Jonas\' Kalender, erst nachdem er es genehmigt hat (id und kalender aus kalender_termine). Danach beende deine Antwort.',
             inputSchema: {
               type: 'object' as const,
-              properties: { id: { type: 'string' }, kalender: { type: 'string', description: 'Leer = Hauptkalender' } },
+              properties: { id: { type: 'string' }, kalender: { type: 'string', description: 'Leer = Hauptkalender' }, ...(opts.rules ? { regel } : {}) },
               required: ['id'],
             },
-            reply: 'Jonas muss das Löschen noch genehmigen. Sag es ihm in einem Satz und beende jetzt deine Antwort.',
+            reply: opts.rules
+              ? `Jonas muss das Löschen noch genehmigen.${ruleReply} Beende jetzt deine Antwort.`
+              : 'Jonas muss das Löschen noch genehmigen. Sag es ihm in einem Satz und beende jetzt deine Antwort.',
           },
         ]
       : []),
@@ -473,11 +482,11 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       case 'mail_senden':
         if (str(a.an) && str(a.text)) {
           const mail = { an: str(a.an), text: String(a.text).trim(), betreff: str(a.betreff) || undefined, cc: str(a.cc) || undefined, antwort_auf: str(a.antwort_auf) || undefined }
-          actions.approvals.push({ type: 'mail', mail })
+          actions.approvals.push({ type: 'mail', mail, ...(str(a.regel) ? { regel: str(a.regel) } : {}) })
         }
         break
       case 'termin_loeschen':
-        if (str(a.id)) actions.approvals.push({ type: 'termin_loeschen', id: str(a.id), kalender: str(a.kalender) || undefined, titel: str(a.id) })
+        if (str(a.id)) actions.approvals.push({ type: 'termin_loeschen', id: str(a.id), kalender: str(a.kalender) || undefined, titel: str(a.id), ...(str(a.regel) ? { regel: str(a.regel) } : {}) })
         break
     }
   }

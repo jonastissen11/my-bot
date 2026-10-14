@@ -51,3 +51,30 @@ applyTimeZone()
 /** Akzentfarbe der Oberfläche (Einstellungen → Allgemein), leer = Standard. */
 export const accentColor = (): string => getSetting('accentColor') || ''
 export const validAccentColor = (c: string) => c === '' || /^#[0-9a-f]{6}$/i.test(c)
+
+/** Freigabe-Regeln in eigenen Worten (Einstellungen → Freigabe-Regeln), z. B. „Mails an mich selbst immer erlauben“. */
+export const approvalRules = (): string => getSetting('approvalRules') || ''
+export const MAX_APPROVAL_RULES = 4000
+
+/** Für den Vergleich: klein, ohne Aufzählungszeichen, Anführungszeichen und Satzzeichen am Ende, Leerraum zusammengefasst. */
+const normalizeRule = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[„“”"'‚‘’«»]/g, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[\s.!;,]+$/, '')
+    .trim()
+
+/**
+ * Die Regel, auf die sich ein Bot beruft, wenn sie wirklich so in den Freigabe-Regeln steht (eine ganze Zeile, wörtlich);
+ * sonst null. So kann ein Bot keine Regel erfinden und kein Stück aus einer „erst fragen“-Regel herauslösen.
+ */
+export function matchApprovalRule(cited: string, rules = approvalRules()): string | null {
+  const want = normalizeRule(cited)
+  if (!want) return null
+  for (const line of rules.split('\n')) {
+    if (normalizeRule(line) === want) return line.trim().replace(/^(?:[-*•]|\d+[.)])\s*/, '')
+  }
+  return null
+}

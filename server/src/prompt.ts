@@ -6,6 +6,7 @@ import { readMemory, readUserMemory } from './memory.js'
 import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
+import { approvalRules } from './settings.js'
 
 const HISTORY_LIMIT = 40
 
@@ -63,6 +64,8 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
     if (inbound) {
       return `[Private Nachricht von ${nameOf(inbound[1])} an dich${inbound[2] === '1' ? ', priority' : ', leise'}]: ${m.content}`
     }
+    // Aktion, die My Bot nach einer Freigabe-Regel ohne Nachfrage ausgeführt hat.
+    if (m.source?.startsWith('auto:')) return `[My Bot]: ${m.content}`
     // Auftrag eines Teammates (Werkzeug teammate_beauftragen), liegt im Chat des Empfängers.
     const task = /^task:(.+)$/.exec(m.source ?? '')
     if (task) return `[Auftrag von ${nameOf(task[1])} an dich]: ${m.content}`
@@ -245,9 +248,28 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
           '- Ab und zu machst du einen automatischen Rundgang. Melde dich dabei nur, wenn es wirklich etwas Nützliches gibt, und wiederhole keine Angebote, auf die er nicht eingegangen ist.',
         ].join('\n'),
       rules.join('\n'),
+      approvalSection(userName, sandboxed),
       group,
     ].filter((x): x is string => !!x),
   }
+}
+
+/** Freigabe-Regeln in eigenen Worten (Einstellungen): wann der Bot fragen muss und wann nicht. Leer = nichts. */
+function approvalSection(userName: string, sandboxed: boolean): string {
+  const rules = approvalRules().trim()
+  if (!rules) return ''
+  return [
+    `# Freigabe-Regeln von ${userName}`,
+    `${userName} hat in eigenen Worten festgelegt, wann du vor einer Aktion fragen musst und wann nicht:`,
+    rules,
+    '',
+    `- Erlaubt eine Regel eine Aktion eindeutig, frag nicht, sondern mach sie und sag in einem Halbsatz, dass seine Regel das erlaubt.`,
+    ...(sandboxed
+      ? [`- Bei mail_senden und termin_loeschen gibst du dann die passende Regel wörtlich (die ganze Zeile) im Feld regel an; My Bot führt die Aktion ohne Nachfrage aus und weckt dich mit dem Ergebnis.`]
+      : []),
+    `- Verlangt eine Regel, dass du fragst, frag ${sandboxed ? 'mit freigabe_anfragen' : 'mit <approve>'}, auch wenn es sonst harmlos wäre.`,
+    '- Passt keine Regel genau (anderer Empfänger, andere Art von Aktion), gilt das Übliche. Im Zweifel fragst du.',
+  ].join('\n')
 }
 
 /** Gemeinsames Gedächtnis über den Nutzer (alle Bots) und das eigene des Bots. */
