@@ -162,6 +162,9 @@ export function applyRoutineEdit(botId: string, edit: RoutineEdit): string {
       return `Routine gelöscht: ${routine.name}`
     case 'aendern': {
       const schedule = Object.keys(edit.attrs).length ? scheduleFromAttrs(edit.attrs) : undefined
+      // Nur die Uhrzeit verschoben: Die bisherigen Tage bleiben („werktags 7:30“ → „werktags 8:00“, nicht „täglich“)
+      const before = parseSchedule(routine)
+      if (schedule?.type === 'daily' && !edit.attrs.days && before.type === 'daily') schedule.days = before.days
       if (!schedule && !edit.prompt && !edit.newName) throw new Error('Es fehlt, was sich ändern soll (Zeit, Aufgabe oder Name)')
       const updated = updateRoutine(routine.id, { schedule, prompt: edit.prompt, name: edit.newName })!
       return `Routine geändert: ${updated.name} (${describeSchedule(parseSchedule(updated))})`

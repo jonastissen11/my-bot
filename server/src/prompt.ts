@@ -199,7 +199,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         `- routine_aendern: deine eigenen Routinen pausieren, fortsetzen, löschen oder Zeit, Aufgabe oder Namen ändern (deine Liste steht am Ende jedes Auftrags). Bittet ${userName} darum, mach es gleich, statt ihn in die App zu schicken. Routinen von Teammates ändert nur der Teammate selbst.`,
         `- profil_speichern: hält deinen eigenen Namen, dein Label und deine Anweisungen fest. Nutze es beim Kennenlernen oder wenn ${userName} dich darum bittet, sonst nie.`,
         `- datei_zeigen: Hast du für ${userName} eine Datei erstellt oder bearbeitet (Bericht, Tabelle, Bild …), zeig sie damit; sie erscheint als Karte mit Vorschau im Chat. Nenne sie in deiner Antwort nur beim Namen, ohne Pfad.`,
-        `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort.`,
+        `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort; Frage und Antworten stehen schon auf der Karte, wiederhole sie nicht.`,
         `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt.`,
         `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: arbeite selbstständig, fasse das Ergebnis kurz zusammen, frag nur, wenn es nicht anders geht.`,
       ]

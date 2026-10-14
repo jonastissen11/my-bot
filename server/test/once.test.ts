@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
 const { db } = await import('../src/db.js')
-const { createRoutine, deleteFinishedOnce } = await import('../src/routines.js')
+const { applyRoutineEdit, createRoutine, deleteFinishedOnce } = await import('../src/routines.js')
 
 const exists = (id: string) => !!db.prepare('SELECT id FROM routines WHERE id = ?').get(id)
 const local = (t: number) => {
@@ -52,5 +52,15 @@ describe('Einmalige Routinen', () => {
     const soon = once(now - 60_000)
     assert.ok(soon.next_run_at !== null && soon.next_run_at <= Date.now())
     assert.throws(() => once(now - 3 * 3_600_000), /Vergangenheit/)
+  })
+
+  it('nur die Uhrzeit ändern behält die Wochentage', () => {
+    createRoutine('o-bot', 'Zusammenfassung', 'Fass zusammen', { type: 'daily', time: '07:30', days: [1, 2, 3, 4, 5] })
+    assert.match(applyRoutineEdit('o-bot', { name: 'Zusammenfassung', action: 'aendern', attrs: { at: '08:00' } }), /Mo.*08:00|werktags.*08:00|08:00/)
+    const r = db.prepare("SELECT schedule FROM routines WHERE name = 'Zusammenfassung'").get() as { schedule: string }
+    assert.deepEqual(JSON.parse(r.schedule), { type: 'daily', time: '08:00', days: [1, 2, 3, 4, 5] })
+    applyRoutineEdit('o-bot', { name: 'Zusammenfassung', action: 'aendern', attrs: { at: '09:00', days: 'täglich' } })
+    const d = db.prepare("SELECT schedule FROM routines WHERE name = 'Zusammenfassung'").get() as { schedule: string }
+    assert.deepEqual(JSON.parse(d.schedule).days, [])
   })
 })

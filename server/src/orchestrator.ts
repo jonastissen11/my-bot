@@ -44,6 +44,9 @@ const ROUTINE_LINES: Record<RoutineEdit['action'], string> = {
   aendern: 'Routine geändert',
 }
 
+/** Text einer Antwort, die Jonas gestoppt hat, bevor der Bot etwas geschrieben hat. */
+const STOPPED = '(Gestoppt)'
+
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
 /** Höchstdauer einer einzelnen Bot-Antwort inklusive aller Arbeitsschritte. */
@@ -452,6 +455,8 @@ export async function runRound(opts: {
         closeOpenLogins(chat.id)
         login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open', mode: actions.logins[0].mode }
       }
+      // Gestoppt, bevor der Bot etwas geschrieben hat: sagen, warum die Schritte rot sind
+      if (signal.aborted && !markers.text && steps.length) markers.text = STOPPED
       const messageId =
         markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink
           ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
@@ -484,7 +489,7 @@ export async function runRound(opts: {
       for (const s of steps) if (s.status === 'running') s.status = 'error'
       // Im Chat festhalten, sonst sieht man später nicht, warum der Bot geschwiegen hat (nicht Teil des Prompts)
       if (!signal.aborted) saveMessage(chat.id, 'bot', bot.id, friendlyError(message), { steps, source: 'error' })
-      else if (steps.length) saveMessage(chat.id, 'bot', bot.id, '', { steps })
+      else if (steps.length) saveMessage(chat.id, 'bot', bot.id, STOPPED, { steps })
       return
     }
   }

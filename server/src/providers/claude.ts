@@ -136,6 +136,8 @@ export const claudeProvider: Provider = {
           const tools = (ev.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
           // My-Bot-Werkzeuge führt My Bot selbst aus; sie sind kein Arbeitsschritt, und der Text davor bleibt Teil der Antwort
           const work = tools.filter((t: any) => {
+            // ToolSearch lädt nur die Beschreibung weiterer Werkzeuge nach (intern in Claude Code), keine Arbeit für Jonas
+            if (t.name === 'ToolSearch') return false
             const mcp = splitClaudeToolName(t.name)
             if (mcp?.server !== TOOL_SERVER) return true
             myTools.add(t.id)
