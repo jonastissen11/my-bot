@@ -8,12 +8,12 @@ import { db, type Bot, type Chat, type Message, type Routine, type Section } fro
 import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, readUserMemory, workspaceDir, writeMemory, writeUserMemory } from './memory.js'
 import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
-import { createRoutine, routineView, updateRoutine } from './routines.js'
+import { createRoutine, rescheduleClockRoutines, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
-import { rememberedModel, setSetting, userName } from './settings.js'
+import { accentColor, applyTimeZone, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
@@ -195,11 +195,32 @@ app.post('/api/logout', async (req, reply) => {
 
 // ---------- Einstellungen ----------
 
-const settingsView = () => ({ userName: userName(), primaryBotId: primaryBotId(), proactiveMinutes: proactiveMinutes() })
+const settingsView = () => ({
+  userName: userName(),
+  primaryBotId: primaryBotId(),
+  proactiveMinutes: proactiveMinutes(),
+  accentColor: accentColor(),
+  timeZone: timeZone(),
+  systemTimeZone,
+})
 
 app.get('/api/settings', async () => settingsView())
 
-app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number } }>('/api/settings', async (req, reply) => {
+app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string } }>('/api/settings', async (req, reply) => {
+  const accent = req.body?.accentColor
+  if (accent !== undefined) {
+    if (typeof accent !== 'string' || !validAccentColor(accent)) return reply.code(400).send({ error: 'Unbekannte Farbe' })
+    setSetting('accentColor', accent.toLowerCase())
+  }
+  const tz = req.body?.timeZone
+  if (tz !== undefined) {
+    if (typeof tz !== 'string' || !validTimeZone(tz)) return reply.code(400).send({ error: 'Unbekannte Zeitzone' })
+    if (tz !== timeZone()) {
+      setSetting('timeZone', tz)
+      applyTimeZone()
+      rescheduleClockRoutines()
+    }
+  }
   const name = req.body?.userName?.trim()
   if (name !== undefined) {
     if (!name || name.length > 40) return reply.code(400).send({ error: 'Der Name darf nicht leer und höchstens 40 Zeichen lang sein' })

@@ -969,3 +969,17 @@ input.switch:checked::after { transform: translateX(16px); }
 
 /* Routine kam später als geplant */
 .routine-late { font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; }
+
+/* Akzentfarbe (Einstellungen → Allgemein) */
+.accent-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.accent-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; padding: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.accent-swatch.standard { background: linear-gradient(135deg, #fff 0 50%, #0a84ff 50% 100%); }
+.accent-swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg, #101011) inset; }
+html.has-accent .pill-btn.on,
+html.has-accent .actions button:not(.secondary),
+html.has-accent .dialog > button,
+html.has-accent .send:not(:disabled):not(.stop) { background: var(--accent); color: var(--accent-on); }
+html.has-accent input.switch:checked { background: var(--accent); }
+html.has-accent .unread { background: var(--accent); }
+html.has-accent .msg.bot .bubble a { color: var(--accent); }
+html.has-accent .segmented button.on { background: var(--accent); color: var(--accent-on); }

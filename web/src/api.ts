@@ -299,6 +299,12 @@ export interface Settings {
   primaryBotId: string | null
   /** Wie oft der Hauptbot mitdenkt (Rundgang), in Minuten; 0 = aus */
   proactiveMinutes: number
+  /** Akzentfarbe der Oberfläche (#rrggbb), leer = Standard */
+  accentColor: string
+  /** Eigene Zeitzone für Routinen und Uhrzeit der Bots, leer = die des Servers */
+  timeZone: string
+  /** Zeitzone des Servers (für „Automatisch“) */
+  systemTimeZone: string
 }
 export type Schedule =
   | { type: 'interval'; minutes: number }

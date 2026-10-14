@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
 import { PALETTE, SHAPES } from './Avatar'
+import { applyAccent } from './theme'
 import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
 import { ChatView } from './ChatView'
@@ -97,6 +98,8 @@ export function App() {
   useEffect(() => {
     if (auth !== 'ok') return
     reload()
+    // Akzentfarbe gilt für alle Geräte: Stand vom Server übernehmen
+    api.settings().then((s) => applyAccent(s.accentColor)).catch(() => {})
     api.providers().then(setProviders).catch((e) => setError(e.message))
     api.providerStatus().then(setStatus).catch(() => {})
   }, [reload, auth])

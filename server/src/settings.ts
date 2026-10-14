@@ -19,3 +19,35 @@ export const rememberedModel = (provider: string, choice: string): string | unde
 
 /** Wie die Bots dich ansprechen. Einstellbar in der App, sonst USER_NAME aus der Umgebung, sonst "Jonas". */
 export const userName = (): string => getSetting('userName') || process.env.USER_NAME || 'Jonas'
+
+/** Zeitzone des Servers ohne eigene Einstellung (vom Betriebssystem oder aus TZ beim Start). */
+const startTz = process.env.TZ
+export const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/** Eigene Zeitzone (Einstellungen → Allgemein), leer = die des Servers. Gilt für Routinen, Uhrzeit der Bots und Hauptbot. */
+export const timeZone = (): string => getSetting('timeZone') || ''
+
+/** Prüft eine Zeitzone wie „Europe/Berlin“; leer heißt: die des Servers. */
+export function validTimeZone(tz: string): boolean {
+  if (!tz) return true
+  if (tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) return false
+  try {
+    new Intl.DateTimeFormat('de-DE', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Stellt die Uhr des Servers auf die eingestellte Zeitzone (Node rechnet Datum und Intl danach in dieser Zone). */
+export function applyTimeZone(): void {
+  const tz = timeZone()
+  if (tz && validTimeZone(tz)) process.env.TZ = tz
+  else if (startTz === undefined) delete process.env.TZ
+  else process.env.TZ = startTz
+}
+applyTimeZone()
+
+/** Akzentfarbe der Oberfläche (Einstellungen → Allgemein), leer = Standard. */
+export const accentColor = (): string => getSetting('accentColor') || ''
+export const validAccentColor = (c: string) => c === '' || /^#[0-9a-f]{6}$/i.test(c)
