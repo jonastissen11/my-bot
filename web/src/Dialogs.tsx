@@ -78,6 +78,19 @@ export function PromptDialog(props: {
   )
 }
 
+/**
+ * Felder mit eigenem Speichern-Knopf (Gedächtnis, Freigabe-Regeln), die gerade geändert, aber noch nicht gespeichert sind.
+ * Der große „Speichern“-Knopf speichert sie mit, und beim Schließen ohne Speichern wird nachgefragt.
+ */
+const unsaved = new Map<string, () => Promise<unknown>>()
+function useUnsaved(key: string, dirty: boolean, save: () => Promise<unknown>) {
+  useEffect(() => {
+    if (dirty) unsaved.set(key, save)
+    else unsaved.delete(key)
+  })
+  useEffect(() => () => void unsaved.delete(key), [])
+}
+
 export function SettingsDialog(props: { providers: ProviderInfo[]; status: ProviderStatus | null; onClose: () => void }) {
   const [name, setName] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -90,14 +103,19 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
   }, [])
   const save = async () => {
     try {
+      for (const flush of [...unsaved.values()]) await flush()
       await api.saveSettings({ userName: name })
       props.onClose()
     } catch (e) {
       setError((e as Error).message)
     }
   }
+  const close = () => {
+    if (unsaved.size && !confirm('Gedächtnis oder Freigabe-Regeln sind noch nicht gespeichert. Trotzdem schließen?')) return
+    props.onClose()
+  }
   return (
-    <Modal title="Einstellungen" onClose={props.onClose}>
+    <Modal title="Einstellungen" onClose={close}>
       <label className="field">
         Dein Name
         <input value={name} disabled={!loaded} onChange={(e) => setName(e.target.value)} maxLength={40} />
@@ -118,7 +136,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       {error && <div className="banner">{error}</div>}
       <div className="actions">
         <span className="grow" />
-        <button className="secondary" onClick={props.onClose}>Abbrechen</button>
+        <button className="secondary" onClick={close}>Abbrechen</button>
         <button disabled={!name.trim()} onClick={save}>Speichern</button>
       </div>
     </Modal>
@@ -187,8 +205,9 @@ function UserMemoryRow() {
       setSaved(m.content)
     }).catch((e: Error) => setNote(e.message))
   }, [])
+  const save = () => api.saveUserMemory(content ?? '').then(() => setSaved(content ?? ''))
+  useUnsaved('memory', content !== null && content !== saved, save)
   if (content === null) return note ? <p className="muted">{note}</p> : null
-  const save = () => api.saveUserMemory(content).then(() => setSaved(content)).catch((e: Error) => setNote(e.message))
   return (
     <>
       <h3 className="dialog-section">Gedächtnis über dich</h3>
@@ -196,7 +215,7 @@ function UserMemoryRow() {
       <textarea className="user-memory" value={content} onChange={(e) => setContent(e.target.value)} rows={6} placeholder="Noch leer. Sag einem Bot zum Beispiel: „Merk dir, dass ich Kaffee ohne Zucker trinke.“" />
       <div className="row">
         <span className="muted grow">{note}</span>
-        <button className="pill-btn" disabled={content === saved} onClick={save}>{content === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
+        <button className="pill-btn" disabled={content === saved} onClick={() => save().catch((e: Error) => setNote(e.message))}>{content === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
       </div>
     </>
   )
@@ -213,14 +232,15 @@ function ApprovalRulesRow() {
       setSaved(s.approvalRules)
     }).catch((e: Error) => setNote(e.message))
   }, [])
-  if (rules === null) return note ? <p className="muted">{note}</p> : null
   const save = () => {
     setNote('')
-    api.saveSettings({ approvalRules: rules }).then((s) => {
+    return api.saveSettings({ approvalRules: rules ?? '' }).then((s) => {
       setRules(s.approvalRules)
       setSaved(s.approvalRules)
-    }).catch((e: Error) => setNote(e.message))
+    })
   }
+  useUnsaved('rules', rules !== null && rules !== saved, save)
+  if (rules === null) return note ? <p className="muted">{note}</p> : null
   return (
     <>
       <h3 className="dialog-section">Freigabe-Regeln</h3>
@@ -228,7 +248,7 @@ function ApprovalRulesRow() {
       <textarea className="user-memory" value={rules} onChange={(e) => setRules(e.target.value)} rows={5} placeholder={'Zum Beispiel:\nMails an mich selbst immer erlauben\nTermine löschen immer erst fragen'} />
       <div className="row">
         <span className="muted grow">{note}</span>
-        <button className="pill-btn" disabled={rules === saved} onClick={save}>{rules === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
+        <button className="pill-btn" disabled={rules === saved} onClick={() => save().catch((e: Error) => setNote(e.message))}>{rules === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
       </div>
     </>
   )
