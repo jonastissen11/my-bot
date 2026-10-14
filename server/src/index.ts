@@ -14,7 +14,7 @@ import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
-import { accentColor, applyTimeZone, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
+import { accentColor, applyTimeZone, approvalRules, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
@@ -204,11 +204,17 @@ const settingsView = () => ({
   accentColor: accentColor(),
   timeZone: timeZone(),
   systemTimeZone,
+  approvalRules: approvalRules(),
 })
 
 app.get('/api/settings', async () => settingsView())
 
-app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string } }>('/api/settings', async (req, reply) => {
+app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string; approvalRules?: string } }>('/api/settings', async (req, reply) => {
+  const rules = req.body?.approvalRules
+  if (rules !== undefined) {
+    if (typeof rules !== 'string' || rules.length > MAX_APPROVAL_RULES) return reply.code(400).send({ error: `Die Regeln dürfen höchstens ${MAX_APPROVAL_RULES} Zeichen lang sein` })
+    setSetting('approvalRules', rules.trim())
+  }
   const accent = req.body?.accentColor
   if (accent !== undefined) {
     if (typeof accent !== 'string' || !validAccentColor(accent)) return reply.code(400).send({ error: 'Unbekannte Farbe' })
@@ -769,6 +775,7 @@ function previewText(content: string, source: string | null): string {
   if (source?.startsWith('routine:')) return `Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
+  if (source?.startsWith('auto:')) return 'Automatisch erlaubt'
   if (source?.startsWith('demo:')) return 'Du: Aus Demonstration lernen'
   const call = parseSkillCall(content)
   if (call) return `Skill ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`

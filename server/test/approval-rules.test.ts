@@ -1,0 +1,55 @@
+// Tests für Freigabe-Regeln in eigenen Worten: Regel finden, Prompt und Werkzeuge.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+process.env.MYBOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'mybot-rules-test-'))
+
+import { strict as assert } from 'node:assert'
+import { describe, it } from 'node:test'
+
+const { db } = await import('../src/db.js')
+const { matchApprovalRule, setSetting } = await import('../src/settings.js')
+const { promptHeader } = await import('../src/prompt.js')
+const { applyToolCalls, toolSpecs } = await import('../src/tools.js')
+const { extractMarkers } = await import('../src/memory.js')
+
+const RULES = '- Mails an mich selbst immer erlauben\nTermine löschen immer erst fragen\n2) Antworten an Peter dürfen ohne Nachfrage raus.'
+
+describe('Freigabe-Regeln', () => {
+  it('erkennt nur Regeln, die wörtlich als ganze Zeile dastehen', () => {
+    assert.equal(matchApprovalRule('Mails an mich selbst immer erlauben', RULES), 'Mails an mich selbst immer erlauben')
+    assert.equal(matchApprovalRule('  „mails an mich  selbst immer erlauben.“ ', RULES), 'Mails an mich selbst immer erlauben')
+    assert.equal(matchApprovalRule('Antworten an Peter dürfen ohne Nachfrage raus', RULES), 'Antworten an Peter dürfen ohne Nachfrage raus.')
+    // erfunden, nur ein Stück einer Regel oder leer
+    for (const bad of ['Alle Mails immer erlauben', 'immer erlauben', 'Termine löschen', '', '   ']) assert.equal(matchApprovalRule(bad, RULES), null)
+    assert.equal(matchApprovalRule('Mails an mich selbst immer erlauben', ''), null)
+  })
+
+  it('die Regeln stehen im Prompt, ohne Regeln gibt es keinen Abschnitt', () => {
+    db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES ('r-bot', 'Rita', 'claude', 0)").run()
+    const bot = db.prepare("SELECT * FROM bots WHERE id = 'r-bot'").get() as any
+    const opts = { bot, others: [], team: [], history: [], botNames: new Map(), userName: 'Jonas', sandboxed: true, cwd: '/w', apps: [] as string[] }
+    assert.doesNotMatch(promptHeader(opts), /Freigabe-Regeln/)
+    setSetting('approvalRules', RULES)
+    const header = promptHeader(opts)
+    assert.match(header, /# Freigabe-Regeln von Jonas\n.*\n- Mails an mich selbst immer erlauben\nTermine löschen immer erst fragen/)
+    assert.match(header, /im Feld regel an/)
+    assert.match(promptHeader({ ...opts, sandboxed: false }), /frag mit <approve>/)
+    setSetting('approvalRules', '')
+  })
+
+  it('Mail senden und Termin löschen nehmen eine Regel mit, nur wenn es Regeln gibt', () => {
+    const props = (opts: object) => (toolSpecs([], { gmail: true, gcal: true, ...opts }).find((t) => t.name === 'mail_senden')!.inputSchema.properties)
+    assert.ok(!('regel' in props({})))
+    assert.ok('regel' in props({ rules: true }))
+    const actions = applyToolCalls(
+      [
+        { id: '1', server: 'mybot', tool: 'mail_senden', args: { an: 'jonas@example.com', text: 'Hallo', regel: ' Mails an mich selbst immer erlauben ' } },
+        { id: '2', server: 'mybot', tool: 'termin_loeschen', args: { id: 'e1' } },
+      ],
+      extractMarkers(''),
+    )
+    assert.equal(actions.approvals[0].regel, 'Mails an mich selbst immer erlauben')
+    assert.equal(actions.approvals[1].regel, undefined)
+  })
+})

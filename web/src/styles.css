@@ -285,6 +285,7 @@ textarea { resize: vertical; }
 .approval.rejected .approval-title { color: #ff8a8f; }
 .approval-text { font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; }
 .approval-result { font-size: 13px; color: var(--muted); }
+.approval-rule { font-size: 13px; color: var(--muted); font-style: italic; }
 .approval-actions { display: flex; gap: 8px; margin-top: 4px; }
 .pill-btn.danger { color: #ff7b80; }
 
