@@ -115,7 +115,7 @@ export const codexProvider: Provider = {
 
   resumable: true,
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall, session, onSession }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, images, onModel, apps, onToolCall, onToolFailed, session, onSession }) {
     // Codex meldet das Modell nicht im Ereignisstrom; deshalb vorher aus Auswahl bzw. Standard bestimmen.
     if (onModel) {
       const { list, standard } = await codexModels(exec)
@@ -179,6 +179,7 @@ export const codexProvider: Provider = {
             }
           }
           onToolCall?.({ id: String(ev.item.id), server: TOOL_SERVER, tool: String(ev.item.tool ?? ''), args })
+          if (ev.type === 'item.completed' && (ev.item.status === 'failed' || ev.item.error || ev.item.result?.isError || ev.item.result?.is_error)) onToolFailed?.(String(ev.item.id))
         } else if (ev.type === 'item.started' || ev.type === 'item.completed') {
           const finished = ev.type === 'item.completed'
           const step = stepFromItem(ev.item ?? {}, finished)

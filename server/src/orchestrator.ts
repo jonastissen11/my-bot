@@ -198,6 +198,8 @@ export async function runRound(opts: {
         ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), rules: !!approvalRules().trim() }) }
         : {}
       const toolCalls: ToolCall[] = []
+      // Vom Werkzeug-Server abgelehnte Aufrufe: Der Bot hat die Fehlermeldung bekommen und es meist richtig wiederholt
+      const failedCalls = new Set<string>()
       const history = db
         .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
         .all(chat.id) as unknown as Message[]
@@ -241,6 +243,7 @@ export async function runRound(opts: {
         exec,
         apps: { ...apps.servers, ...tools },
         onToolCall: (call) => toolCalls.push(call),
+        onToolFailed: (id) => failedCalls.add(id),
         signal: turnSignal,
         session: resumable ? { resume: s?.session_id } : undefined,
         onSession: (id) => (sessionId = id),
@@ -293,7 +296,7 @@ export async function runRound(opts: {
       if (tail) emit({ type: 'delta', botId: bot.id, text: tail })
 
       const markers = extractMarkers(full)
-      const actions = applyToolCalls(toolCalls, markers)
+      const actions = applyToolCalls(toolCalls.filter((c) => !failedCalls.has(c.id)), markers)
       notes.push(...markers.notes)
       sharedNotes.push(...markers.sharedNotes)
       for (const f of actions.forgets) forgetMemory(f.text, f.shared ? undefined : bot.id)

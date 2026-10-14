@@ -74,6 +74,8 @@ export interface RunOptions {
   apps?: McpServers
   /** Aufruf eines My-Bot-Werkzeugs (Server „mybot“), ausgeführt von My Bot nach der Antwort. Erscheint nicht als Schritt. */
   onToolCall?: (call: ToolCall) => void
+  /** Der Werkzeug-Server hat diesen Aufruf abgelehnt (Pflichtfeld fehlt, Datei nicht da …); der Bot hat die Fehlermeldung bekommen. My Bot führt ihn nicht aus. */
+  onToolFailed?: (id: string) => void
   /** Durchgehendes Gespräch (nur bei `resumable`): Sitzung speichern und, mit `resume`, diese Sitzung fortsetzen. */
   session?: { resume?: string }
   /** Meldet die Kennung der Sitzung, um sie beim nächsten Mal fortzusetzen. */

@@ -80,7 +80,7 @@ export const claudeProvider: Provider = {
 
   resumable: true,
 
-  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, session, onSession }) {
+  async run({ prompt, model, exec, signal, onDelta, onSegmentEnd, onStep, onModel, apps, onToolCall, onToolFailed, session, onSession }) {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages']
     // Durchgehendes Gespräch: Sitzung speichern (im eigenen Claude-Ordner des Bots) und ggf. fortsetzen
     if (!session) args.push('--no-session-persistence')
@@ -108,6 +108,7 @@ export const claudeProvider: Provider = {
     let finalText = ''
     let failure = ''
     const steps = new Map<string, Step>()
+    const myTools = new Set<string>()
 
     const result = await exec.run({
       command: 'claude',
@@ -137,6 +138,7 @@ export const claudeProvider: Provider = {
           const work = tools.filter((t: any) => {
             const mcp = splitClaudeToolName(t.name)
             if (mcp?.server !== TOOL_SERVER) return true
+            myTools.add(t.id)
             onToolCall?.({ id: t.id, server: mcp.server, tool: mcp.tool, args: t.input ?? {} })
             return false
           })
@@ -157,6 +159,7 @@ export const claudeProvider: Provider = {
         } else if (ev.type === 'user') {
           for (const block of ev.message?.content ?? []) {
             if (block.type !== 'tool_result') continue
+            if (myTools.has(block.tool_use_id) && block.is_error) onToolFailed?.(block.tool_use_id)
             const step = steps.get(block.tool_use_id)
             if (!step) continue
             const done: Step = { ...step, output: clip(resultText(block.content)), status: block.is_error ? 'error' : 'done' }

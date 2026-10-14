@@ -53,3 +53,12 @@ describe('Freigabe-Regeln', () => {
     assert.equal(actions.approvals[1].regel, undefined)
   })
 })
+
+describe('Freigabe-Regeln: „erst fragen“ erlaubt nie automatisch', () => {
+  it('eine wörtlich angegebene Frage- oder Verbotsregel zählt nicht als Erlaubnis', () => {
+    const rules = '- Mails an andere immer erst fragen\n- Termine nie ohne mich löschen\n- Keine Mails an Kunden\n- Mails an mich selbst ohne zu fragen senden'
+    for (const line of ['Mails an andere immer erst fragen', 'Termine nie ohne mich löschen', 'Keine Mails an Kunden']) assert.equal(matchApprovalRule(line, rules), null)
+    assert.equal(matchApprovalRule('Mails an mich selbst ohne zu fragen senden', rules), 'Mails an mich selbst ohne zu fragen senden')
+    assert.equal(matchApprovalRule('Termine löschen immer erst fragen', RULES), null)
+  })
+})
