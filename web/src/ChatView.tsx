@@ -457,17 +457,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           setSpeaker((s) => (s ? { ...s, text: s.text + e.text } : { botId: e.botId, text: e.text }))
           break
         case 'segment_reset':
-          // Der erste Text vor der Arbeit ist die Ankündigung: Sie bleibt als eigene Blase stehen
-          setSpeaker((s) => (s ? { ...s, text: '', announcement: s.announcement ?? (s.text.trim() && s.text.trim().length <= MAX_ANNOUNCEMENT ? s.text.trim() : undefined) } : s))
+          setSpeaker((s) => (s ? { ...s, text: '' } : s))
           break
         case 'step':
           // Arbeitsschritte selbst stehen im Reiter „Computer“; im Chat nur eine Zeile, was der Bot gerade tut.
-          // Die Ankündigung steht schon als Blase da, sie wäre als Live-Zeile doppelt.
-          setSpeaker((sp) =>
-            sp
-              ? { ...sp, activity: e.step.id === 'note-1' && sp.announcement ? sp.activity : activityText(e.step) }
-              : { botId: e.botId, text: '', activity: activityText(e.step) },
-          )
+          // Der erste Zwischentext ist die Ankündigung („Ich schau nach.“): Sie bleibt als eigene Blase stehen statt als Live-Zeile.
+          setSpeaker((sp) => {
+            const announcement = announcementOf([e.step])
+            if (announcement) return { ...(sp ?? { botId: e.botId, text: '' }), announcement }
+            return sp ? { ...sp, activity: activityText(e.step) } : { botId: e.botId, text: '', activity: activityText(e.step) }
+          })
           break
         case 'turn_done':
           setSpeaker(null)

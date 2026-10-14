@@ -423,6 +423,7 @@ button.me:hover { filter: brightness(1.15); }
 .bot-link button:disabled { cursor: default; }
 .bot-link.failed { color: #ff9a9e; }
 .bot-link-name { font-weight: 500; }
+.action-line { margin: -6px 0; }
 .action-line svg { opacity: .8; }
 /* Quellen-Kärtchen unter Antworten aus dem Internet (wie bei Grok Bot) */
 .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -983,3 +984,4 @@ html.has-accent input.switch:checked { background: var(--accent); }
 html.has-accent .unread { background: var(--accent); }
 html.has-accent .msg.bot .bubble a { color: var(--accent); }
 html.has-accent .segmented button.on { background: var(--accent); color: var(--accent-on); }
+.menu-title { padding: 6px 10px 4px; font-size: 12px; color: var(--muted); }

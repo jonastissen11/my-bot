@@ -152,14 +152,12 @@ function GroupMembers({ conversation, members, bots, onChanged }: { conversation
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
+          // Flache Liste statt Untermenü: passt auch am rechten Rand und am Handy
+          header={<div className="menu-title">{menu.bot.name} ersetzen durch</div>}
           items={[
-            {
-              label: 'Durch anderen Bot ersetzen',
-              icon: '⇄',
-              submenu: others.length
-                ? others.map((b) => ({ label: b.name, icon: <Avatar bot={b} size={18} />, onClick: () => replace(menu.bot, b) }))
-                : [{ label: 'Alle Bots sind schon in der Gruppe', icon: '' }],
-            },
+            ...(others.length
+              ? others.map((b) => ({ label: b.name, icon: <Avatar bot={b} size={18} />, onClick: () => replace(menu.bot, b) }))
+              : [{ label: 'Alle Bots sind schon in der Gruppe', icon: '' }]),
             ...(members.length > 2 ? [{ label: 'Aus der Gruppe entfernen', icon: '✕', danger: true, divider: true, onClick: () => change(menu.bot, false) }] : []),
           ]}
         />
