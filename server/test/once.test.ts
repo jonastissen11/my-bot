@@ -46,4 +46,11 @@ describe('Einmalige Routinen', () => {
     assert.equal(deleteFinishedOnce(r.id), false)
     assert.equal(exists(r.id), true)
   })
+
+  it('gerade erst vorbei: läuft sofort; lange vorbei: Fehler statt einer Routine, die nie läuft', () => {
+    const now = Date.now()
+    const soon = once(now - 60_000)
+    assert.ok(soon.next_run_at !== null && soon.next_run_at <= Date.now())
+    assert.throws(() => once(now - 3 * 3_600_000), /Vergangenheit/)
+  })
 })

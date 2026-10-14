@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { db, type Routine } from './db.js'
-import { describeSchedule, isEventSchedule, nextRun, scheduleFromAttrs, validateSchedule, type Schedule } from './schedule.js'
+import { describeSchedule, isEventSchedule, nextRun, parseOnce, scheduleFromAttrs, validateSchedule, type Schedule } from './schedule.js'
 import { changed } from './events.js'
 import { webhookKey } from './auth.js'
 
@@ -60,14 +60,27 @@ export function routineView(r: Routine) {
   }
 }
 
+/**
+ * Nächster Lauf beim Anlegen oder Ändern. Einmalig mit einem Zeitpunkt, der gerade erst vorbei ist („erinnere mich um 9“
+ * um 9:00:40), läuft sofort; liegt er weiter zurück, ist das ein Fehler statt einer Routine, die nie läuft.
+ */
+function firstRun(schedule: Schedule): number | null {
+  const next = nextRun(schedule)
+  if (schedule.type !== 'once' || next !== null) return next
+  if (Date.now() - parseOnce(schedule.at) <= ONCE_GRACE_MS) return Date.now()
+  throw new Error('Der Zeitpunkt liegt in der Vergangenheit')
+}
+const ONCE_GRACE_MS = 10 * 60_000
+
 export function createRoutine(botId: string, name: string, prompt: string, scheduleInput: unknown): Routine {
   const schedule = validateSchedule(scheduleInput)
   if (!name.trim()) throw new Error('Name fehlt')
   if (!prompt.trim()) throw new Error('Aufgabe fehlt')
+  const first = firstRun(schedule)
   const id = randomUUID()
   db.prepare(
     'INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, next_run_at, created_at) VALUES (?,?,?,?,?,1,?,?)',
-  ).run(id, botId, name.trim().slice(0, 80), prompt.trim(), JSON.stringify(schedule), nextRun(schedule), Date.now())
+  ).run(id, botId, name.trim().slice(0, 80), prompt.trim(), JSON.stringify(schedule), first, Date.now())
   changed()
   return db.prepare('SELECT * FROM routines WHERE id = ?').get(id) as unknown as Routine
 }
@@ -85,8 +98,9 @@ export function updateRoutine(
   if (!name || !prompt) throw new Error('Name und Aufgabe dürfen nicht leer sein')
   // Neuer Zeitplan oder wieder eingeschaltet: nächsten Termin neu berechnen.
   const reschedule = patch.schedule !== undefined || (patch.enabled === true && !current.enabled)
+  const next = reschedule && enabled ? firstRun(schedule) : reschedule ? nextRun(schedule) : current.next_run_at
   db.prepare('UPDATE routines SET name = ?, prompt = ?, schedule = ?, enabled = ?, next_run_at = ? WHERE id = ?').run(
-    name, prompt, JSON.stringify(schedule), enabled ? 1 : 0, reschedule ? nextRun(schedule) : current.next_run_at, id,
+    name, prompt, JSON.stringify(schedule), enabled ? 1 : 0, next, id,
   )
   changed()
   return db.prepare('SELECT * FROM routines WHERE id = ?').get(id) as unknown as Routine
@@ -97,6 +111,8 @@ export function rescheduleClockRoutines(): void {
   for (const r of db.prepare('SELECT * FROM routines WHERE enabled = 1').all() as unknown as Routine[]) {
     const schedule = parseSchedule(r)
     if (schedule.type !== 'daily' && schedule.type !== 'once') continue
+    // Schon fällig (z. B. wartet auf den beschäftigten Bot): nicht verschieben, sonst fiele der Lauf aus
+    if (r.next_run_at !== null && r.next_run_at <= Date.now()) continue
     db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(nextRun(schedule), r.id)
   }
   changed()

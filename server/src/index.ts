@@ -210,42 +210,30 @@ const settingsView = () => ({
 app.get('/api/settings', async () => settingsView())
 
 app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string; approvalRules?: string } }>('/api/settings', async (req, reply) => {
-  const rules = req.body?.approvalRules
-  if (rules !== undefined) {
-    if (typeof rules !== 'string' || rules.length > MAX_APPROVAL_RULES) return reply.code(400).send({ error: `Die Regeln dürfen höchstens ${MAX_APPROVAL_RULES} Zeichen lang sein` })
-    setSetting('approvalRules', rules.trim())
-  }
-  const accent = req.body?.accentColor
-  if (accent !== undefined) {
-    if (typeof accent !== 'string' || !validAccentColor(accent)) return reply.code(400).send({ error: 'Unbekannte Farbe' })
-    setSetting('accentColor', accent.toLowerCase())
-  }
-  const tz = req.body?.timeZone
-  if (tz !== undefined) {
-    if (typeof tz !== 'string' || !validTimeZone(tz)) return reply.code(400).send({ error: 'Unbekannte Zeitzone' })
-    if (tz !== timeZone()) {
-      setSetting('timeZone', tz)
-      applyTimeZone()
-      rescheduleClockRoutines()
-    }
-  }
+  // Erst alles prüfen, dann speichern: bei einem Fehler bleibt nichts halb übernommen
+  const { approvalRules: rules, accentColor: accent, timeZone: tz, primaryBotId: primary, proactiveMinutes } = req.body ?? {}
   const name = req.body?.userName?.trim()
-  if (name !== undefined) {
-    if (!name || name.length > 40) return reply.code(400).send({ error: 'Der Name darf nicht leer und höchstens 40 Zeichen lang sein' })
-    setSetting('userName', name)
-  }
-  if (req.body?.primaryBotId !== undefined) {
-    const id = req.body.primaryBotId
-    if (id && !one('SELECT id FROM bots WHERE id = ?', id)) return reply.code(400).send({ error: 'Bot nicht gefunden' })
-    setPrimaryBot(id || null)
-  }
-  if (req.body?.proactiveMinutes !== undefined) {
+  if (rules !== undefined && (typeof rules !== 'string' || rules.length > MAX_APPROVAL_RULES)) return reply.code(400).send({ error: `Die Regeln dürfen höchstens ${MAX_APPROVAL_RULES} Zeichen lang sein` })
+  if (accent !== undefined && (typeof accent !== 'string' || !validAccentColor(accent))) return reply.code(400).send({ error: 'Unbekannte Farbe' })
+  if (tz !== undefined && (typeof tz !== 'string' || !validTimeZone(tz))) return reply.code(400).send({ error: 'Unbekannte Zeitzone' })
+  if (name !== undefined && (!name || name.length > 40)) return reply.code(400).send({ error: 'Der Name darf nicht leer und höchstens 40 Zeichen lang sein' })
+  if (primary && !one('SELECT id FROM bots WHERE id = ?', primary)) return reply.code(400).send({ error: 'Bot nicht gefunden' })
+  if (proactiveMinutes !== undefined) {
     try {
-      setProactiveMinutes(Number(req.body.proactiveMinutes))
+      setProactiveMinutes(Number(proactiveMinutes))
     } catch (e) {
       return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
     }
   }
+  if (rules !== undefined) setSetting('approvalRules', rules.trim())
+  if (accent !== undefined) setSetting('accentColor', accent.toLowerCase())
+  if (tz !== undefined && tz !== timeZone()) {
+    setSetting('timeZone', tz)
+    applyTimeZone()
+    rescheduleClockRoutines()
+  }
+  if (name !== undefined) setSetting('userName', name)
+  if (primary !== undefined) setPrimaryBot(primary || null)
   return settingsView()
 })
 
@@ -584,7 +572,10 @@ app.patch<{ Params: { id: string }; Body: BotInput }>('/api/bots/:id', async (re
   return one<Bot>('SELECT * FROM bots WHERE id = ?', bot.id)
 })
 
-app.delete<{ Params: { id: string } }>('/api/bots/:id', async (req) => {
+app.delete<{ Params: { id: string } }>('/api/bots/:id', async (req, reply) => {
+  // Arbeitet der Bot gerade (eigener Chat oder Gruppe), erst stoppen: sonst liefe er ohne Bot und Ordner weiter
+  const chats = all<{ chat_id: string }>('SELECT chat_id FROM chat_bots WHERE bot_id = ?', req.params.id)
+  if (chats.some((c) => isRunning(c.chat_id))) return reply.code(409).send({ error: 'Der Bot arbeitet gerade. Stopp ihn zuerst oder warte, bis er fertig ist.' })
   await releaseScreen(req.params.id).catch(() => {}) // vor dem Löschen, solange der Slot noch bekannt ist
   const dm = dmChatOf(req.params.id)
   if (dm) removeChatUploads(dm.id)
@@ -1085,6 +1076,9 @@ app.get<{ Params: { id: string } }>('/api/messages/:id/login', async (req, reply
   }
 })
 
+/** Anmeldungen, deren Daten gerade in den Browser des Bots getippt werden. */
+const fillingLogins = new Set<string>()
+
 app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string, string>; dismiss?: boolean; done?: boolean } }>('/api/messages/:id/login', async (req, reply) => {
   const message = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
   const login = message && parseLogin(message)
@@ -1107,10 +1101,15 @@ app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string
     return { status: 'done' }
   }
   const host = String(req.body?.host ?? '')
+  // Doppeltipp: die Zugangsdaten nur einmal eintragen
+  if (fillingLogins.has(message.id)) return reply.code(409).send({ error: 'Die Anmeldung wird gerade eingetragen' })
+  fillingLogins.add(message.id)
   try {
     await fillLogin(message.bot_id, host, req.body?.values ?? {})
   } catch (e) {
     return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  } finally {
+    fillingLogins.delete(message.id)
   }
   setLoginStatus(message.id, 'done')
   changed()

@@ -55,4 +55,10 @@ describe('Gemeinsames Gedächtnis', () => {
     assert.equal(forgetMemory('Köln', 'bot1'), 0)
     assert.equal(forgetMemory('   '), 0)
   })
+
+  it('vergessen mit zu kurzem Stück streicht nichts (jede Zeile beginnt mit „- (Datum)“)', () => {
+    writeUserMemory('- (2026-10-14) mag Tee\n- (2026-10-14) wohnt in Köln\n')
+    for (const bad of ['-', '(', '20', ' - ( ']) assert.equal(forgetMemory(bad), 0)
+    assert.equal(forgetMemory('Tee'), 1)
+  })
 })

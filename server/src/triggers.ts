@@ -34,7 +34,15 @@ const describeMails = (mails: NewMail[]) =>
   mails.map((m) => `- Von ${m.from} · Betreff: ${m.subject || '(ohne Betreff)'} · ${m.snippet.slice(0, 160)} (Mail-id ${m.id})`).join('\n')
 
 /** Prüft Gmail auf neue Mails im Posteingang und startet passende Routinen. */
-export async function checkGmail(): Promise<NewMail[]> {
+/** Läuft der Wächter schon (Takt und Rundgang gleichzeitig), bekommt der zweite Aufruf dasselbe Ergebnis, sonst feuern Mail-Routinen doppelt. */
+let gmailCheck: Promise<NewMail[]> | null = null
+
+export function checkGmail(): Promise<NewMail[]> {
+  gmailCheck ??= checkGmailNow().finally(() => (gmailCheck = null))
+  return gmailCheck
+}
+
+async function checkGmailNow(): Promise<NewMail[]> {
   const token = await appToken('gmail')
   if (!token) return []
   const api = googleApiFor(token)

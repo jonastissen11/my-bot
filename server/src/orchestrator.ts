@@ -168,6 +168,8 @@ export async function runRound(opts: {
       return
     }
 
+    // Wird der Arbeitsrechner gerade aktualisiert oder zurückgesetzt, erst warten: sonst liefe der Bot ohne Werkzeuge auf dem PC
+    await waitForMaintenance()
     const exec = await executorFor(bot.id)
     emit({ type: 'turn_start', botId: bot.id, name: bot.name, sandboxed: exec.sandboxed })
 
@@ -235,6 +237,8 @@ export async function runRound(opts: {
         .map((a) => (exec.sandboxed ? `${exec.cwd}/${INBOX}/${a.saved}` : join(exec.cwd, INBOX, a.saved)))
 
       // Hat der Bot schon etwas gezeigt? Dann darf ein fehlgeschlagenes Fortsetzen nicht neu gestartet werden.
+      // Stand des Gedächtnisses, den der Bot in diesem Lauf kennt; was andere währenddessen merken, bekommt er beim nächsten Mal
+      const knownMemory = memoryHash(bot.id)
       let streamed = false
       const attempt = (s: typeof session) => provider.run({
         prompt: promptFor(s),
@@ -299,6 +303,8 @@ export async function runRound(opts: {
       const actions = applyToolCalls(toolCalls.filter((c) => !failedCalls.has(c.id)), markers)
       notes.push(...markers.notes)
       sharedNotes.push(...markers.sharedNotes)
+      // Hat jemand anderes das Gedächtnis während des Laufs geändert? Dann bekommt der Bot es beim nächsten Mal neu
+      const othersUnchanged = memoryHash(bot.id) === knownMemory
       for (const f of actions.forgets) forgetMemory(f.text, f.shared ? undefined : bot.id)
       for (const note of notes) appendMemory(bot.id, note)
       for (const note of sharedNotes) appendUserMemory(note)
@@ -312,7 +318,7 @@ export async function runRound(opts: {
           model: bot.model,
           session_id: sessionId,
           header_hash: headerHash,
-          memory_hash: memoryHash(bot.id),
+          memory_hash: othersUnchanged ? memoryHash(bot.id) : knownMemory,
           cursor,
           turns: session && session.session_id === sessionId ? session.turns + 1 : 1,
         })

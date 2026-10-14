@@ -59,7 +59,8 @@ export function appendUserMemory(note: string): void {
  */
 export function forgetMemory(text: string, botId?: string): number {
   const needle = text.trim().toLowerCase()
-  if (!needle) return 0
+  // Zu kurze Stücke („-“, „(“, „20“) träfen fast jede Zeile (alle beginnen mit „- (Datum)“)
+  if (needle.replace(/[^\p{L}\p{N}]/gu, '').length < 3) return 0
   const lines = (botId ? readMemory(botId) : readUserMemory()).split('\n')
   const kept = lines.filter((line) => !line.toLowerCase().includes(needle))
   const removed = lines.length - kept.length

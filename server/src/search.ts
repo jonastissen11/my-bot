@@ -38,7 +38,7 @@ export function search(raw: string) {
     db
       .prepare(
         `SELECT m.*, c.title AS chat_title FROM messages m JOIN chats c ON c.id = m.chat_id
-         WHERE m.content LIKE ? ESCAPE '\\' AND ifnull(m.source, '') NOT LIKE 'answer:%' AND ifnull(m.source, '') NOT LIKE 'login:%'
+         WHERE m.content LIKE ? ESCAPE '\\' AND ifnull(m.source, '') NOT LIKE 'answer:%' AND ifnull(m.source, '') NOT LIKE 'login:%' AND ifnull(m.source, '') NOT LIKE 'auto:%'
          ORDER BY m.created_at DESC LIMIT ?`,
       )
       .all(pattern, LIMIT) as unknown as (Message & { chat_title: string })[]
