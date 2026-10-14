@@ -1030,7 +1030,7 @@ app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approv
           ? `Freigabe erteilt: ${approval.text}\n\nErgebnis (von My Bot ausgeführt): ${results}\nBestätige es kurz oder mach mit dem Rest weiter.`
           : `Freigabe erteilt: ${approval.text}\nBitte mach jetzt weiter.`
         : `Freigabe abgelehnt: ${approval.text}\nFühre das nicht aus. Schlage bei Bedarf eine Alternative vor.`
-    startRound({ chat, bots: botsOfChat(chat.id), content, userName: userName(), to: message.bot_id ?? undefined })
+    startRound({ chat, bots: botsOfChat(chat.id), content, source: `decision:${message.id}`, userName: userName(), to: message.bot_id ?? undefined })
     return { ok: true }
   },
 )

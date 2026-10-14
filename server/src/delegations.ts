@@ -71,7 +71,8 @@ function drain(chatId: string) {
   const bots = botsOfChat(chat.id)
   if (item.kind === 'resume') {
     if (!bots.some((b) => b.id === item.botId)) return drain(chatId)
-    startRound({ chat, bots, userName: userName(), to: item.botId })
+    // Hat der Auftraggeber zum Ergebnis nichts mehr zu sagen („[nichts]“), bleibt sein Chat ohne leere Nachricht
+    startRound({ chat, bots, userName: userName(), to: item.botId, quietIfNothing: true })
     return
   }
   const started = Date.now()
@@ -145,9 +146,14 @@ function deliverFollowUp(chatId: string) {
   const card = db.prepare('SELECT * FROM messages WHERE id = ?').get(f.cardId) as unknown as Message | undefined
   if (!card) return void followUps.delete(chatId)
   if (isOpenCard(card)) return // Jonas hat noch nicht entschieden
+  // Hat Jonas dem Empfänger danach selbst geschrieben, antwortet der Bot ihm: das bleibt im Chat sichtbar und geht nicht an den Auftraggeber
+  const typed = db
+    .prepare("SELECT rowid AS n FROM messages WHERE chat_id = ? AND author = 'user' AND source IS NULL AND rowid > (SELECT rowid FROM messages WHERE id = ?) ORDER BY rowid LIMIT 1")
+    .get(chatId, f.cardId) as { n: number } | undefined
   const replies = db
-    .prepare("SELECT * FROM messages WHERE chat_id = ? AND author = 'bot' AND bot_id = ? AND source IS NULL AND content != '' AND rowid > (SELECT rowid FROM messages WHERE id = ?) ORDER BY created_at, rowid")
-    .all(chatId, f.toId, f.cardId) as unknown as Message[]
+    .prepare("SELECT * FROM messages WHERE chat_id = ? AND author = 'bot' AND bot_id = ? AND source IS NULL AND content != '' AND rowid > (SELECT rowid FROM messages WHERE id = ?) AND rowid < ? ORDER BY created_at, rowid")
+    .all(chatId, f.toId, f.cardId, typed?.n ?? Number.MAX_SAFE_INTEGER) as unknown as Message[]
+  if (!replies.length && typed) return void followUps.delete(chatId)
   if (!replies.length) {
     // Noch kein Text, aber vielleicht schon die nächste Karte (z. B. erst Rückfrage, dann Freigabe): auf die warten
     const next = waitingCard(chatId, f.toId, card.created_at)

@@ -55,11 +55,50 @@ describe('Aufträge mit Freigabe dazwischen', () => {
     db.prepare('UPDATE messages SET approval = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(card.approval), status: 'approved' }), card.id)
     const chat = db.prepare("SELECT * FROM chats WHERE id = 'cb'").get() as any
     const bots = [db.prepare("SELECT * FROM bots WHERE id = 'b'").get() as any]
-    startRound({ chat, bots, content: 'Freigabe erteilt: Mail an Max senden', userName: 'Jonas', to: 'b' })
+    startRound({ chat, bots, content: 'Freigabe erteilt: Mail an Max senden', source: `decision:${card.id}`, userName: 'Jonas', to: 'b' })
     await idle()
     assert.deepEqual(results(), ['Fertig vorbereitet.', 'Mail ist raus.'])
     // Anna wurde zweimal geweckt: nach dem Zwischenstand und nach dem Ergebnis
     assert.equal(prompts.filter((p) => p.bot === 'Anna').length, 2)
+    delete providers.fake
+  })
+
+  it('schreibt Jonas dem Empfänger selbst, bleibt dessen Antwort bei Jonas und die Karte sichtbar', async () => {
+    db.prepare('DELETE FROM messages').run()
+    const prompts: string[] = []
+    providers.fake = {
+      id: 'fake',
+      label: 'Fake',
+      models: async () => [],
+      status: async () => ({ ok: true, detail: '' }),
+      async run({ prompt, onDelta }) {
+        prompts.push(prompt)
+        const text = prompt.startsWith('Du bist Bernd')
+          ? prompt.includes('Ich sehe nichts')
+            ? 'Sorry, hier ist die Freigabe noch einmal. <approve>Mail an Max senden</approve>'
+            : 'Fertig vorbereitet. <approve>Mail an Max senden</approve>'
+          : '[nichts]'
+        onDelta(text)
+        return text
+      },
+    }
+    delegate({ fromId: 'a', toId: 'b', task: 'Schick Max die Mail', originChatId: 'ca' })
+    await idle()
+    for (let i = 0; i < 100 && !prompts.some((p) => p.startsWith('Du bist Anna')); i++) await new Promise((r) => setTimeout(r, 20))
+    await idle()
+    // Die Antwort an Anna trägt die Freigabe-Karte; Anna hat dazu nichts zu sagen und hinterlässt keine leere Nachricht
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = 'ca' AND author = 'bot' AND source IS NULL").get() as { n: number }).n, 0)
+    const first = db.prepare("SELECT id, approval, source FROM messages WHERE chat_id = 'cb' AND approval IS NOT NULL").get() as { id: string; approval: string; source: string }
+    assert.equal(first.source, 'reply:a')
+    // Die Karte wird zur Seite gelegt (wie bei einer neuen Anmeldung), Jonas schreibt Bernd direkt
+    db.prepare('UPDATE messages SET approval = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(first.approval), status: 'rejected' }), first.id)
+    const chat = db.prepare("SELECT * FROM chats WHERE id = 'cb'").get() as any
+    const bots = [db.prepare("SELECT * FROM bots WHERE id = 'b'").get() as any]
+    startRound({ chat, bots, content: 'Ich sehe nichts', userName: 'Jonas', to: 'b' })
+    await idle()
+    const answer = db.prepare("SELECT source FROM messages WHERE chat_id = 'cb' AND content LIKE 'Sorry%'").get() as { source: string | null }
+    assert.equal(answer.source, null)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM messages WHERE chat_id = 'ca' AND content LIKE 'Sorry%'").get() as { n: number }).n, 0)
     delete providers.fake
   })
 })

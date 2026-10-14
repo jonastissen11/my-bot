@@ -686,11 +686,15 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     }
     // Gespräch zwischen Bots (Auftrag, Antwort): im Chat nur eine Zeile wie bei Grok Bot, der Inhalt steht im Gespräch „A ⇄ B“
     const pairLine = (label: string, other: Bot | undefined, a: string | null | undefined, b: string | undefined) =>
-      rows.push(<BotLinkLine key={m.id} label={label} bot={other} onClick={a && b ? () => onOpenPair(a, b) : undefined} />)
+      rows.push(<BotLinkLine key={`link-${m.id}`} label={label} bot={other} onClick={a && b ? () => onOpenPair(a, b) : undefined} />)
     const task = /^task:(.+)$/.exec(m.source ?? '')
     if (task) return void pairLine('Nachricht von', allBots.find((b) => b.id === task[1]), task[1], bots[0]?.id)
     const reply = /^reply:(.+)$/.exec(m.source ?? '')
-    if (reply) return void pairLine('Antwort gesendet', allBots.find((b) => b.id === reply[1]), m.bot_id, reply[1])
+    if (reply) {
+      pairLine('Antwort gesendet', allBots.find((b) => b.id === reply[1]), m.bot_id, reply[1])
+      // Hängt an der Antwort eine Karte für dich (Anmeldung, Rückfrage, Freigabe), muss sie trotzdem hier zu sehen sein
+      if (!m.login && !m.question && !m.approval) return
+    }
     const result = /^result:(.+)$/.exec(m.source ?? '')
     if (result) return void pairLine('Antwort von', allBots.find((b) => b.id === m.bot_id), m.bot_id, result[1])
     const inbound = /^from-bot:([^:]+):(\d)$/.exec(m.source ?? '')
@@ -739,7 +743,27 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         ))}
       </div>
     )
-    const body = (
+    const approvalCard = approval && (
+      <div className={`approval ${approval.status}`}>
+        <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.rule ? 'Automatisch erlaubt ✓' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
+        {approval.rule && <div className="approval-rule">Regel: {approval.rule}</div>}
+        <div className="approval-text">{approval.text}</div>
+        {approval.result && <div className="approval-result">{approval.result}</div>}
+        {approval.status === 'pending' && (
+          <div className="approval-actions">
+            <button className="pill-btn on" disabled={busy} onClick={() => decide(m, 'approve')}>Genehmigen</button>
+            <button className="pill-btn" disabled={busy} onClick={() => decide(m, 'reject')}>Ablehnen</button>
+          </div>
+        )}
+      </div>
+    )
+    const body = reply ? (
+      <>
+        {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
+        {login && <LoginCard messageId={m.id} login={login} bot={bot} />}
+        {approval && approvalCard}
+      </>
+    ) : (
       <>
         {announcement && announcement !== m.content.trim() && (
           <div className="bubble-row">
@@ -762,20 +786,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           </button>
         )}
         {reactionRow}
-        {approval && (
-          <div className={`approval ${approval.status}`}>
-            <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.rule ? 'Automatisch erlaubt ✓' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
-            {approval.rule && <div className="approval-rule">Regel: {approval.rule}</div>}
-            <div className="approval-text">{approval.text}</div>
-            {approval.result && <div className="approval-result">{approval.result}</div>}
-            {approval.status === 'pending' && (
-              <div className="approval-actions">
-                <button className="pill-btn on" disabled={busy} onClick={() => decide(m, 'approve')}>Genehmigen</button>
-                <button className="pill-btn" disabled={busy} onClick={() => decide(m, 'reject')}>Ablehnen</button>
-              </div>
-            )}
-          </div>
-        )}
+        {approval && approvalCard}
       </>
     )
 
@@ -836,6 +847,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       )
     } else {
       rows.push(botLine(m.id, bot, !samePrev, !sameNext, body))
+      if (reply) return // Schritte stehen im Gespräch mit dem Teammate
       for (const step of lines) rows.push(<ActionLine key={step.id + m.id} line={step.line!} onOpenRoutine={openRoutine} />)
       for (const step of sends) {
         const target = allBots.find((b) => b.id === step.botId)
