@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
 const { db } = await import('../src/db.js')
-const { matchApprovalRule, setSetting } = await import('../src/settings.js')
+const { mailFitsRule, matchApprovalRule, setSetting } = await import('../src/settings.js')
 const { promptHeader } = await import('../src/prompt.js')
 const { applyToolCalls, toolSpecs } = await import('../src/tools.js')
 const { extractMarkers } = await import('../src/memory.js')
@@ -60,5 +60,17 @@ describe('Freigabe-Regeln: „erst fragen“ erlaubt nie automatisch', () => {
     for (const line of ['Mails an andere immer erst fragen', 'Termine nie ohne mich löschen', 'Keine Mails an Kunden']) assert.equal(matchApprovalRule(line, rules), null)
     assert.equal(matchApprovalRule('Mails an mich selbst ohne zu fragen senden', rules), 'Mails an mich selbst ohne zu fragen senden')
     assert.equal(matchApprovalRule('Termine löschen immer erst fragen', RULES), null)
+  })
+})
+
+describe('Freigabe-Regeln: Mail muss zur Regel passen', () => {
+  it('„an mich selbst“ nur an die eigene Adresse, genannte Namen und Adressen passen', () => {
+    assert.equal(mailFitsRule(['jonas@gmail.com'], 'Mails an mich selbst immer erlauben', 'jonas@gmail.com'), true)
+    assert.equal(mailFitsRule(['fremd@example.com'], 'Mails an mich selbst immer erlauben', 'jonas@gmail.com'), false)
+    assert.equal(mailFitsRule(['jonas@gmail.com', 'fremd@example.com'], 'Mails an mich selbst immer erlauben', 'jonas@gmail.com'), false)
+    assert.equal(mailFitsRule(['jonas@gmail.com'], 'Mails an mich selbst immer erlauben', null), false)
+    assert.equal(mailFitsRule(['Peter Müller <peter.mueller@firma.de>'], 'Antworten an Peter dürfen ohne Nachfrage raus.', 'jonas@gmail.com'), true)
+    assert.equal(mailFitsRule(['anna@firma.de'], 'Antworten an Peter dürfen ohne Nachfrage raus.', 'jonas@gmail.com'), false)
+    assert.equal(mailFitsRule(['team@verein.de'], 'Mails an team@verein.de immer erlauben', null), true)
   })
 })

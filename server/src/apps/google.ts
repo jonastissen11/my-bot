@@ -108,6 +108,16 @@ export async function eventTitle(token: string, id: string, kalender?: string): 
 }
 
 /** Führt eine freigegebene Aktion aus und liefert eine kurze Rückmeldung für den Bot. */
+/** Adresse des verbundenen Gmail-Kontos (für Freigabe-Regeln wie „Mails an mich selbst“); null, wenn unbekannt. */
+export async function gmailAddress(token: string): Promise<string | null> {
+  try {
+    const profile = await lib.googleApi(token, apiBase())('GET', '/gmail/v1/users/me/profile')
+    return typeof profile?.emailAddress === 'string' ? profile.emailAddress.toLowerCase() : null
+  } catch {
+    return null
+  }
+}
+
 export async function runAction(a: ApprovalAction, token: (appId: string) => Promise<string | null>): Promise<{ ok: boolean; text: string }> {
   const appId = a.type === 'mail' ? 'gmail' : 'gcal'
   const t = await token(appId)

@@ -13,9 +13,9 @@ import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
-import { approvalRules, getSetting, matchApprovalRule, rememberModel } from './settings.js'
+import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
-import { describeAction, eventTitle, runAction, type ApprovalAction } from './apps/google.js'
+import { describeAction, eventTitle, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
 import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
 import { waitForMaintenance } from './maintenance.js'
@@ -415,6 +415,16 @@ export async function runRound(opts: {
       // Freigabe-Regeln: Beruft sich der Bot bei jeder Aktion auf eine Regel, die wirklich so in den Einstellungen steht,
       // führt My Bot sie gleich aus und weckt ihn mit dem Ergebnis, statt Jonas zu fragen.
       const autoRules = !markers.approvals.length && actions.approvals.length ? actions.approvals.map((a) => (a.regel ? matchApprovalRule(a.regel) : null)) : []
+      // Bei Mails muss die Regel auch zu den Empfängern passen (eigene Adresse oder in der Regel genannt)
+      if (autoRules.length && autoRules.every(Boolean) && actions.approvals.some((a) => a.type === 'mail')) {
+        const token = await appToken('gmail')
+        const own = token ? await gmailAddress(token) : null
+        actions.approvals.forEach((a, i) => {
+          if (a.type !== 'mail') return
+          const recipients = [a.mail.an, a.mail.cc ?? ''].join(',').split(',').filter((r) => r.trim())
+          if (!mailFitsRule(recipients, autoRules[i]!, own)) autoRules[i] = null
+        })
+      }
       let autoApproval: { rule: string; result: string; content: string } | null = null
       if (autoRules.length && autoRules.every(Boolean)) {
         const done = []
