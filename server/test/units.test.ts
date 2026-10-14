@@ -684,6 +684,18 @@ describe('Durchgehende Gespräche', async () => {
     assert.ok(full.indexOf('# Dein Gedächtnis') < full.indexOf('# So arbeitest du'))
     assert.ok(full.indexOf('# Bisheriges Gespräch') < full.indexOf('Jetzt ist'))
   })
+
+  it('wie bei Grok Bot: kurze Ankündigung, Mails als Entwurf, Teammates in der Gruppe per @Name', () => {
+    const opts = { bot, others: [], team: [], history: [], botNames: new Map(), userName: 'Jonas', sandboxed: true, cwd: '/w', apps: [] as string[] }
+    assert.match(promptHeader(opts), /beginne mit genau einem kurzen Satz/)
+    assert.match(promptHeader(opts), /kein Postfach verbunden.*„Text hier im Chat“, „Gmail verbinden“ und „Lieber nicht“/)
+    const gmail = promptHeader({ ...opts, apps: ['Gmail'] })
+    assert.match(gmail, /Mails schreibst du als Entwurf \(gmail_entwurf\)/)
+    assert.doesNotMatch(gmail, /kein Postfach verbunden/)
+    const other = db.prepare("SELECT * FROM bots WHERE id = 's-other'").get() as any
+    assert.match(promptHeader({ ...opts, others: [other] }), /der hier im Chat ist, sprich ihn mit @Name an/)
+    assert.doesNotMatch(promptHeader({ ...opts, others: [other], sandboxed: false }), /der hier im Chat ist/)
+  })
 })
 
 describe('Ereignis-Routinen und Hauptbot', async () => {

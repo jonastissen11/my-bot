@@ -165,8 +165,12 @@ async function startContainer(): Promise<void> {
   if (code !== 0) throw new Error('Container ließ sich nicht erstellen')
 }
 
-/** Baut bei Bedarf das Image und startet den Container. Läuft im Hintergrund; der Fortschritt steht in computerStatus().log. */
-export async function setupComputer(rebuild = false): Promise<void> {
+/**
+ * Baut bei Bedarf das Image und startet den Container. Läuft im Hintergrund; der Fortschritt steht in computerStatus().log.
+ * fresh: Image komplett neu, mit aktuellem Grundsystem (Aktualisieren). reset: Container aus dem vorhandenen Image neu
+ * erstellen (Zurücksetzen). Dateien der Bots, Logins und Browser-Profile liegen außerhalb des Containers und bleiben.
+ */
+export async function setupComputer(rebuild = false, opts: { fresh?: boolean; reset?: boolean } = {}): Promise<void> {
   if (busy) return
   busy = true
   lastError = ''
@@ -177,9 +181,12 @@ export async function setupComputer(rebuild = false): Promise<void> {
     // Das alte Image merken, um es nach dem Neubau zu löschen (sonst bleiben mehrere GB als Datenmüll liegen)
     const oldImage = rebuild ? (await docker(['image', 'inspect', '-f', '{{.Id}}', IMAGE])).stdout.trim() : ''
     if (rebuild || !(await imageExists())) {
-      addLog('Baue Image (das dauert beim ersten Mal einige Minuten) …')
-      if ((await dockerLogged(['build', '-t', IMAGE, BUILD_CONTEXT])) !== 0) throw new Error('Image konnte nicht gebaut werden')
+      addLog(opts.fresh ? 'Baue alles neu, mit aktuellem Grundsystem (das dauert einige Minuten) …' : 'Baue Image (das dauert beim ersten Mal einige Minuten) …')
+      if ((await dockerLogged(['build', ...(opts.fresh ? ['--pull', '--no-cache'] : []), '-t', IMAGE, BUILD_CONTEXT])) !== 0) throw new Error('Image konnte nicht gebaut werden')
       if (rebuild) await docker(['rm', '-f', CONTAINER])
+    } else if (opts.reset) {
+      addLog('Setze Arbeitsrechner zurück …')
+      await docker(['rm', '-f', CONTAINER])
     }
     await startContainer()
     if (oldImage) {

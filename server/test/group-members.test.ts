@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
 const { db } = await import('../src/db.js')
-const { botsOfChat, setGroupMember } = await import('../src/chats.js')
+const { botsOfChat, replaceGroupMember, setGroupMember } = await import('../src/chats.js')
 
 const bot = (id: string, name: string, at: number) =>
   db.prepare("INSERT INTO bots (id, name, provider, created_at) VALUES (?, ?, 'claude', ?)").run(id, name, at)
@@ -52,6 +52,18 @@ describe('Gruppen-Mitglieder', () => {
     assert.deepEqual(names('d1'), ['Peter'])
     assert.equal(setGroupMember('g2', 'gibt-es-nicht', true), 'Bot nicht gefunden')
     assert.equal(setGroupMember('fehlt', 'm-peter', true), 'Chat nicht gefunden')
+  })
+
+  it('ersetzt einen Teammate durch einen anderen, auch in einer Zweiergruppe', () => {
+    chat('g4', 'Peter, Sofia', 'group', ['m-peter', 'm-sofia'])
+    assert.equal(replaceGroupMember('g4', 'm-peter', 'm-otto'), null)
+    assert.deepEqual(names('g4'), ['Sofia', 'Otto'])
+    assert.equal(title('g4'), 'Sofia, Otto')
+    assert.match(replaceGroupMember('g4', 'm-sofia', 'm-otto') ?? '', /schon in der Gruppe/)
+    assert.match(replaceGroupMember('g4', 'm-peter', 'm-peter') ?? '', /nicht in der Gruppe/)
+    assert.equal(replaceGroupMember('g4', 'm-sofia', 'gibt-es-nicht'), 'Bot nicht gefunden')
+    assert.ok(replaceGroupMember('d1', 'm-peter', 'm-otto'))
+    assert.deepEqual(names('g4'), ['Sofia', 'Otto'])
   })
 
   it('doppeltes Hinzufügen schadet nicht', () => {

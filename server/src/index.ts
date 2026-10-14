@@ -8,12 +8,13 @@ import { db, type Bot, type Chat, type Message, type Routine, type Section } fro
 import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, readUserMemory, workspaceDir, writeMemory, writeUserMemory } from './memory.js'
 import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
-import { createRoutine, routineView, updateRoutine } from './routines.js'
+import { maintenanceRunning, underMaintenance } from './maintenance.js'
+import { createRoutine, rescheduleClockRoutines, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
-import { rememberedModel, setSetting, userName } from './settings.js'
+import { accentColor, applyTimeZone, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
@@ -27,7 +28,7 @@ import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAp
 import { setDisabledTools } from './apps/tools.js'
 import { runAction, type ApprovalAction } from './apps/google.js'
 import { appIcon } from './apps/icons.js'
-import { botsOfChat, dmChatOf, setGroupMember } from './chats.js'
+import { botsOfChat, dmChatOf, replaceGroupMember, setGroupMember } from './chats.js'
 import {
   MAX_FILES_PER_MESSAGE, MAX_UPLOAD_BYTES, cleanupOldUploads, deliver, isAttached, isInline, mimeOf, removeChatUploads,
   removeUpload, resolveBotFile, saveUpload, uploadFile, uploadInfo, type Attachment,
@@ -195,11 +196,32 @@ app.post('/api/logout', async (req, reply) => {
 
 // ---------- Einstellungen ----------
 
-const settingsView = () => ({ userName: userName(), primaryBotId: primaryBotId(), proactiveMinutes: proactiveMinutes() })
+const settingsView = () => ({
+  userName: userName(),
+  primaryBotId: primaryBotId(),
+  proactiveMinutes: proactiveMinutes(),
+  accentColor: accentColor(),
+  timeZone: timeZone(),
+  systemTimeZone,
+})
 
 app.get('/api/settings', async () => settingsView())
 
-app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number } }>('/api/settings', async (req, reply) => {
+app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string } }>('/api/settings', async (req, reply) => {
+  const accent = req.body?.accentColor
+  if (accent !== undefined) {
+    if (typeof accent !== 'string' || !validAccentColor(accent)) return reply.code(400).send({ error: 'Unbekannte Farbe' })
+    setSetting('accentColor', accent.toLowerCase())
+  }
+  const tz = req.body?.timeZone
+  if (tz !== undefined) {
+    if (typeof tz !== 'string' || !validTimeZone(tz)) return reply.code(400).send({ error: 'Unbekannte Zeitzone' })
+    if (tz !== timeZone()) {
+      setSetting('timeZone', tz)
+      applyTimeZone()
+      rescheduleClockRoutines()
+    }
+  }
   const name = req.body?.userName?.trim()
   if (name !== undefined) {
     if (!name || name.length > 40) return reply.code(400).send({ error: 'Der Name darf nicht leer und höchstens 40 Zeichen lang sein' })
@@ -398,6 +420,20 @@ app.post<{ Params: { id: string } }>('/api/bots/:id/screen', async (req, reply) 
   } catch (e) {
     return reply.code(503).send({ error: e instanceof Error ? e.message : String(e) })
   }
+})
+
+/**
+ * Arbeitsrechner zurücksetzen (Container sauber neu aus dem Image) oder mit update komplett neu bauen, wie bei Grok Bot.
+ * Nur, wenn kein Bot arbeitet; neue Läufe warten währenddessen. Danach holt My Bot die neuesten KI-Programme wieder herein.
+ */
+app.post<{ Body: { update?: boolean } }>('/api/computer/reset', async (req, reply) => {
+  if (runningChatIds().length > 0) return reply.code(409).send({ error: 'Gerade arbeitet ein Bot. Bitte warte, bis er fertig ist.' })
+  if ((await computerStatus()).busy || maintenanceRunning()) return reply.code(409).send({ error: 'Am Arbeitsrechner läuft schon etwas. Bitte kurz warten.' })
+  const update = !!req.body?.update
+  void underMaintenance(() => setupComputer(update, update ? { fresh: true } : { reset: true }))
+    .then(() => runUpdatesOnce({ quiet: true }))
+    .catch((e) => console.warn('Arbeitsrechner zurücksetzen:', e instanceof Error ? e.message : e))
+  return { ok: true }
 })
 
 app.post('/api/computer/restart', async () => {
@@ -797,6 +833,14 @@ app.post<{ Params: { id: string }; Body: { botId?: string } }>('/api/chats/:id/b
 app.delete<{ Params: { id: string; botId: string } }>('/api/chats/:id/bots/:botId', async (req, reply) => {
   if (isRunning(req.params.id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
   const error = setGroupMember(req.params.id, req.params.botId, false)
+  if (error) return reply.code(400).send({ error })
+  return { ok: true }
+})
+
+/** Teammate einer Gruppe durch einen anderen ersetzen (Rechtsklick → „Durch anderen Bot ersetzen“). */
+app.put<{ Params: { id: string; botId: string }; Body: { botId?: string } }>('/api/chats/:id/bots/:botId', async (req, reply) => {
+  if (isRunning(req.params.id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
+  const error = replaceGroupMember(req.params.id, req.params.botId, req.body?.botId ?? '')
   if (error) return reply.code(400).send({ error })
   return { ok: true }
 })

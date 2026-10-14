@@ -134,7 +134,8 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .msg, .bubble-row, .bubble { min-width: 0; max-width: 100%; }
 .msg > *, .msg.bot.grouped > * { min-width: 0; }
 .bubble table { display: block; max-width: 100%; overflow-x: auto; }
-.msg.user .bubble { background: var(--bubble-user); }
+.msg.user .bubble { background: var(--chat-color, var(--bubble-user)); color: var(--chat-on, var(--text)); }
+.msg.user .bubble a { color: inherit; text-decoration: underline; }
 .bubble > :first-child { margin-top: 0; }
 .bubble > :last-child { margin-bottom: 0; }
 .bubble p { margin: 8px 0; }
@@ -422,6 +423,15 @@ button.me:hover { filter: brightness(1.15); }
 .bot-link button:disabled { cursor: default; }
 .bot-link.failed { color: #ff9a9e; }
 .bot-link-name { font-weight: 500; }
+.action-line { margin: -6px 0; }
+.action-line svg { opacity: .8; }
+/* Quellen-Kärtchen unter Antworten aus dem Internet (wie bei Grok Bot) */
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.source-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 10px 4px 7px; border-radius: 999px; background: var(--bubble); color: var(--muted); font-size: 12.5px; text-decoration: none; }
+.source-chip:hover { color: var(--text); background: #2f2f33; }
+.source-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-chip img { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.source-letter { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 3px; background: #4a4a50; color: #fff; font-size: 9px; font-weight: 700; flex: none; }
 .title-pill.static { cursor: default; }
 .title-pill.static:hover { background: #151516; }
 .pair-arrow { color: var(--muted); font-size: 15px; margin: 0 2px; }
@@ -960,3 +970,18 @@ input.switch:checked::after { transform: translateX(16px); }
 
 /* Routine kam später als geplant */
 .routine-late { font-size: 12px; color: var(--muted); text-align: center; margin-top: 4px; }
+
+/* Akzentfarbe (Einstellungen → Allgemein) */
+.accent-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.accent-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; padding: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
+.accent-swatch.standard { background: linear-gradient(135deg, #fff 0 50%, #0a84ff 50% 100%); }
+.accent-swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg, #101011) inset; }
+html.has-accent .pill-btn.on,
+html.has-accent .actions button:not(.secondary),
+html.has-accent .dialog > button,
+html.has-accent .send:not(:disabled):not(.stop) { background: var(--accent); color: var(--accent-on); }
+html.has-accent input.switch:checked { background: var(--accent); }
+html.has-accent .unread { background: var(--accent); }
+html.has-accent .msg.bot .bubble a { color: var(--accent); }
+html.has-accent .segmented button.on { background: var(--accent); color: var(--accent-on); }
+.menu-title { padding: 6px 10px 4px; font-size: 12px; color: var(--muted); }

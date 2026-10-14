@@ -48,3 +48,28 @@ export function setGroupMember(chatId: string, botId: string, member: boolean): 
   if (chat.title === autoTitle(before)) db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(autoTitle(botsOfChat(chatId)), chatId)
   return null
 }
+
+/**
+ * Ersetzt einen Teammate der Gruppe durch einen anderen (Rechtsklick → „Durch anderen Bot ersetzen“, wie bei Grok Bot).
+ * Der neue übernimmt den Platz, die Gruppe behält ihre Größe. Gibt bei Problemen eine Fehlermeldung zurück, sonst null.
+ */
+export function replaceGroupMember(chatId: string, oldId: string, newId: string): string | null {
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId) as unknown as Chat | undefined
+  if (!chat) return 'Chat nicht gefunden'
+  if (chat.kind !== 'group') return 'Nur in Gruppen lassen sich Teammates ersetzen'
+  if (!db.prepare('SELECT id FROM bots WHERE id = ?').get(newId)) return 'Bot nicht gefunden'
+  const before = botsOfChat(chatId)
+  if (!before.some((b) => b.id === oldId)) return 'Dieser Teammate ist nicht in der Gruppe'
+  if (before.some((b) => b.id === newId)) return 'Dieser Teammate ist schon in der Gruppe'
+  db.exec('BEGIN')
+  try {
+    db.prepare('DELETE FROM chat_bots WHERE chat_id = ? AND bot_id = ?').run(chatId, oldId)
+    db.prepare('INSERT INTO chat_bots (chat_id, bot_id) VALUES (?,?)').run(chatId, newId)
+    if (chat.title === autoTitle(before)) db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(autoTitle(botsOfChat(chatId)), chatId)
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+  return null
+}

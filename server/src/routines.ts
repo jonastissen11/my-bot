@@ -92,6 +92,16 @@ export function updateRoutine(
   return db.prepare('SELECT * FROM routines WHERE id = ?').get(id) as unknown as Routine
 }
 
+/** Nach einem Wechsel der Zeitzone: Routinen mit Uhrzeit laufen wieder zur eingestellten Ortszeit. */
+export function rescheduleClockRoutines(): void {
+  for (const r of db.prepare('SELECT * FROM routines WHERE enabled = 1').all() as unknown as Routine[]) {
+    const schedule = parseSchedule(r)
+    if (schedule.type !== 'daily' && schedule.type !== 'once') continue
+    db.prepare('UPDATE routines SET next_run_at = ? WHERE id = ?').run(nextRun(schedule), r.id)
+  }
+  changed()
+}
+
 /** Was ein Bot mit einer seiner Routinen tun will (Werkzeug routine_aendern). */
 export interface RoutineEdit {
   name: string

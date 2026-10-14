@@ -85,6 +85,71 @@ function BotLinkLine({ label, bot, failed, title, onClick }: { label: string; bo
   )
 }
 
+/** Zeile für eine Aktion des Bots, wie bei Grok Bot: „Routine erstellt ⟳ Name“ (antippen öffnet die Routine), „Umbenannt in Name“. */
+function ActionLine({ line, onOpenRoutine }: { line: NonNullable<Step['line']>; onOpenRoutine: (name: string) => void }) {
+  const open = line.routine && line.name ? () => onOpenRoutine(line.name as string) : undefined
+  return (
+    <div className="bot-link action-line">
+      <button onClick={open} disabled={!open} title={open ? 'Routine ansehen' : undefined}>
+        <span>{line.text}</span>
+        {line.routine && <RoutineIcon />}
+        {line.name && <span className="bot-link-name">{line.name}</span>}
+      </button>
+    </div>
+  )
+}
+
+/** Höchstens so viele Quellen-Kärtchen unter einer Antwort. */
+const MAX_SOURCES = 6
+
+/** Webseiten, die eine Antwort als Links nennt (eine pro Seite), für die Quellen-Kärtchen. */
+export function sourcesOf(text: string): { url: string; host: string }[] {
+  const seen = new Set<string>()
+  const out: { url: string; host: string }[] = []
+  for (const m of text.matchAll(/\]\((https?:\/\/[^\s)]+)\)|<(https?:\/\/[^\s>]+)>|(?<![(<\w])(https?:\/\/[^\s<>()\]]+[^\s<>()\].,;:!?'"])/g)) {
+    const url = m[1] ?? m[2] ?? m[3]
+    let host = ''
+    try {
+      host = new URL(url).hostname.replace(/^www\./, '')
+    } catch {
+      continue
+    }
+    if (!host || seen.has(host)) continue
+    seen.add(host)
+    out.push({ url, host })
+    if (out.length >= MAX_SOURCES) break
+  }
+  return out
+}
+
+/** Kleine Kärtchen mit Logo der Webseite unter Antworten aus dem Internet (wie bei Grok Bot). */
+function SourceChips({ sources }: { sources: { url: string; host: string }[] }) {
+  return (
+    <div className="sources">
+      {sources.map((s) => (
+        <a key={s.host} className="source-chip" href={s.url} target="_blank" rel="noreferrer" title={s.url}>
+          <SourceIcon host={s.host} />
+          <span>{s.host}</span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+/** Logo der Webseite (ihr eigenes favicon); lädt es nicht, steht dort der Anfangsbuchstabe. */
+function SourceIcon({ host }: { host: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <span className="source-letter">{host[0]?.toUpperCase()}</span>
+  return <img src={`https://${host}/favicon.ico`} alt="" width={14} height={14} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+}
+
+/** Die kurze Ankündigung, mit der ein Bot seine Arbeit beginnt („Ich schau nach.“); lange Zwischentexte zählen nicht. */
+const MAX_ANNOUNCEMENT = 200
+export const announcementOf = (steps: Step[]) => {
+  const first = steps.find((s) => s.id === 'note-1')?.title.trim()
+  return first && first.length <= MAX_ANNOUNCEMENT ? first : ''
+}
+
 /** Eine Datei in der Eingabe: wird sofort hochgeladen und beim Senden an die Nachricht gehängt. */
 interface Pending {
   key: string
@@ -168,6 +233,8 @@ interface Speaker {
   text: string
   /** Was der Bot gerade tut (letzter Arbeitsschritt), für die Live-Zeile unter der Blase. */
   activity?: string
+  /** Seine kurze Ankündigung vor der Arbeit („Ich schau nach.“), bleibt während der Arbeit stehen. */
+  announcement?: string
 }
 
 const basename = (path: string) => path.split('/').filter(Boolean).pop() ?? path
@@ -369,7 +436,14 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       switch (e.type) {
         case 'snapshot':
           setRunning(e.running)
-          setSpeaker(e.speaker && { botId: e.speaker.botId, text: e.speaker.text, activity: e.speaker.steps.length ? activityText(e.speaker.steps[e.speaker.steps.length - 1]) : undefined })
+          setSpeaker(
+            e.speaker && {
+              botId: e.speaker.botId,
+              text: e.speaker.text,
+              activity: e.speaker.steps.length ? activityText(e.speaker.steps[e.speaker.steps.length - 1]) : undefined,
+              announcement: announcementOf(e.speaker.steps) || undefined,
+            },
+          )
           load()
           break
         case 'start':
@@ -387,7 +461,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           break
         case 'step':
           // Arbeitsschritte selbst stehen im Reiter „Computer“; im Chat nur eine Zeile, was der Bot gerade tut.
-          setSpeaker((sp) => (sp ? { ...sp, activity: activityText(e.step) } : { botId: e.botId, text: '', activity: activityText(e.step) }))
+          // Der erste Zwischentext ist die Ankündigung („Ich schau nach.“): Sie bleibt als eigene Blase stehen statt als Live-Zeile.
+          setSpeaker((sp) => {
+            const announcement = announcementOf([e.step])
+            if (announcement) return { ...(sp ?? { botId: e.botId, text: '' }), announcement }
+            return sp ? { ...sp, activity: activityText(e.step) } : { botId: e.botId, text: '', activity: activityText(e.step) }
+          })
           break
         case 'turn_done':
           setSpeaker(null)
@@ -617,7 +696,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     }
     const files = parseAttachments(m)
     const userFiles = m.author === 'user' ? files : []
-    const sends = parseSteps(m).filter((s) => s.kind === 'send')
+    const steps = m.author === 'bot' ? parseSteps(m) : []
+    const sends = steps.filter((s) => s.kind === 'send')
+    const lines = steps.filter((s) => s.line && s.status === 'done')
+    const announcement = announcementOf(steps)
+    // Quellen-Kärtchen nur unter Antworten, für die der Bot im Internet war
+    const sources = steps.some((s) => s.kind === 'web') ? sourcesOf(m.content) : []
     const approval = parseApproval(m)
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
@@ -644,12 +728,18 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     )
     const body = (
       <>
+        {announcement && announcement !== m.content.trim() && (
+          <div className="bubble-row">
+            <div className="bubble"><Rich text={announcement} bots={bots} /></div>
+          </div>
+        )}
         {m.content && (
           <div className="bubble-row" id={`msg-${m.id}`} {...msgHandlers(m)}>
             <div className="bubble"><Rich text={m.content} bots={bots} fileBot={m.author === 'bot' ? m.bot_id : null} /></div>
             {actions}
           </div>
         )}
+        {sources.length > 0 && <SourceChips sources={sources} />}
         {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
         {login && <LoginCard messageId={m.id} login={login} bot={bot} />}
@@ -732,6 +822,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       )
     } else {
       rows.push(botLine(m.id, bot, !samePrev, !sameNext, body))
+      for (const step of lines) rows.push(<ActionLine key={step.id + m.id} line={step.line!} onOpenRoutine={openRoutine} />)
       for (const step of sends) {
         const target = allBots.find((b) => b.id === step.botId)
         rows.push(
@@ -753,7 +844,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   return (
     <div
       className="chat"
-      // Apple-Look: deine Sprechblasen in der Farbe des Bots (im Gruppenchat Systemblau)
+      // Deine Sprechblasen in der Farbe des Bots, wie bei Grok Bot (im Gruppenchat neutral bzw. im Apple-Look Systemblau)
       style={!group && bots[0] ? ({ '--chat-color': botColor(bots[0]), '--chat-on': textOn(botColor(bots[0])) } as React.CSSProperties) : undefined}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
@@ -797,6 +888,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               true,
               true,
               <>
+                {speaker?.announcement && (
+                  <div className="bubble-row">
+                    <div className="bubble"><Rich text={speaker.announcement} bots={bots} /></div>
+                  </div>
+                )}
                 <div className="bubble-row">
                   <div className="bubble">
                     {speaker?.text ? <Rich text={speaker.text} bots={bots} /> : <span className="typing"><i /><i /><i /></span>}

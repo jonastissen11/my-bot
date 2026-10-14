@@ -39,6 +39,8 @@ export interface Step {
   botId?: string
   output?: string
   status: 'running' | 'done' | 'error'
+  /** Zeile im Chat für eine Aktion des Bots, z. B. „Routine erstellt ⟳ Name“ (routine: Name öffnet die Routine). */
+  line?: { text: string; name?: string; routine?: boolean }
 }
 export interface Message {
   id: string
@@ -297,6 +299,12 @@ export interface Settings {
   primaryBotId: string | null
   /** Wie oft der Hauptbot mitdenkt (Rundgang), in Minuten; 0 = aus */
   proactiveMinutes: number
+  /** Akzentfarbe der Oberfläche (#rrggbb), leer = Standard */
+  accentColor: string
+  /** Eigene Zeitzone für Routinen und Uhrzeit der Bots, leer = die des Servers */
+  timeZone: string
+  /** Zeitzone des Servers (für „Automatisch“) */
+  systemTimeZone: string
 }
 export type Schedule =
   | { type: 'interval'; minutes: number }
@@ -393,6 +401,7 @@ export const api = {
   computer: () => request<ComputerStatus>('/computer'),
   setupComputer: (rebuild = false) => request<unknown>('/computer/setup', json('POST', { rebuild })),
   restartComputer: () => request<unknown>('/computer/restart', { method: 'POST' }),
+  resetComputer: (update = false) => request<unknown>('/computer/reset', json('POST', { update })),
   screen: (botId: string) => request<{ slot: number; password: string }>(`/bots/${botId}/screen`, { method: 'POST' }),
   botThread: (a: string, b: string) => request<BotThreadMessage[]>(`/bots/${a}/with/${b}`),
   sharedFiles: () => request<WorkspaceFile[]>('/shared/files'),
@@ -433,6 +442,7 @@ export const api = {
   deleteChat: (id: string) => request<unknown>(`/chats/${id}`, { method: 'DELETE' }),
   addGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots`, json('POST', { botId })),
   removeGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, { method: 'DELETE' }),
+  replaceGroupBot: (chatId: string, botId: string, newBotId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, json('PUT', { botId: newBotId })),
   chat: (id: string) => request<ChatDetail>(`/chats/${id}`),
   send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string) =>
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),
