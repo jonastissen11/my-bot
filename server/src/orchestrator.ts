@@ -6,7 +6,7 @@ import { MarkerStreamFilter, appendMemory, appendUserMemory, extractMarkers, for
 import { executorFor, touchScreen } from './screens.js'
 import { buildFollowUp, buildPrompt, promptHeader } from './prompt.js'
 import { dropSession, hash, latestMessage, newMessages, saveSession, usableSession } from './sessions.js'
-import { applyRoutineEdit, createRoutine, routinesOf } from './routines.js'
+import { applyRoutineEdit, createRoutine, routinesOf, type RoutineEdit } from './routines.js'
 import { describeSchedule, scheduleFromAttrs } from './schedule.js'
 import { changed, notify } from './events.js'
 import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
@@ -35,6 +35,14 @@ import type { McpServers } from './providers/mcp.js'
 
 /** Stand von eigenem und gemeinsamem Gedächtnis; ändert sich eins, bekommt eine fortgesetzte Sitzung beide neu. */
 const memoryHash = (botId: string) => hash(`${readMemory(botId)}\n---\n${readUserMemory()}`)
+
+/** Zeilen im Chat, wenn ein Bot eine seiner Routinen ändert. */
+const ROUTINE_LINES: Record<RoutineEdit['action'], string> = {
+  pausieren: 'Routine pausiert',
+  fortsetzen: 'Routine läuft wieder',
+  loeschen: 'Routine gelöscht',
+  aendern: 'Routine geändert',
+}
 
 /** Maximale Anzahl Bot-Antworten pro Runde (Schutz vor Endlosschleifen und Abo-Verbrauch). */
 export const MAX_TURNS = Number(process.env.MAX_TURNS || 6)
@@ -313,7 +321,7 @@ export async function runRound(opts: {
         try {
           const schedule = scheduleFromAttrs(r.attrs)
           createRoutine(bot.id, name, r.prompt, schedule)
-          upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine angelegt: ${name} (${describeSchedule(schedule)})`, status: 'done' })
+          upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine angelegt: ${name} (${describeSchedule(schedule)})`, status: 'done', line: { text: 'Routine erstellt', name, routine: true } })
         } catch (e) {
           upsert({ id: `routine-${i}`, kind: 'tool', title: `Routine „${name}“ nicht angelegt: ${e instanceof Error ? e.message : e}`, status: 'error' })
         }
@@ -322,7 +330,9 @@ export async function runRound(opts: {
       // Änderungen an eigenen Routinen (pausieren, fortsetzen, löschen, Zeit oder Aufgabe ändern)
       for (const [i, edit] of actions.routineEdits.entries()) {
         try {
-          upsert({ id: `routine-edit-${i}`, kind: 'tool', title: applyRoutineEdit(bot.id, edit), status: 'done' })
+          const title = applyRoutineEdit(bot.id, edit)
+          const name = edit.action === 'aendern' && edit.newName ? edit.newName : edit.name
+          upsert({ id: `routine-edit-${i}`, kind: 'tool', title, status: 'done', line: { text: ROUTINE_LINES[edit.action], name, routine: edit.action !== 'loeschen' } })
         } catch (e) {
           upsert({ id: `routine-edit-${i}`, kind: 'tool', title: `Routine „${edit.name}“ nicht geändert: ${e instanceof Error ? e.message : e}`, status: 'error' })
         }
@@ -331,7 +341,10 @@ export async function runRound(opts: {
       // Name, Label und Anweisungen, die der Bot über sich festhält (z. B. beim Kennenlernen)
       for (const [i, p] of actions.profiles.entries()) {
         try {
-          upsert({ id: `profile-${i}`, kind: 'tool', title: applyProfile(bot.id, p), status: 'done' })
+          const before = bot.name
+          const title = applyProfile(bot.id, p)
+          const renamed = p.name?.trim() && p.name.trim() !== before
+          upsert({ id: `profile-${i}`, kind: 'tool', title, status: 'done', line: renamed ? { text: 'Umbenannt in', name: p.name!.trim() } : { text: 'Profil aktualisiert' } })
         } catch (e) {
           upsert({ id: `profile-${i}`, kind: 'tool', title: `Profil nicht gespeichert: ${e instanceof Error ? e.message : e}`, status: 'error' })
         }

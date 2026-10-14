@@ -266,7 +266,7 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
           {
             name: 'mail_senden',
             description:
-              'Sendet eine Mail aus Jonas\' Gmail. Jonas sieht die Mail genau so und klickt Genehmigen; erst dann geht sie raus und du wirst mit dem Ergebnis geweckt. ' +
+              'Sendet eine Mail aus Jonas\' Gmail, nur wenn Jonas ausdrücklich will, dass sie rausgeht (sonst gmail_entwurf). Jonas sieht die Mail genau so und klickt Genehmigen; erst dann geht sie raus und du wirst mit dem Ergebnis geweckt. ' +
               'Kein extra freigabe_anfragen nötig. Für eine Antwort im selben Verlauf gib antwort_auf an (id der Mail aus gmail_suchen). Danach beende deine Antwort.',
             inputSchema: {
               type: 'object' as const,

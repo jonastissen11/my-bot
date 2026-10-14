@@ -39,6 +39,8 @@ export interface Step {
   botId?: string
   output?: string
   status: 'running' | 'done' | 'error'
+  /** Zeile im Chat für eine Aktion des Bots, z. B. „Routine erstellt ⟳ Name“ (routine: Name öffnet die Routine). */
+  line?: { text: string; name?: string; routine?: boolean }
 }
 export interface Message {
   id: string

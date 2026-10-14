@@ -15,6 +15,8 @@ export interface Step {
   botId?: string
   output?: string
   status: 'running' | 'done' | 'error'
+  /** Zeile im Chat für eine Aktion des Bots (wie bei Grok Bot), z. B. „Routine erstellt ⟳ Name“ oder „Umbenannt in Name“. */
+  line?: { text: string; name?: string; routine?: boolean }
 }
 
 export interface CliResult {

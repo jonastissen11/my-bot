@@ -134,7 +134,8 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 .msg, .bubble-row, .bubble { min-width: 0; max-width: 100%; }
 .msg > *, .msg.bot.grouped > * { min-width: 0; }
 .bubble table { display: block; max-width: 100%; overflow-x: auto; }
-.msg.user .bubble { background: var(--bubble-user); }
+.msg.user .bubble { background: var(--chat-color, var(--bubble-user)); color: var(--chat-on, var(--text)); }
+.msg.user .bubble a { color: inherit; text-decoration: underline; }
 .bubble > :first-child { margin-top: 0; }
 .bubble > :last-child { margin-bottom: 0; }
 .bubble p { margin: 8px 0; }
@@ -422,6 +423,14 @@ button.me:hover { filter: brightness(1.15); }
 .bot-link button:disabled { cursor: default; }
 .bot-link.failed { color: #ff9a9e; }
 .bot-link-name { font-weight: 500; }
+.action-line svg { opacity: .8; }
+/* Quellen-Kärtchen unter Antworten aus dem Internet (wie bei Grok Bot) */
+.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.source-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 10px 4px 7px; border-radius: 999px; background: var(--bubble); color: var(--muted); font-size: 12.5px; text-decoration: none; }
+.source-chip:hover { color: var(--text); background: #2f2f33; }
+.source-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-chip img { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.source-letter { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 3px; background: #4a4a50; color: #fff; font-size: 9px; font-weight: 700; flex: none; }
 .title-pill.static { cursor: default; }
 .title-pill.static:hover { background: #151516; }
 .pair-arrow { color: var(--muted); font-size: 15px; margin: 0 2px; }
