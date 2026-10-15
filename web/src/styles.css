@@ -424,6 +424,17 @@ button.me:hover { filter: brightness(1.15); }
 .bot-link button:disabled { cursor: default; }
 .bot-link.failed { color: #ff9a9e; }
 .bot-link-name { font-weight: 500; }
+/* Mehrere Bot-zu-Bot-Nachrichten als eine Zeile „3 Nachrichten mit … 2 Bots“ (wie bei Grok Bot), aufklappbar */
+.bot-talk { align-self: center; display: flex; flex-direction: column; align-items: center; max-width: min(520px, 92%); }
+.talk-avatars { display: inline-flex; }
+.talk-avatars > * + * { margin-left: -7px; }
+.talk-items { display: flex; flex-direction: column; gap: 2px; width: 100%; margin: 2px 0 6px; padding: 6px; border-radius: 16px; background: var(--bubble); }
+.talk-item { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 12px; color: var(--muted); font-size: 13px; }
+.talk-item:not(:disabled):hover { background: #2f2f33; color: var(--text); }
+.talk-item:disabled { cursor: default; }
+.talk-item.failed { color: #ff9a9e; }
+.talk-head { display: inline-flex; align-items: center; gap: 7px; }
+.talk-text { color: var(--text); font-size: 13.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .action-line { margin: -6px 0; }
 .action-line svg { opacity: .8; }
 /* Quellen-Kärtchen unter Antworten aus dem Internet (wie bei Grok Bot) */

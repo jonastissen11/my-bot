@@ -85,6 +85,44 @@ function BotLinkLine({ label, bot, failed, title, onClick }: { label: string; bo
   )
 }
 
+/** Eine Nachricht zwischen zwei Bots, als Zeile im Chat oder Eintrag einer zusammengefassten Gruppe. */
+type TalkItem = { key: string; label: string; bot?: Bot; failed?: boolean; title?: string; text?: string; botIds: string[]; onClick?: () => void }
+
+/** Mehrere Bot-zu-Bot-Nachrichten hintereinander, wie bei Grok Bot zu einer grauen Zeile gebündelt:
+ *  „3 Nachrichten mit (Figuren) 2 Bots“. Antippen klappt die einzelnen Nachrichten auf. */
+function BotTalk({ items, allBots }: { items: TalkItem[]; allBots: Bot[] }) {
+  const [open, setOpen] = useState(false)
+  const ids = [...new Set(items.flatMap((i) => i.botIds))]
+  const members = ids.map((id) => allBots.find((b) => b.id === id)).filter((b): b is Bot => !!b)
+  return (
+    <div className={`bot-talk ${open ? 'open' : ''}`}>
+      <div className="bot-link">
+        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} title={open ? 'Nachrichten einklappen' : 'Nachrichten aufklappen'}>
+          <span>{items.length} Nachrichten mit</span>
+          <span className="talk-avatars">
+            {members.slice(0, 4).map((b) => <Avatar key={b.id} bot={b} size={20} />)}
+          </span>
+          <span>{ids.length} Bots</span>
+        </button>
+      </div>
+      {open && (
+        <div className="talk-items">
+          {items.map((i) => (
+            <button key={i.key} className={`talk-item ${i.failed ? 'failed' : ''}`} onClick={i.onClick} disabled={!i.onClick || i.failed} title={i.title ?? 'Gespräch der beiden Bots ansehen'}>
+              <span className="talk-head">
+                <span>{i.label}</span>
+                {i.bot && <Avatar bot={i.bot} size={18} />}
+                <span className="bot-link-name">{i.bot?.name ?? i.title}</span>
+              </span>
+              {i.text && <span className="talk-text">{i.text.replace(/\s+/g, ' ')}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Zeile für eine Aktion des Bots, wie bei Grok Bot: „Routine erstellt ⟳ Name“ (antippen öffnet die Routine), „Umbenannt in Name“. */
 function ActionLine({ line, onOpenRoutine }: { line: NonNullable<Step['line']>; onOpenRoutine: (name: string) => void }) {
   const open = line.routine && line.name ? () => onOpenRoutine(line.name as string) : undefined
@@ -659,6 +697,20 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     )
 
   const rows: React.ReactNode[] = []
+  // Bot-zu-Bot-Nachrichten sammeln, bis wieder etwas anderes kommt; mehrere hintereinander werden eine Zeile
+  let talk: TalkItem[] = []
+  const flushTalk = () => {
+    if (talk.length === 1) {
+      const t = talk[0]
+      rows.push(<BotLinkLine key={t.key} label={t.label} bot={t.bot} failed={t.failed} title={t.title} onClick={t.onClick} />)
+    } else if (talk.length > 1) rows.push(<BotTalk key={`talk-${talk[0].key}`} items={talk} allBots={allBots} />)
+    talk = []
+  }
+  const push = (node: React.ReactNode) => {
+    flushTalk()
+    rows.push(node)
+  }
+  const addTalk = (item: TalkItem) => talk.push(item)
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
   const messages = chat.messages.filter((m) => !/^(answer|login|auto):/.test(m.source ?? ''))
   const byId = new Map(chat.messages.map((m) => [m.id, m]))
@@ -668,16 +720,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const next = messages[i + 1]
     const bot = botById(m.bot_id)
     const newBlock = !prev || m.created_at - prev.created_at > GAP || new Date(m.created_at).toDateString() !== new Date(prev.created_at).toDateString()
-    if (newBlock) rows.push(<div key={`sep-${m.id}`} className="separator">{separatorLabel(m.created_at)}</div>)
+    if (newBlock) push(<div key={`sep-${m.id}`} className="separator">{separatorLabel(m.created_at)}</div>)
     // „NEU“: ab der ersten Bot-Nachricht seit deinem letzten Besuch
     if (!newShown && newSince !== null && m.author === 'bot' && m.created_at > newSince) {
       newShown = true
-      rows.push(<div key={`new-${m.id}`} className="new-divider"><span>NEU</span></div>)
+      push(<div key={`new-${m.id}`} className="new-divider"><span>NEU</span></div>)
     }
 
     // Ein Bot ist gescheitert (Absturz, Limit …): bleibt sichtbar, damit klar ist, warum er geschwiegen hat
     if (m.source === 'error') {
-      rows.push(
+      push(
         <div key={m.id} className="error-line">
           <Icon name="alert" size={14} /> {bot?.name ?? allBots.find((b) => b.id === m.bot_id)?.name ?? 'Bot'} konnte nicht antworten: {m.content}
         </div>,
@@ -686,7 +738,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     }
     // Gespräch zwischen Bots (Auftrag, Antwort): im Chat nur eine Zeile wie bei Grok Bot, der Inhalt steht im Gespräch „A ⇄ B“
     const pairLine = (label: string, other: Bot | undefined, a: string | null | undefined, b: string | undefined) =>
-      rows.push(<BotLinkLine key={`link-${m.id}`} label={label} bot={other} onClick={a && b ? () => onOpenPair(a, b) : undefined} />)
+      addTalk({ key: `link-${m.id}`, label, bot: other, text: m.content, botIds: [a, b].filter((x): x is string => !!x), onClick: a && b ? () => onOpenPair(a, b) : undefined })
     const task = /^task:(.+)$/.exec(m.source ?? '')
     if (task) return void pairLine('Nachricht von', allBots.find((b) => b.id === task[1]), task[1], bots[0]?.id)
     const reply = /^reply:(.+)$/.exec(m.source ?? '')
@@ -701,14 +753,14 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     if (inbound) {
       const sender = allBots.find((b) => b.id === inbound[1])
       const recipient = bots[0] // eingehende Nachrichten liegen immer im Einzelchat des Empfängers
-      rows.push(
-        <BotLinkLine
-          key={m.id}
-          label={inbound[2] === '1' ? 'Wichtige Nachricht von' : 'Nachricht von'}
-          bot={sender}
-          onClick={sender && recipient ? () => onOpenPair(sender.id, recipient.id) : undefined}
-        />,
-      )
+      addTalk({
+        key: m.id,
+        label: inbound[2] === '1' ? 'Wichtige Nachricht von' : 'Nachricht von',
+        bot: sender,
+        text: m.content,
+        botIds: [inbound[1], recipient?.id].filter((x): x is string => !!x),
+        onClick: sender && recipient ? () => onOpenPair(sender.id, recipient.id) : undefined,
+      })
       return
     }
     const files = parseAttachments(m)
@@ -791,7 +843,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     )
 
     if (m.author === 'user') {
-      rows.push(
+      push(
         <div key={m.id} className={`msg user ${routineName ? 'routine-run' : ''}`}>
           {routineName && (
             // Nur der Hinweis, nicht der Auftragstext; antippen öffnet die Routine zum Bearbeiten
@@ -846,24 +898,26 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         </div>,
       )
     } else {
-      rows.push(botLine(m.id, bot, !samePrev, !sameNext, body))
+      push(botLine(m.id, bot, !samePrev, !sameNext, body))
       if (reply) return // Schritte stehen im Gespräch mit dem Teammate
-      for (const step of lines) rows.push(<ActionLine key={step.id + m.id} line={step.line!} onOpenRoutine={openRoutine} />)
+      for (const step of lines) push(<ActionLine key={step.id + m.id} line={step.line!} onOpenRoutine={openRoutine} />)
       for (const step of sends) {
         const target = allBots.find((b) => b.id === step.botId)
-        rows.push(
-          <BotLinkLine
-            key={step.id + m.id}
-            label={step.status === 'error' ? 'Nicht gesendet:' : 'Nachricht gesendet'}
-            bot={target}
-            failed={step.status === 'error'}
-            title={step.status === 'error' ? step.output : step.title}
-            onClick={target && m.bot_id ? () => onOpenPair(m.bot_id as string, target.id) : undefined}
-          />,
-        )
+        addTalk({
+          key: step.id + m.id,
+          label: step.status === 'error' ? 'Nicht gesendet:' : 'Nachricht gesendet',
+          bot: target,
+          failed: step.status === 'error',
+          title: step.status === 'error' ? step.output : step.title,
+          text: step.status === 'error' ? undefined : step.output,
+          botIds: [m.bot_id, target?.id].filter((x): x is string => !!x),
+          onClick: target && m.bot_id ? () => onOpenPair(m.bot_id as string, target.id) : undefined,
+        })
       }
     }
   })
+
+  flushTalk()
 
   const speakerBot = speaker && botById(speaker.botId)
 
