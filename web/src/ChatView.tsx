@@ -18,6 +18,7 @@ import { dropQueued, enqueue, isOffline, queuedFor, type Queued } from './outbox
 import { MAX_SECONDS, canDictate, isAudioFile, startRecording, transcribeFile, type Recording } from './dictation'
 import { Icon } from './icons'
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak'
+import { CallView } from './Call'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const GAP = 60 * 60 * 1000
@@ -420,6 +421,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   // Angefangener Text bleibt pro Chat stehen (Chatwechsel, Neuladen)
   const [input, setInput] = useState(() => readDraft(chatId))
   const [running, setRunning] = useState(false)
+  const [calling, setCalling] = useState(false)
   const [speaker, setSpeaker] = useState<Speaker | null>(null)
   const [error, setError] = useState('')
   const [notes, setNotes] = useState<string[]>([])
@@ -1260,6 +1262,19 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       }}
     >
       {dragging && <div className="drop-overlay"><span>Dateien hier ablegen</span></div>}
+      {calling && bots[0] && (
+        <CallView
+          chatId={chatId}
+          bot={bots[0]}
+          messages={chat.messages}
+          running={busy}
+          onSend={async (text) => {
+            await api.send(chatId, text, [], undefined, true)
+            load()
+          }}
+          onClose={() => setCalling(false)}
+        />
+      )}
       <div className="topbar">
         {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste"><Icon name="back" size={20} /></button>}
         {/* Wie bei ChatGPT: großer Avatar, Name darunter; antippen öffnet die Details */}
@@ -1267,6 +1282,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           {group ? <GroupAvatar bots={bots} size={66} /> : bots[0] && <Avatar bot={bots[0]} size={66} />}
           <strong>{title}</strong>
         </button>
+        {/* Sprachanruf: nur mit einem einzelnen Bot, braucht Mikrofon und Sprachausgabe */}
+        {!group && bots[0] && canDictate() && canSpeak() && (
+          <button className={`circle call-start ${window.mybotDesktop?.popOutChat && !solo ? 'shifted' : ''}`} title={`${bots[0].name} anrufen`} aria-label={`${bots[0].name} anrufen`} onClick={() => { stopSpeaking(); setCalling(true) }}>
+            <Icon name="phone" size={17} />
+          </button>
+        )}
         {/* Desktop-App: Chat in ein eigenes kleines Fenster lösen, das im Vordergrund bleibt */}
         {window.mybotDesktop?.popOutChat && !solo && (
           <button className="circle popout" title="In eigenem Fenster öffnen" aria-label="In eigenem Fenster öffnen" onClick={() => window.mybotDesktop?.popOutChat?.(chatId, title)}>

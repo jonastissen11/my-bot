@@ -63,6 +63,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <ComputerRow />
       {inIosApp ? <IosAppRows /> : <NotificationRow />}
       <PairRow />
+      <DeviceRow />
       <ShortcutRow />
       <ProvidersSection providers={props.providers} status={props.status} />
       <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
@@ -418,6 +419,64 @@ function PairRow() {
           <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={create}>Code erzeugen</button>
         )}
         {error && <span className="muted">{error}</span>}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Dein Rechner als Arbeitsrechner: In der Windows- oder Mac-App einschalten und Ordner freigeben.
+ * Im Browser und am Handy steht nur, welche Rechner gerade verbunden sind.
+ */
+function DeviceRow() {
+  const bridge = window.mybotDesktop?.device
+  const [config, setConfig] = useState<DeviceConfig | null>(null)
+  const [devices, setDevices] = useState<{ id: string; name: string; folders: string[] }[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    bridge?.get().then(setConfig).catch(() => {})
+    api.devices().then(setDevices).catch(() => {})
+  }, [])
+  const act = (p: Promise<DeviceConfig>) =>
+    p.then((c) => {
+      setConfig(c)
+      setError('')
+      setTimeout(() => api.devices().then(setDevices).catch(() => {}), 1500)
+    }).catch((e: Error) => setError(e.message))
+  if (!bridge && devices.length === 0) return null
+  const self = config && devices.find((d) => d.id === config.id)
+  const others = devices.filter((d) => d.id !== config?.id)
+  return (
+    <div className="connection">
+      <span className={`dot ${self || (!bridge && devices.length) ? 'ok' : ''}`} />
+      <div className="conv-text">
+        <strong>{bridge ? 'Dieser Rechner für die Bots' : 'Verbundene Rechner'}</strong>
+        <span className="muted">
+          Bots dürfen Dateien in freigegebenen Ordnern lesen und finden. Speichern und Öffnen von Dateien, Links oder Programmen erst, nachdem du im Chat genehmigt hast.
+        </span>
+        {bridge && config && (
+          <>
+            <label className="switch-row">
+              <input type="checkbox" checked={config.enabled} disabled={!config.folders.length && !config.enabled} onChange={(e) => act(bridge.setEnabled(e.target.checked))} />
+              Bots dürfen diesen Rechner benutzen
+            </label>
+            <ul className="device-folders">
+              {config.folders.map((f) => (
+                <li key={f}>
+                  <code>{f}</code>
+                  <button className="link" onClick={() => act(bridge.removeFolder(f))}>Entfernen</button>
+                </li>
+              ))}
+            </ul>
+            <button className="pill-btn" style={{ alignSelf: 'flex-start' }} onClick={() => act(bridge.addFolder())}>Ordner freigeben …</button>
+            {!config.folders.length && <span className="muted">Gib zuerst einen Ordner frei, zum Beispiel „Dokumente“ oder einen eigenen Ordner nur für die Bots.</span>}
+            {config.enabled && config.folders.length > 0 && <span className="muted">{self ? 'Verbunden.' : 'Verbindet …'}</span>}
+          </>
+        )}
+        {others.map((d) => (
+          <span key={d.id} className="muted">{d.name}: {d.folders.join(', ')}</span>
+        ))}
+        {error && <span className="quick-error">{error}</span>}
       </div>
     </div>
   )

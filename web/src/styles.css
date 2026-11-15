@@ -1362,3 +1362,34 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .offline-banner { background: #2a2416; border-color: #5a4a20; color: #f5d98b; max-width: min(560px, 92vw); text-align: center; }
 .msg.queued .bubble { opacity: .65; }
 .msg.queued .msg-time .link { margin-left: 6px; font-size: inherit; }
+
+/* Sprachanruf */
+.topbar .call-start { position: absolute; right: 16px; top: 14px; width: 34px; height: 34px; pointer-events: auto; color: var(--muted); }
+.topbar .call-start.shifted { right: 58px; }
+.topbar .call-start:hover { color: var(--text); }
+.call { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; padding-bottom: calc(24px + env(safe-area-inset-bottom)); background: var(--bg); text-align: center; }
+.call-top { position: absolute; top: calc(18px + env(safe-area-inset-top)); left: 0; right: 0; font-size: 13px; }
+.call h2 { margin: 14px 0 0; font-size: 24px; }
+.call-status { margin: 0; min-height: 20px; }
+.call-heard { max-width: 420px; margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.call-avatar { border-radius: 50%; transition: box-shadow 0.1s; box-shadow: 0 0 0 calc(var(--call-level, 0) * 28px) color-mix(in srgb, var(--accent) 30%, transparent); }
+.call-avatar.thinking, .call-avatar.sending { animation: call-breathe 1.6s ease-in-out infinite; }
+.call-avatar.speaking { animation: call-speak 0.9s ease-in-out infinite; }
+.call-avatar.muted { opacity: 0.5; }
+@keyframes call-breathe { 50% { transform: scale(0.94); opacity: 0.75; } }
+@keyframes call-speak { 50% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--accent) 25%, transparent); } }
+.call-actions { display: flex; gap: 36px; margin-top: 36px; }
+.call-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.call-btn .ico { box-sizing: content-box; padding: 19px; border-radius: 50%; background: var(--surface-2, #2a2a2e); color: var(--text); }
+.call-btn.on .ico { background: var(--text); color: var(--bg); }
+.call-btn.hangup .ico { background: #e5484d; color: #fff; transform: rotate(135deg); }
+.call-btn:disabled { opacity: 0.4; cursor: default; }
+.call-hint { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom)); left: 24px; right: 24px; font-size: 12px; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .call-avatar { animation: none !important; transition: none; } }
+
+/* Dieser Rechner für die Bots (Einstellungen) */
+.switch-row { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 14px; cursor: pointer; }
+.switch-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+.device-folders { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.device-folders li { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+.device-folders code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

@@ -18,6 +18,7 @@ import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, matchExplic
 import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, forwardInfo, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
 import { historyReport } from './history.js'
+import { deviceReport, deviceSummary, runOnDevice } from './device.js'
 import type { Question } from './questions.js'
 import { closeOpenLogins, fillLogin, inspectLogin, type LoginForm, type LoginRequest } from './logins.js'
 import { loginsFor, valuesFor } from './vault.js'
@@ -251,7 +252,7 @@ export async function runRound(opts: {
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), pages: pageContents(bot.id), rules: !!approvalRules().trim() }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), pages: pageContents(bot.id), rules: !!approvalRules().trim(), device: deviceSummary() }) }
         : {}
       const toolCalls: ToolCall[] = []
       // Vom Werkzeug-Server abgelehnte Aufrufe: Der Bot hat die Fehlermeldung bekommen und es meist richtig wiederholt
@@ -475,6 +476,16 @@ export async function runRound(opts: {
         upsert({ id: `lookup-${i}`, kind: 'tool', title: `Im Verlauf gesucht: ${q.suche}`, status: 'done', line: { text: 'Im Verlauf gesucht', name: q.suche } })
       }
 
+      // Lesen und Suchen auf deinem Rechner: als Schritt zeigen und gleich ausführen, Ergebnis bekommt der Bot unten
+      const deviceResults: string[] = []
+      for (const [i, r] of actions.deviceReads.slice(0, 3).entries()) {
+        const title = r.job.aktion === 'suchen' ? `Auf deinem Rechner gesucht: ${r.job.pfad}` : `${r.job.aktion === 'ordner' ? 'Ordner angesehen' : 'Datei gelesen'}: ${r.job.pfad || 'freigegebener Ordner'}`
+        upsert({ id: `device-${i}`, kind: 'tool', title, status: 'running' })
+        const result = await runOnDevice(r.job, r.geraet)
+        upsert({ id: `device-${i}`, kind: 'tool', title, status: result.ok ? 'done' : 'error', line: { text: r.job.aktion === 'suchen' ? 'Auf deinem Rechner gesucht' : 'Auf deinem Rechner nachgesehen', name: r.job.pfad || 'Ordner' } })
+        deviceResults.push(deviceReport(r.job, result))
+      }
+
       // Weitergeleitete Mails mit ihrem echten Betreff und Absender zeigen
       for (const a of actions.approvals) {
         if (a.type !== 'mail' || !a.mail.weiterleiten) continue
@@ -567,6 +578,13 @@ export async function runRound(opts: {
         if (lookups++ < 3) {
           const report = actions.lookups.slice(0, 2).map((q) => historyReport(bot.id, q, userName, chat.id)).join('\n\n')
           saveMessage(chat.id, 'user', null, report, { source: `lookup:${messageId ?? bot.id}` })
+          queue.unshift(bot)
+        }
+      }
+      // Dein Rechner: Ergebnis von Lesen/Suchen als Nachricht von My Bot, dann macht der Bot weiter (wie bei der Suche im Verlauf)
+      if (deviceResults.length && !approval && !question && !login && !autoApproval) {
+        if (lookups++ < 3) {
+          saveMessage(chat.id, 'user', null, deviceResults.join('\n\n') + '\n\nMach jetzt damit weiter.', { source: `lookup:${messageId ?? bot.id}` })
           queue.unshift(bot)
         }
       }

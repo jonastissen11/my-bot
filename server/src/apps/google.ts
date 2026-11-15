@@ -1,3 +1,4 @@
+import { describeDeviceJob, runOnDevice, type DeviceJob } from '../device.js'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { McpServer } from '../providers/mcp.js'
@@ -81,7 +82,21 @@ export interface Mail {
   original?: string
 }
 
-export type ApprovalAction = ({ type: 'mail'; mail: Mail } | { type: 'termin_loeschen'; id: string; kalender?: string; titel: string }) & {
+/** Ein Kauf, den der Bot im Shop vorbereitet hat und der nur nach deinem „Genehmigen“ abgeschlossen wird. */
+export interface Purchase {
+  shop: string
+  artikel: string
+  summe: string
+  lieferadresse?: string
+  zahlung?: string
+}
+
+export type ApprovalAction = (
+  | { type: 'mail'; mail: Mail }
+  | { type: 'termin_loeschen'; id: string; kalender?: string; titel: string }
+  | { type: 'rechner'; job: DeviceJob; geraet?: string }
+  | { type: 'kauf'; kauf: Purchase }
+) & {
   /** Freigabe-Regel, auf die sich der Bot beruft (wörtlich); passt sie, läuft die Aktion ohne Nachfrage. */
   regel?: string
   /** Dein Satz, mit dem du genau diese Mail verlangt hast (wörtlich); passt er, geht sie ohne Karte raus. */
@@ -110,7 +125,21 @@ export function describeAction(a: ApprovalAction): string {
       m.text,
     ].join('\n')
   }
+  if (a.type === 'rechner') return describeDeviceJob(a.job, a.geraet)
+  if (a.type === 'kauf') return describePurchase(a.kauf)
   return `Termin löschen: ${a.titel}`
+}
+
+/** Kauf-Karte: genau das, was bezahlt wird. */
+export function describePurchase(k: Purchase): string {
+  return [
+    `Kauf bei ${k.shop} abschließen`,
+    `Summe: ${k.summe}`,
+    ...(k.lieferadresse ? [`Lieferung an: ${k.lieferadresse}`] : []),
+    ...(k.zahlung ? [`Bezahlt mit: ${k.zahlung}`] : []),
+    '',
+    k.artikel,
+  ].join('\n')
 }
 
 /** Der echte Titel eines Termins für die Freigabe-Karte (statt dem, was der Bot behauptet). */
@@ -153,6 +182,9 @@ export async function gmailAddress(token: string): Promise<string | null> {
 }
 
 export async function runAction(a: ApprovalAction, token: (appId: string) => Promise<string | null>): Promise<{ ok: boolean; text: string }> {
+  if (a.type === 'rechner') return runOnDevice(a.job, a.geraet)
+  // Einen Kauf schließt der Bot selbst in seinem Browser ab; My Bot gibt ihm nur dein Ja weiter.
+  if (a.type === 'kauf') return { ok: true, text: `Jonas hat den Kauf bei ${a.kauf.shop} über ${a.kauf.summe} bestätigt. Schließ die Bestellung jetzt genau so ab (nichts mehr ändern), dann schick ihm die Bestellbestätigung.` }
   const appId = a.type === 'mail' ? 'gmail' : 'gcal'
   const t = await token(appId)
   if (!t) return { ok: false, text: `Nicht möglich: ${appId === 'gmail' ? 'Gmail' : 'Google Kalender'} ist nicht (mehr) verbunden.` }

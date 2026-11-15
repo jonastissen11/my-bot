@@ -38,6 +38,8 @@ export interface Recording {
   cancel: () => void
   /** Aktuelle Lautstärke 0…1, für die Anzeige. */
   level: () => number
+  /** Sekunden Stille seit dem letzten Wort; 0, solange noch niemand gesprochen hat (für den Sprachanruf). */
+  pause: () => number
 }
 
 export interface DictationOptions {
@@ -161,6 +163,7 @@ export async function startRecording(options: DictationOptions = {}): Promise<Re
 
   return {
     level: () => Math.min(1, lastLevel * 4),
+    pause: () => segmenter.pauseSeconds(),
     cancel: () => {
       failure = new Error('abgebrochen')
       disconnect()
@@ -206,6 +209,8 @@ export class Segmenter {
   private silentRun = 0
   /** Startet niedrig: Wer sofort losredet, soll nicht als Rauschen gelten. */
   private noise = 0.002
+  /** Schon einmal Sprache gehört (bleibt auch nach dem Abschicken eines Stücks). */
+  private spoke = false
 
   constructor(private readonly rate: number) {}
 
@@ -221,6 +226,7 @@ export class Segmenter {
     this.speech.push(isSpeech)
     this.length += block.length
     this.silentRun = isSpeech ? 0 : this.silentRun + block.length
+    if (isSpeech) this.spoke = true
 
     // Nur Stücke mit Sprache abschicken; reine Stille sammelt sich bis zum Ende (siehe finish)
     const seconds = this.length / this.rate
@@ -231,6 +237,11 @@ export class Segmenter {
     }
     if (seconds >= MAX_SEGMENT_SECONDS) return this.cut(this.quietestRecent())
     return null
+  }
+
+  /** Stille seit dem letzten Wort in Sekunden, 0 solange noch nichts gesagt wurde. */
+  pauseSeconds(): number {
+    return this.spoke ? this.silentRun / this.rate : 0
   }
 
   /**
