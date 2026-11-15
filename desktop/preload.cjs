@@ -12,4 +12,21 @@ contextBridge.exposeInMainWorld('mybotDesktop', {
     ipcRenderer.on('open-chat', handler)
     return () => ipcRenderer.removeListener('open-chat', handler)
   },
+  /** Zahl ungelesener Chats am Symbol (Dock, Taskleiste) */
+  setBadge: (count) => ipcRenderer.send('badge', count),
+  /** Chat in einem eigenen kleinen Fenster, das im Vordergrund bleibt */
+  popOutChat: (chatId, title) => ipcRenderer.send('chat:popout', chatId, title),
+  setOnTop: (onTop) => ipcRenderer.send('chat:on-top', onTop),
+  /** Schnelleingabe: mitgegebene Dateien (Bildschirmfoto, aufs Symbol gezogen) holen, schließen, Höhe anpassen, Chat öffnen */
+  quick: {
+    takeFiles: () => ipcRenderer.invoke('quick:take-files'),
+    onFiles: (callback) => {
+      const handler = (_event, files) => callback(files)
+      ipcRenderer.on('quick:files', handler)
+      return () => ipcRenderer.removeListener('quick:files', handler)
+    },
+    close: () => ipcRenderer.send('quick:close'),
+    resize: (height) => ipcRenderer.send('quick:resize', height),
+    openChat: (chatId) => ipcRenderer.send('quick:open-chat', chatId),
+  },
 })

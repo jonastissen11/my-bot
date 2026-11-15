@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './Modals'
-import { ACCENTS, applyAccent, currentTheme, setTheme, type Theme } from './theme'
+import { ACCENTS, applyAccent, currentMode, currentTheme, setMode, setTheme, type Mode, type Theme } from './theme'
 import { api, type Bot, type ComputerStatus, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
@@ -248,9 +248,14 @@ function UpdatesRow() {
 /** Aussehen umschalten (gilt sofort und nur auf diesem Gerät). */
 function ThemeRow() {
   const [theme, setThemeState] = useState<Theme>(currentTheme())
+  const [mode, setModeState] = useState<Mode>(currentMode())
   const choose = (t: Theme) => {
     setTheme(t)
     setThemeState(t)
+  }
+  const chooseMode = (m: Mode) => {
+    setMode(m)
+    setModeState(m)
   }
   return (
     <div className="field">
@@ -258,6 +263,11 @@ function ThemeRow() {
       <div className="segmented">
         <button className={theme === 'standard' ? 'on' : ''} onClick={() => choose('standard')}>Standard</button>
         <button className={theme === 'apple' ? 'on' : ''} onClick={() => choose('apple')}>Apple (iMessage)</button>
+      </div>
+      <div className="segmented">
+        <button className={mode === 'dark' ? 'on' : ''} onClick={() => chooseMode('dark')}>Dunkel</button>
+        <button className={mode === 'light' ? 'on' : ''} onClick={() => chooseMode('light')}>Hell</button>
+        <button className={mode === 'auto' ? 'on' : ''} onClick={() => chooseMode('auto')}>Wie das Gerät</button>
       </div>
       <span className="muted">Gilt nur auf diesem Gerät.</span>
     </div>

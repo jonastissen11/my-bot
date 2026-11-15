@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from './icons'
 import { createPortal } from 'react-dom'
 import { api, type Bot, type Skill } from './api'
 
@@ -80,9 +81,9 @@ export function SkillEditor({ skillId, bots, onClose, onBack }: { skillId: strin
     <div className="overlay skill-layer" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="dialog skill-dialog" role="dialog" aria-label={title || 'Skill'}>
         <div className="market-head skill-top">
-          {onBack ? <button className="market-back" onClick={onBack} aria-label="Zurück">‹</button> : <span className="skill-top-spacer" />}
+          {onBack ? <button className="market-back" onClick={onBack} aria-label="Zurück"><Icon name="back" size={18} /></button> : <span className="skill-top-spacer" />}
           <h2>{title}</h2>
-          <button className="market-close" onClick={onClose} aria-label="Schließen">✕</button>
+          <button className="market-close" onClick={onClose} aria-label="Schließen"><Icon name="close" size={16} /></button>
         </div>
 
         {missing ? (

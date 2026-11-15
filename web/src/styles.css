@@ -1155,3 +1155,150 @@ html.has-accent .segmented button.on { background: var(--accent); color: var(--a
 .link-card-site { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .link-card-site img { width: 14px; height: 14px; aspect-ratio: auto; border: 0; border-radius: 3px; background: none; }
 .table-wrap { background: var(--surface); }
+
+/* ---------- Heller Modus (Einstellungen → Aussehen: Dunkel, Hell, Automatisch) ---------- */
+html.light {
+  --side: #f3f3f5; --bg: #ffffff;
+  --surface: #f2f2f5; --surface-2: #e7e7ec;
+  --bubble: #ececf0; --bubble-user: #dcdce2;
+  --border: #dedee3;
+  --text: #17171a; --muted: #6b6b73;
+  --pill: #e6e6ea;
+  --ok: #1f9d55;
+  color-scheme: light;
+}
+html.light.theme-apple {
+  --bg: #fff; --side: #fff; --surface: #f2f2f7; --surface-2: #e5e5ea; --border: #e5e5ea;
+  --bubble: #e9e9eb; --bubble-user: #007aff; --accent: #007aff; --text: #000; --muted: #8e8e93;
+  --glass-bg: rgba(250, 250, 252, .72); --glass-border: rgba(0, 0, 0, .08);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 8px 28px rgba(0, 0, 0, .12);
+}
+html.light body, html.light.theme-apple body, html.light body:has(.app.mobile) { background: var(--bg); }
+html.light .app.mobile { --side: #fff; --bg: #fff; }
+html.light .sidebar, html.light .right { border-color: var(--border); }
+html.light .tile:hover, html.light .conv:hover, html.light .files li:hover, html.light .block-head:hover, html.light .today-link:hover,
+html.light .app.mobile .conv:active { background: #e9e9ee; }
+html.light .block-head:hover { border-color: var(--border); }
+html.light .pill { color: #55555c; }
+html.light .block h3 { color: #6b6b73; }
+html.light .connect { background: #fff; border-color: var(--border); }
+html.light .menu, html.light .model-picker, html.light .slash-hint, html.light .toast, html.light .palette-list { background: #fff; border-color: var(--border); box-shadow: 0 12px 40px rgba(0, 0, 0, .16); }
+html.light .menu-item:hover, html.light .model-option.active, html.light .palette-item.on, html.light .toast:hover { background: var(--surface); }
+html.light .menu-divider { background: var(--border); }
+html.light .title-pill, html.light .title-pill.static:hover { background: #fff; border-color: var(--border); }
+html.light .title-pill:hover { background: var(--surface); }
+html.light .messages, html.light .side-scroll, html.light .right-body, html.light .market-body { scrollbar-color: #c8c8ce transparent; }
+html.light .code-block, html.light .bubble pre { background: #f6f6f8; border: 1px solid var(--border); }
+html.light .code-head, html.light .table-wrap th { background: rgba(0, 0, 0, .04); }
+html.light .code-head button:hover, html.light .mic:hover { background: rgba(0, 0, 0, .06); }
+html.light .tok-k { color: #8e24aa; }
+html.light .tok-s { color: #2e7d32; }
+html.light .tok-n { color: #d84315; }
+html.light .tok-c { color: #8a8f98; }
+html.light .bubble a { color: #1a5fd0; }
+html.light .composer { background: var(--surface); border: 1px solid var(--border); }
+html.light .composer textarea::placeholder { color: #8a8a92; }
+html.light .send, html.light .actions button, html.light .dialog > button, html.light .pill-btn.on, html.light .day-chips .chip.on, html.light .login-open, html.light .screen-toolbar .pill-btn.on { background: #17171a; color: #fff; }
+html.light .send:disabled { background: #d9d9de; color: #9a9aa2; }
+html.light .send.stop { background: var(--text); color: #fff; }
+html.light .dialog { background: #fff; }
+html.light .check:hover, html.light .market-card:hover, html.light .market-card:focus-visible { background: var(--surface); }
+html.light input, html.light textarea, html.light select { background: #fff; color: var(--text); border-color: var(--border); }
+html.light input:focus, html.light textarea:focus, html.light select:focus { border-color: #b8b8c0; }
+html.light .composer textarea, html.light .q-custom:focus { background: none; }
+html.light .swatch.on { border-color: #17171a; }
+html.light .look-pop, html.light .computer-card, html.light .routine, html.light .routine-row, html.light .sent-text, html.light .inbound { background: var(--surface); }
+html.light .routine-row:hover { background: var(--surface-2); }
+html.light .routine-prompt, html.light .inbound-text, html.light .toast-text span, html.light .market-added { color: #55555c; }
+html.light .build-log { background: #f6f6f8; color: #3c3c42; }
+html.light .switch span { background: #cfcfd5; }
+html.light .market-search input, html.light .app-bot { background: #fff; border-color: var(--border); }
+html.light .market-add { background: var(--surface-2); }
+html.light .market-stack .app-icon { box-shadow: 0 0 0 2px #fff; }
+html.light .app-icon { box-shadow: 0 0 0 1px var(--border); }
+html.light .palette-bar { border-color: var(--border); }
+html.light .palette-icon { background: var(--surface-2); }
+html.light .source-chip:hover, html.light .talk-item:not(:disabled):hover, html.light .bot-link button:not(:disabled):hover { background: var(--surface-2); }
+html.light .spinner { border-color: #d0d0d6; border-top-color: #55555c; }
+html.light .preview, html.light .screen-frame { background: #f6f6f8; }
+html.light .preview-code td.ln { color: #a0a0a8; }
+html.light .drop-overlay { background: rgba(255, 255, 255, .9); border-color: #b8b8c0; }
+html.light .att-file:hover { background: #c9c9d0; }
+html.light .approval-title { color: #a8841a; }
+html.light .approval { border-color: color-mix(in srgb, #c9a227 45%, var(--border)); }
+html.light .prio { color: #a8841a; border-color: #e3d39a; }
+html.light .error-line, html.light .banner { background: #fdecec; border-color: #f3c2c4; color: #b3261e; }
+html.light .menu-item.danger, html.light .pill-btn.danger, html.light .actions button.danger { color: #c62828; }
+html.light .q-options { border-color: var(--border); background: #fff; }
+html.light .q-option { border-color: var(--border); }
+html.light .q-option:not(:disabled):hover, html.light .q-option.on, html.light .emoji-row button:hover, html.light .emoji-row button.on { background: rgba(0, 0, 0, .05); }
+html.light .q-key { background: rgba(0, 0, 0, .07); }
+html.light .q-custom { background: #fff; border-color: var(--border); }
+html.light .quote { background: rgba(0, 0, 0, .05); border-left-color: rgba(0, 0, 0, .3); }
+html.light .preview-table tbody tr:nth-child(even) td { background: rgba(0, 0, 0, .025); }
+html.light .approval, html.light .question, html.light .login-card, html.light .page-link, html.light .file-card, html.light .link-card { box-shadow: 0 2px 10px rgba(0, 0, 0, .06); }
+html.light .app.mobile .side-top .circle { background: rgba(242, 242, 247, .85); border-color: rgba(0, 0, 0, .06); box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }
+html.light .app.mobile .side-top .circle.initials, html.light .app.mobile .tiles.hero .tile-name { color: #6b6b73; }
+html.light .star-badge { box-shadow: 0 0 0 3px #fff; }
+html.light .group-count { text-shadow: 0 0 4px #fff; }
+html.light .reaction { background: #fff; }
+
+/* ---------- Desktop-App: Chat in eigenem Fenster, Schnelleingabe ---------- */
+.topbar .popout { position: absolute; right: 16px; top: 14px; width: 34px; height: 34px; pointer-events: auto; color: var(--muted); }
+.topbar .popout:hover { color: var(--text); }
+html.desktop:not(.mac) .topbar .popout { right: 150px; top: 6px; } /* neben den Fensterknöpfen von Windows */
+.solo-app { display: flex; }
+.solo-app main { flex: 1; }
+html.solo .topbar { padding-top: 8px; }
+html.solo .chat-head .avatar, html.solo .chat-head img { width: 40px !important; height: 40px !important; }
+.solo-pin { position: absolute; z-index: 6; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: var(--surface); color: var(--muted); display: grid; place-items: center; }
+.solo-pin.on { color: var(--accent); }
+html.quick-window, html.quick-window body, html.quick-window #root { background: transparent; height: auto; overflow: hidden; }
+.quick { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 8px; -webkit-app-region: drag; }
+.quick > * { -webkit-app-region: no-drag; }
+.quick-row { display: flex; align-items: flex-end; gap: 10px; }
+.quick-bot { background: none; border: 0; padding: 0; border-radius: 50%; flex: none; margin-bottom: 3px; }
+.quick textarea { flex: 1; resize: none; background: none; border: 0; outline: none; color: var(--text); font: inherit; font-size: 17px; field-sizing: content; max-height: 200px; padding: 6px 2px; }
+.quick .send { margin-bottom: 2px; }
+.quick-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-file { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border-radius: 10px; padding: 4px 4px 4px 6px; font-size: 13px; max-width: 280px; }
+.quick-file img { width: 40px; height: 28px; object-fit: cover; border-radius: 6px; }
+.quick-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-hint { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.quick-error { color: var(--danger); }
+.quick-sent { display: flex; align-items: center; gap: 10px; padding: 6px 4px 8px; font-size: 15px; }
+.quick-sent svg { color: var(--ok); }
+
+/* ---------- Leerer Chat: Vorschläge; breite Blasen für Tabellen und Code ---------- */
+.suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; max-width: 560px; }
+.suggestion { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 8px 14px; font-size: 13.5px; }
+.suggestion:hover { background: var(--surface-2); }
+.msg.bot:has(.table-wrap, .code-block) { max-width: min(920px, 94%); }
+
+/* ---------- Sanfte Bewegungen (aus bei „Bewegung reduzieren“) ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .msg, .error-line, .bot-talk, .new-divider { animation: rise .22s ease-out both; }
+  .approval, .question, .login-card, .page-link, .link-card, .file-card, .today-item { animation: rise .26s ease-out both; }
+  .right, .dialog, .menu, .toast { animation: fade .16s ease-out both; }
+  .typing i { animation: think 1.4s infinite ease-in-out; }
+  .typing i:nth-child(2) { animation-delay: .18s; }
+  .typing i:nth-child(3) { animation-delay: .36s; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes think { 0%, 80%, 100% { transform: translateY(0) scale(.85); opacity: .45; } 40% { transform: translateY(-4px) scale(1); opacity: 1; } }
+html.light .approval.approved { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
+html.light .approval.rejected { border-color: color-mix(in srgb, #c62828 35%, var(--border)); }
+html.light .sidebar .circle, html.light .right .circle { background: var(--surface-2); }
+html.light .sidebar .circle:hover:not(:disabled) { background: #dcdce2; }
+html.light.theme-apple .composer-wrap::before { background: linear-gradient(transparent, rgba(255, 255, 255, .7)); }
+html.light.theme-apple .circle:hover, html.light.theme-apple .title-pill:hover, html.light.theme-apple .connect:hover { background: rgba(229, 229, 234, .9); }
+html.light.theme-apple .dialog { background: rgba(255, 255, 255, .9); }
+html.light.theme-apple .overlay { background: rgba(0, 0, 0, .18); }
+html.light.theme-apple .bubble pre { background: rgba(0, 0, 0, .05); }
+html.light.theme-apple .send:disabled { background: rgba(0, 0, 0, .08); color: rgba(0, 0, 0, .3); }
+html.light.theme-apple .conv.active, html.light.theme-apple .tile.active { background: rgba(0, 0, 0, .06); }
+html.light.theme-apple .segmented { background: rgba(118, 118, 128, .12); }
+html.light.theme-apple .segmented button.on { background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+html.light.theme-apple .composer .circle { background: rgba(0, 0, 0, .05); }
+html.light.theme-apple .circle, html.light.theme-apple .composer { box-shadow: 0 4px 16px rgba(0, 0, 0, .08); }

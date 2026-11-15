@@ -93,7 +93,7 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
       ))}
 
       {error && <div className="banner">{error}</div>}
-      <button className="pill-btn on add-routine" onClick={() => setEditing('new')}>＋ Neue Routine</button>
+      <button className="pill-btn on add-routine" onClick={() => setEditing('new')}><Icon name="plus" size={15} /> Neue Routine</button>
 
       {shown && !editing && (
         <RoutineDetails

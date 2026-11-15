@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from './icons'
 import { SkillEditor, SkillIcon, SkillList } from './Skills'
 import { api, type AppInfo, type AppTool, type Bot } from './api'
 import { Avatar } from './Avatar'
@@ -216,7 +217,7 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
       <div className="dialog market" role="dialog" aria-label="Marketplace">
         <div className="market-head">
           {back && (
-            <button className="market-back" onClick={() => setView(back)} aria-label="Zurück">‹</button>
+            <button className="market-back" onClick={() => setView(back)} aria-label="Zurück"><Icon name="back" size={18} /></button>
           )}
           <h2>{titleOf(view)}</h2>
           <span className="grow" />
@@ -230,12 +231,12 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
               {installed.length} installiert <span className="market-chev">›</span>
             </button>
           )}
-          <button className="market-close" onClick={onClose} aria-label="Schließen">✕</button>
+          <button className="market-close" onClick={onClose} aria-label="Schließen"><Icon name="close" size={16} /></button>
         </div>
 
         {!detailApp && (
           <div className="market-search">
-            <span className="market-search-icon" aria-hidden>⌕</span>
+            <span className="market-search-icon" aria-hidden><Icon name="search" size={16} /></span>
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Apps suchen" aria-label="Apps suchen" />
           </div>
         )}

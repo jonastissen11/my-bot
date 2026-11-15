@@ -42,7 +42,7 @@ export function NewChatPalette(props: {
       }))
     }
     if (!q) {
-      list.push({ key: 'new-bot', label: 'Neuen Bot erstellen', icon: <span className="palette-icon">＋</span>, run: props.onNewBot })
+      list.push({ key: 'new-bot', label: 'Neuen Bot erstellen', icon: <span className="palette-icon"><Icon name="plus" size={14} /></span>, run: props.onNewBot })
       list.push({ key: 'templates', label: 'Bot aus Vorlage …', icon: <span className="palette-icon">❖</span>, run: () => setTemplates(true) })
       list.push({ key: 'new-group', label: 'Gruppenchat erstellen', icon: <span className="palette-icon"><Icon name="users" size={14} /></span>, run: props.onNewGroup })
     }
@@ -96,7 +96,7 @@ export function NewChatPalette(props: {
             } else if (e.key === 'Enter') choose(items[index])
           }}
         />
-        <button className="icon" onClick={props.onClose} title="Schließen">✕</button>
+        <button className="icon" onClick={props.onClose} title="Schließen"><Icon name="close" size={16} /></button>
       </div>
       <div className="palette-list" ref={listRef}>
         {items.length === 0 && <div className="palette-empty muted">Keine Treffer</div>}

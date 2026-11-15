@@ -1,6 +1,6 @@
 {
   "name": "my-bot-desktop",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "My Bot als Desktop-App (Windows und Mac)",
   "author": "Jonas",
@@ -30,6 +30,7 @@
       "main.cjs",
       "preload.cjs",
       "remote.cjs",
+      "extras.cjs",
       "connect-preload.cjs",
       "connect.html",
       "assets/**",
@@ -102,7 +103,18 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "My Bot braucht das Mikrofon nur zum Diktieren, solange du die Aufnahme laufen lässt."
+        "NSMicrophoneUsageDescription": "My Bot braucht das Mikrofon nur zum Diktieren, solange du die Aufnahme laufen lässt.",
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Datei für My Bot",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.data"
+            ]
+          }
+        ],
+        "NSScreenCaptureUsageDescription": "Für Bildschirmfotos, die du an deinen Bot schickst (Cmd+Umschalt+S)."
       }
     },
     "dmg": {

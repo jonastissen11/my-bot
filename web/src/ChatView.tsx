@@ -20,6 +20,9 @@ import { canSpeak, stopSpeaking, toggleSpeak } from './speak'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const GAP = 60 * 60 * 1000
+/** Vorschläge im leeren Chat (antippen setzt sie ins Eingabefeld) */
+const SUGGESTIONS = ['Was kannst du alles für mich tun?', 'Fass meine Mails von heute zusammen', 'Plan meine Woche mit mir', 'Bau mir eine Seite mit meinen Terminen']
+const GROUP_SUGGESTIONS = ['Stellt euch kurz vor', 'Wer von euch übernimmt was?', 'Plant zusammen mein Wochenende']
 /** So viele ältere Nachrichten kommen beim Hochscrollen jeweils dazu. */
 const OLDER_PAGE = 60
 
@@ -347,6 +350,8 @@ interface Props {
   onBack?: () => void
   rightOpen: boolean
   onToggleRight: () => void
+  /** Eigenes Fenster der Desktop-App (ohne Knopf zum Lösen) */
+  solo?: boolean
   onChanged: () => void
   /** Aus der Suche: diese Nachricht anspringen bzw. diese Routine öffnen. */
   focus?: { messageId?: string; routineId?: string; at: number }
@@ -393,7 +398,7 @@ export function activityText(step: Step): string {
   }
 }
 
-export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true }: Props) {
+export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true, solo = false }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   // Angefangener Text bleibt pro Chat stehen (Chatwechsel, Neuladen)
   const [input, setInput] = useState(() => readDraft(chatId))
@@ -1191,12 +1196,18 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     >
       {dragging && <div className="drop-overlay"><span>Dateien hier ablegen</span></div>}
       <div className="topbar">
-        {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste">‹</button>}
+        {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste"><Icon name="back" size={20} /></button>}
         {/* Wie bei ChatGPT: großer Avatar, Name darunter; antippen öffnet die Details */}
         <button className="chat-head" onClick={onToggleRight} title="Details ein-/ausblenden">
           {group ? <GroupAvatar bots={bots} size={66} /> : bots[0] && <Avatar bot={bots[0]} size={66} />}
           <strong>{title}</strong>
         </button>
+        {/* Desktop-App: Chat in ein eigenes kleines Fenster lösen, das im Vordergrund bleibt */}
+        {window.mybotDesktop?.popOutChat && !solo && (
+          <button className="circle popout" title="In eigenem Fenster öffnen" aria-label="In eigenem Fenster öffnen" onClick={() => window.mybotDesktop?.popOutChat?.(chatId, title)}>
+            <Icon name="popout" size={17} />
+          </button>
+        )}
       </div>
 
       <div className="messages" ref={scroller}>
@@ -1209,6 +1220,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               {group ? <GroupAvatar bots={bots} size={72} /> : bots[0] && <Avatar bot={bots[0]} size={72} />}
               <h2>{title}</h2>
               <p>{group ? 'Schreib in die Gruppe. Mit @Name sprichst du einen Teammate gezielt an.' : `Schreib ${title} eine Nachricht.`}</p>
+              <div className="suggestions">
+                {(group ? GROUP_SUGGESTIONS : SUGGESTIONS).map((s) => (
+                  <button key={s} className="suggestion" onClick={() => { setInput(s); textarea.current?.focus() }}>{s}</button>
+                ))}
+              </div>
             </div>
           )}
           {rows}
@@ -1284,7 +1300,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             <span className="grow">
               <Icon name="pen" size={14} /> Nachricht bearbeiten <span className="muted">· Senden schickt sie neu, die Antworten darauf werden ersetzt</span>
             </span>
-            <button className="icon" title="Nicht bearbeiten" onClick={cancelEdit}>✕</button>
+            <button className="icon" title="Nicht bearbeiten" onClick={cancelEdit}><Icon name="close" size={14} /></button>
           </div>
         )}
         {replyTo && (
@@ -1293,7 +1309,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               ↩ Antwort an <strong>{replyTo.author === 'user' ? 'dich' : allBots.find((b) => b.id === replyTo.bot_id)?.name ?? 'Bot'}</strong>:{' '}
               <span className="muted">{(parseQuestion(replyTo)?.text || replyTo.content).replace(/\s+/g, ' ').slice(0, 90)}</span>
             </span>
-            <button className="icon" title="Nicht mehr antworten" onClick={() => setReplyTo(null)}>✕</button>
+            <button className="icon" title="Nicht mehr antworten" onClick={() => setReplyTo(null)}><Icon name="close" size={14} /></button>
           </div>
         )}
         {files.length > 0 && (
@@ -1303,7 +1319,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 {f.previewUrl ? <img src={f.previewUrl} alt="" /> : <span className="att-icon"><Icon name="file" size={18} /></span>}
                 <span className="att-name">{f.name}</span>
                 <span className="muted">{f.status === 'uploading' ? 'lädt …' : f.status === 'error' ? f.error : formatBytes(f.size)}</span>
-                <button className="icon" onClick={() => removeFile(f)} title="Entfernen">✕</button>
+                <button className="icon" onClick={() => removeFile(f)} title="Entfernen"><Icon name="close" size={14} /></button>
               </div>
             ))}
           </div>
@@ -1325,7 +1341,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               setMenu({ x: r.left, y: r.top - (group ? bots.length + 1 : 2) * 40 - 20 })
             }}
           >
-            ＋
+            <Icon name="plus" size={20} />
           </button>
           <textarea
             ref={textarea}
@@ -1388,9 +1404,9 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             </button>
           )}
           {busy && !input.trim() && readyIds.length === 0 ? (
-            <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}>■</button>
+            <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}><Icon name="stop" size={15} /></button>
           ) : (
-            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : busy ? 'Als Nachtrag senden' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}>↑</button>
+            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : busy ? 'Als Nachtrag senden' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}><Icon name="send" size={18} /></button>
           )}
         </form>
       </div>
@@ -1497,7 +1513,7 @@ function QuestionCard({ q, busy, onAnswer }: { q: Question; busy: boolean; onAns
     <div className="question">
       <div className="q-head">
         <strong>{q.text}</strong>
-        <button className="icon" title="Frage schließen" onClick={() => onAnswer({ dismiss: true })}>✕</button>
+        <button className="icon" title="Frage schließen" onClick={() => onAnswer({ dismiss: true })}><Icon name="close" size={14} /></button>
       </div>
       {q.hint && <div className="q-hint muted">{q.hint}</div>}
       {q.multiple && <div className="q-hint muted">Mehrere Antworten möglich</div>}

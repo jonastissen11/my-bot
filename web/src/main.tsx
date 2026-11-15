@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { QuickInput, SoloChat } from './Quick'
 import './styles.css'
 import { trackVisualViewport } from './mobile'
 import { applyAccent, applyTheme } from './theme'
@@ -19,4 +20,8 @@ if ('serviceWorker' in navigator && !window.mybotDesktop && !window.mybotIos) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+// Eigene Fenster der Desktop-App: Schnelleingabe und ein Chat allein
+const params = new URLSearchParams(location.search)
+const solo = params.get('solo')
+if (params.has('quick')) document.documentElement.classList.add('quick-window')
+createRoot(document.getElementById('root')!).render(params.has('quick') ? <QuickInput /> : solo ? <SoloChat chatId={solo} /> : <App />)

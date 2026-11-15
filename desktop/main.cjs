@@ -7,6 +7,7 @@ const http = require('node:http')
 const https = require('node:https')
 const path = require('node:path')
 const remote = require('./remote.cjs')
+const { setupExtras } = require('./extras.cjs')
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -41,6 +42,7 @@ let quitting = false
 let crashCount = 0
 let eventsRequest = null
 let connectWin = null
+let extras = null
 // Entfernter Server (z. B. Heimserver): dann startet die App keinen eigenen Server und zeigt nur die Oberfläche dieses Servers.
 const remoteUrl = remote.loadRemoteUrl({ userDataDir: userData })
 const baseUrl = () => remoteUrl || `http://127.0.0.1:${port}`
@@ -199,13 +201,20 @@ function saveWindowState() {
   fs.writeFileSync(stateFile, JSON.stringify({ ...b, maximized: win.isMaximized(), titleColor }))
 }
 
+/** Fensterknöpfe hell auf dunklem, dunkel auf hellem Hintergrund (heller Modus) */
+const symbolColorFor = (hex) => {
+  const n = parseInt(hex.slice(1), 16)
+  const lum = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)
+  return lum > 150 ? '#1c1c1e' : '#e6e6e8'
+}
+
 /** Hintergrund der Oberfläche (je nach Aussehen schwarz oder dunkelgrau); die Fensterknöpfe bekommen dieselbe Farbe. */
 let titleColor = loadWindowState().titleColor || '#101011'
 ipcMain.on('title-bar-color', (event, color) => {
   if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !win || win.isDestroyed() || event.sender !== win.webContents) return
   titleColor = color
   win.setBackgroundColor(color)
-  if (!isMac) win.setTitleBarOverlay({ color, symbolColor: '#e6e6e8', height: 44 })
+  if (!isMac) win.setTitleBarOverlay({ color, symbolColor: symbolColorFor(color), height: 44 })
   saveWindowState()
 })
 
@@ -232,7 +241,7 @@ function createWindow() {
     icon: iconPath,
     titleBarStyle: 'hidden',
     // Windows: Fensterknöpfe oben rechts über der Oberfläche; Mac: die drei Ampelknöpfe oben links
-    ...(isMac ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: titleColor, symbolColor: '#e6e6e8', height: 44 } }),
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 16 } } : { titleBarOverlay: { color: titleColor, symbolColor: symbolColorFor(titleColor), height: 44 } }),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },
   })
   if (state.maximized) win.maximize()
@@ -611,7 +620,10 @@ async function checkDocker() {
 
 // ---------- Start ----------
 
-app.on('second-instance', showWindow)
+// Zweiter Start: mit Dateien (aufs Symbol in der Taskleiste gezogen) die Schnelleingabe, sonst das Fenster
+app.on('second-instance', (_event, argv) => {
+  if (!extras?.handleArgv(argv)) showWindow()
+})
 // Mac: Klick auf das Symbol im Dock öffnet das Fenster wieder
 app.on('activate', () => {
   if (app.isReady()) showWindow()
@@ -737,5 +749,10 @@ app.whenReady().then(async () => {
   createTray()
   watchEvents()
   startUpdates()
+  // Schnelleingabe (Strg+Umschalt+Leertaste), Bildschirmfoto (Strg+Umschalt+S), Zahl am Symbol, Chat-Fenster
+  extras = setupExtras({ baseUrl, mainWindow: () => (win && !win.isDestroyed() ? win : null), iconPath, ready: () => !needsServer })
+  extras.registerShortcuts()
+  const startFiles = extras.initialFiles()
+  if (startFiles.length) setTimeout(() => extras.handleArgv(process.argv), 1500)
   setTimeout(checkDocker, 5000)
 })

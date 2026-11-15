@@ -187,7 +187,7 @@ export function Sidebar(p: Props) {
     const move: MenuItem[] = [
       ...p.sections.map((s) => ({ label: s.name, icon: c.sectionId === s.id ? '✓' : '', onClick: () => patch(c.id, { sectionId: s.id }) })),
       ...(c.sectionId ? [{ label: 'Kein Bereich', icon: '', onClick: () => patch(c.id, { sectionId: null }) }] : []),
-      { label: 'Neuer Bereich …', icon: '＋', onClick: () => p.onNewSection(c.id) },
+      { label: 'Neuer Bereich …', icon: <Icon name="plus" />, onClick: () => p.onNewSection(c.id) },
     ]
     setMenu({
       x,
@@ -227,7 +227,7 @@ export function Sidebar(p: Props) {
           ...(used === null ? [] : [{ label: `Nutzung ${Math.round(used)} %`, icon: <Icon name="chart" />, onClick: p.onSettings }]),
           { label: 'Einstellungen', icon: <Icon name="gear" />, onClick: p.onSettings },
           ...(p.mobile ? [{ label: 'Apps verbinden', icon: <StoreIcon />, onClick: p.onOpenConnections }] : []),
-          { label: 'Abmelden', icon: '↩', divider: true, onClick: p.onLogout },
+          { label: 'Abmelden', icon: <Icon name="logout" />, divider: true, onClick: p.onLogout },
         ],
       })
     // Wie bei Grok Bot steht die Nutzung im Konto-Menü; ohne Angabe öffnet es sich gleich
@@ -268,8 +268,8 @@ export function Sidebar(p: Props) {
             <Icon name="sun" size={18} />
             {p.todayCount > 0 && <span className="unread rail-badge" />}
           </button>
-          <button className="rail-btn" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
-          <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
+          <button className="rail-btn" title="Suchen (Strg+K)" onClick={p.onSearch}><Icon name="search" size={18} /></button>
+          <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
           <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
           <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
             <SettingsIcon size={38} />
@@ -384,8 +384,8 @@ export function Sidebar(p: Props) {
           {p.onToggleNarrow && (
             <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
           )}
-          <button className="circle" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
-          <button className="circle" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
+          <button className="circle" title="Suchen (Strg+K)" onClick={p.onSearch}><Icon name="search" size={18} /></button>
+          <button className="circle" title="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
         </div>
       )}
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from './icons'
 import { createPortal } from 'react-dom'
 import Markdown from 'react-markdown'
 import { formatBytes, previewKind } from './api'
@@ -164,7 +165,7 @@ export function FilePreview({ file, onClose }: { file: FileRef; onClose: () => v
           <span className="muted">{formatBytes(file.size)}</span>
           <span className="grow" />
           <a className="circle small" href={file.url} download={file.name} title="Herunterladen"><DownloadIcon /></a>
-          <button className="circle small" onClick={onClose} title="Schließen" aria-label="Schließen">✕</button>
+          <button className="circle small" onClick={onClose} title="Schließen" aria-label="Schließen"><Icon name="close" size={16} /></button>
         </div>
         <div className="preview-body">{body}</div>
       </div>

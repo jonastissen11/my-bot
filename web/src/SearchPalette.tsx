@@ -67,7 +67,7 @@ export function SearchPalette({ conversations, bots, targets, onClose }: { conve
         open: done(() => targets.onChat(c.id)),
       }))
     const actions: Item[] = [
-      { key: 'new-chat', icon: <span className="search-glyph">＋</span>, title: 'Neuer Chat', sub: 'Bot oder Gruppe', open: done(targets.onNewChat) },
+      { key: 'new-chat', icon: <span className="search-glyph"><Icon name="plus" size={16} /></span>, title: 'Neuer Chat', sub: 'Bot oder Gruppe', open: done(targets.onNewChat) },
       { key: 'settings', icon: <span className="search-glyph"><SettingsIcon size={22} /></span>, title: 'Einstellungen', sub: 'Name, Aussehen, Hauptbot, KI-Programme, Benachrichtigungen', open: done(targets.onSettings) },
       { key: 'apps', icon: <span className="search-glyph">⌂</span>, title: 'Apps verbinden', sub: 'Apps und Skills durchsuchen', open: done(targets.onConnections) },
       { key: 'new-skill', icon: <span className="search-glyph"><SkillIcon size={16} /></span>, title: 'Neuer Skill', sub: 'Rezept für eine wiederkehrende Aufgabe', open: done(() => targets.onSkill(null)) },
@@ -133,7 +133,7 @@ export function SearchPalette({ conversations, bots, targets, onClose }: { conve
     <div className="overlay search-layer" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="search-palette" role="dialog" aria-label="Suchen">
         <div className="search-row">
-          <span className="search-lupe" aria-hidden>⌕</span>
+          <span className="search-lupe" aria-hidden><Icon name="search" size={18} /></span>
           <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKey} placeholder="Suchen" aria-label="Suchen" />
           <kbd className="search-kbd">Esc</kbd>
         </div>
