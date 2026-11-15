@@ -14,6 +14,7 @@ import { PageView } from './PageView'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog, RoutineIcon } from './RoutinesTab'
 import { useLongPress } from './mobile'
+import { dropQueued, enqueue, isOffline, queuedFor, type Queued } from './outbox'
 import { MAX_SECONDS, canDictate, isAudioFile, startRecording, transcribeFile, type Recording } from './dictation'
 import { Icon } from './icons'
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak'
@@ -435,6 +436,18 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [slashIndex, setSlashIndex] = useState(0)
   const [slashClosed, setSlashClosed] = useState(false)
   const [files, setFiles] = useState<Pending[]>([])
+  /** Ohne Netz vorgemerkte Nachrichten dieses Chats */
+  const [queued, setQueued] = useState<Queued[]>(() => queuedFor(chatId))
+  useEffect(() => {
+    const update = () => {
+      const before = queued.length
+      const now = queuedFor(chatId)
+      setQueued(now)
+      if (now.length < before) load()
+    }
+    window.addEventListener('mybot:outbox', update)
+    return () => window.removeEventListener('mybot:outbox', update)
+  })
   const [dragging, setDragging] = useState(false)
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
   const [routineEdit, setRoutineEdit] = useState<{ routine: Routine } | null>(null)
@@ -835,6 +848,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       setFiles([])
       load()
     } catch (e) {
+      // Kein Netz: Text vormerken, er geht raus, sobald wieder Netz da ist
+      if (isOffline(e) && content && readyIds.length === 0) {
+        enqueue(chatId, content, quoted?.id)
+        return
+      }
       setError((e as Error).message)
       setInput(content)
       setReplyTo(quoted)
@@ -1299,6 +1317,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 )}
               </>,
             )}
+          {queued.map((q) => (
+            <div key={q.id} className="msg user queued">
+              <div className="bubble-row">
+                <div className="bubble">{q.content}</div>
+              </div>
+              <div className="msg-time user-time">
+                Wartet auf Netz · wird dann gesendet <button className="link" onClick={() => dropQueued(q.id)}>Verwerfen</button>
+              </div>
+            </div>
+          ))}
           {notes.map((n, i) => <div key={i} className="status-line">{n}</div>)}
           {error && (
             <div className="banner banner-action">

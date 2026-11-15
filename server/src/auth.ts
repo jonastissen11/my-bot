@@ -25,5 +25,12 @@ export const webhookKeyOk = (routineId: string, key: string | undefined): boolea
   return !!key && key.length === expected.length && timingSafeEqual(Buffer.from(key), Buffer.from(expected))
 }
 
+/** Schlüssel im Link „An My Bot senden“ (iPhone-Kurzbefehl im Teilen-Menü). */
+export const shareKey = (): string => createHmac('sha256', TOKEN).update('share').digest('hex').slice(0, 32)
+export const shareKeyOk = (key: string | undefined): boolean => {
+  const expected = shareKey()
+  return !!key && key.length === expected.length && timingSafeEqual(Buffer.from(key), Buffer.from(expected))
+}
+
 /** VNC-Passwort für den Bildschirm eines Bots (8 Zeichen, vom Schlüssel abgeleitet, ändert sich nie). */
 export const vncPassword = (botId: string): string => createHmac('sha256', TOKEN).update(`screen:${botId}`).digest('hex').slice(0, 8)

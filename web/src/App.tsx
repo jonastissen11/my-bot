@@ -19,6 +19,7 @@ import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { TodayView, dayRange } from './Today'
 import { RoutinePlan } from './RoutinePlan'
+import { flushOutbox } from './outbox'
 
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
 const SettingsDialog = lazy(() => import('./Dialogs').then((m) => ({ default: m.SettingsDialog })))
@@ -249,6 +250,24 @@ export function App() {
     }
   }, [mobile, auth])
 
+  // Ohne Netz: Hinweis oben, vorgemerkte Nachrichten gehen raus, sobald es wieder da ist
+  const [offline, setOffline] = useState(!navigator.onLine)
+  useEffect(() => {
+    if (auth !== 'ok') return
+    const goOnline = () => {
+      setOffline(false)
+      flushOutbox().then((n) => void (n && reload()))
+    }
+    const goOffline = () => setOffline(true)
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
+    if (navigator.onLine) goOnline()
+    return () => {
+      window.removeEventListener('online', goOnline)
+      window.removeEventListener('offline', goOffline)
+    }
+  }, [auth])
+
   // Ein Knopf im Chat (z. B. „Anmeldung prüfen“ bei einem Fehler) öffnet die Einstellungen
   useEffect(() => {
     const open = () => setDialog({ type: 'settings' })
@@ -316,7 +335,11 @@ export function App() {
 
   return (
     <div className={`app ${mobile ? `mobile ${mobileChat ? 'show-chat' : 'show-list'}` : ''} ${active && rightOpen ? 'with-right' : ''} ${narrow && !mobile ? 'narrow-side' : ''}`}>
-      {error && <div className="banner top-banner">{error}</div>}
+      {offline ? (
+        <div className="banner top-banner offline-banner">Kein Netz. Du siehst den letzten Stand, neue Nachrichten gehen raus, sobald du wieder online bist.</div>
+      ) : (
+        error && <div className="banner top-banner">{error}</div>
+      )}
       {mobile && palette}
       <Sidebar
         bots={bots}

@@ -9,7 +9,7 @@ import { providers } from './providers/index.js'
 import { SHARED_DIR, deleteBotFiles, readMemory, readUserMemory, workspaceDir, writeMemory, writeUserMemory } from './memory.js'
 import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
 import { maintenanceRunning, underMaintenance } from './maintenance.js'
-import { createRoutine, rescheduleClockRoutines, routineView, updateRoutine } from './routines.js'
+import { createRoutine, publicUrl, rescheduleClockRoutines, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
@@ -47,7 +47,7 @@ import { DictationError, MAX_DICTATION_BYTES, MAX_DICTATION_SECONDS, decodePromp
 import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
 import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
-import { TOKEN, cookieToken, tokenOk, vncPassword, webhookKeyOk } from './auth.js'
+import { TOKEN, cookieToken, shareKey, shareKeyOk, tokenOk, vncPassword, webhookKeyOk } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { botIconPng } from './botIcon.js'
@@ -75,6 +75,8 @@ app.addHook('onRequest', async (req, reply) => {
   if (req.url.startsWith('/api/apps/callback')) return
   // Routinen „per Link“: abgesichert über den Schlüssel im Link (siehe webhookKey)
   if (req.url.startsWith('/api/hooks/')) return
+  // „An My Bot senden“ aus dem Teilen-Menü des iPhones: abgesichert über den Schlüssel im Link (siehe shareKey)
+  if (req.url.startsWith('/api/share?') || req.url === '/api/share') return
   // Die Desktop-App holt ihre Updates ohne Fenster-Cookies (eigene Sitzung von electron-updater): dort gilt derselbe Schlüssel als Bearer
   const bearer = req.url.startsWith('/api/desktop-update/') ? /^Bearer ([0-9a-f]+)$/.exec(req.headers.authorization ?? '')?.[1] : undefined
   if (!tokenOk(cookieToken(req.headers.cookie)) && !tokenOk(bearer)) return reply.code(401).send({ error: 'Nicht angemeldet' })
@@ -266,6 +268,48 @@ app.route<{ Params: { id: string }; Querystring: { key?: string; text?: string }
     triggerRoutine(routine, userName, text ? `Auslöser: Link aufgerufen, mit diesem Inhalt:\n${text}` : 'Auslöser: Link aufgerufen')
     return { ok: true }
   },
+})
+
+// ---------- An My Bot senden (iPhone-Kurzbefehl) ----------
+// Aus jeder App über das Teilen-Menü: Text, Links, Bilder oder PDFs gehen als deine Nachricht an den Hauptbot (oder ?bot=Name).
+
+app.addContentTypeParser(/^(image\/|application\/pdf)/, { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES + 1024 }, (_req, body, done) => done(null, body))
+
+/** Link für den Kurzbefehl (mit Schlüssel). */
+app.get('/api/share-link', async () => ({ url: `${publicUrl()}/api/share?key=${shareKey()}` }))
+
+app.post<{ Querystring: { key?: string; bot?: string; text?: string } }>('/api/share', async (req, reply) => {
+  if (!shareKeyOk(req.query.key)) return reply.code(404).send({ error: 'Unbekannter Link' })
+  const wanted = req.query.bot?.trim().toLowerCase()
+  const botId = wanted ? all<Bot>('SELECT * FROM bots').find((b) => b.name.toLowerCase() === wanted)?.id : primaryBotId()
+  const chat = botId ? dmChatOf(botId) : null
+  if (!chat) return reply.code(400).send({ error: wanted ? `Es gibt keinen Bot „${req.query.bot}“` : 'Es ist kein Hauptbot ausgewählt' })
+  const type = String(req.headers['content-type'] ?? '')
+  const attachments: string[] = []
+  let text = req.query.text ?? ''
+  if (Buffer.isBuffer(req.body) && /^(image\/|application\/pdf)/.test(type)) {
+    if (!req.body.length) return reply.code(400).send({ error: 'Leere Datei' })
+    const ext = type.startsWith('application/pdf') ? 'pdf' : (type.split('/')[1]?.split(';')[0] ?? 'jpg').replace('jpeg', 'jpg')
+    attachments.push(saveUpload(`Geteilt ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')}.${ext}`, req.body, type).id)
+  } else if (Buffer.isBuffer(req.body)) {
+    // Kurzbefehle schicken Text oder Links manchmal als „Datei“ ohne passenden Typ: als Text lesen, wenn es Text ist
+    const raw = req.body.subarray(0, 64 * 1024).toString('utf8')
+    if (!/[\u0000-\u0008\u000e-\u001f]/.test(raw)) text = text || raw
+  } else if (typeof req.body === 'string') text = text || req.body
+  else if (req.body && typeof req.body === 'object') {
+    const b = req.body as Record<string, unknown>
+    text = text || String(b.text ?? b.url ?? b.inhalt ?? '')
+  }
+  text = text.trim().slice(0, 8000)
+  if (!text && !attachments.length) return reply.code(400).send({ error: 'Nichts zum Senden' })
+  // Wie eine Nachricht aus der App, damit alles gleich läuft (Dateien, Nachtrag, wenn der Bot gerade arbeitet)
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/chats/${chat.id}/messages`,
+    headers: { cookie: `mybot=${TOKEN}`, 'content-type': 'application/json' },
+    payload: JSON.stringify({ content: text, attachments }),
+  })
+  return reply.code(res.statusCode).send(res.json())
 })
 
 // ---------- Anbieter ----------
