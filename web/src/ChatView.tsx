@@ -3,7 +3,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './CodeBlock'
 import { formatWhen, lateText } from './RoutinesTab'
-import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, parsePageLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, parsePageLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type LinkPreview, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
@@ -207,6 +207,45 @@ function SourceChips({ sources }: { sources: { url: string; host: string }[] }) 
   )
 }
 
+/** Vorschauen, die schon geladen wurden (eine Anfrage pro Link und Sitzung) */
+const previews = new Map<string, Promise<LinkPreview>>()
+
+/** Karte für einen Link in einer Antwort: Titel, Text und Bild der Seite (wie bei Grok Bot). Ohne Titel keine Karte. */
+function LinkCard({ url }: { url: string }) {
+  const [p, setP] = useState<LinkPreview | null>(null)
+  const [noImage, setNoImage] = useState(false)
+  useEffect(() => {
+    let job = previews.get(url)
+    if (!job) {
+      job = api.linkPreview(url).catch(() => ({ url, title: '', description: '', image: null, site: '' }))
+      previews.set(url, job)
+    }
+    let alive = true
+    job.then((x) => alive && setP(x))
+    return () => {
+      alive = false
+    }
+  }, [url])
+  if (!p?.title) return null
+  const host = (() => {
+    try {
+      return new URL(p.url).hostname.replace(/^www\./, '')
+    } catch {
+      return ''
+    }
+  })()
+  return (
+    <a className="link-card" href={url} target="_blank" rel="noreferrer">
+      {p.image && !noImage && <img src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setNoImage(true)} />}
+      <span className="link-card-text">
+        <span className="link-card-site">{host && <SourceIcon host={host} />}{p.site}</span>
+        <strong>{p.title}</strong>
+        {p.description && <span className="muted">{p.description}</span>}
+      </span>
+    </a>
+  )
+}
+
 /** Logo der Webseite (ihr eigenes favicon); lädt es nicht, steht dort der Anfangsbuchstabe. */
 function SourceIcon({ host }: { host: string }) {
   const [failed, setFailed] = useState(false)
@@ -400,7 +439,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     if (!focus || !loaded) return
     if (focus.messageId) {
       const flash = () => {
-        const el = document.getElementById(`msg-${focus.messageId}`)
+        // Karten ohne Text (Frage, Freigabe) haben keine eigene Blase: dann die ganze Zeile
+        const el = document.getElementById(`msg-${focus.messageId}`) ?? document.querySelector<HTMLElement>(`[data-msg="${CSS.escape(focus.messageId!)}"]`)
         if (!el) return
         el.scrollIntoView({ block: 'center', behavior: 'smooth' })
         el.classList.add('flash')
@@ -743,7 +783,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       }
       return
     }
-    if ((!content && readyIds.length === 0) || busy || uploading) return
+    // Während ein Bot arbeitet, ist es ein Nachtrag: Er steht sofort im Chat, die Antwort kommt danach
+    if ((!content && readyIds.length === 0) || uploading) return
     setInput('')
     setError('')
     setNotes([])
@@ -837,7 +878,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   /** Eine Bot-Nachricht im Gruppenchat: Avatar links unten, Name oben, wenn der Absender wechselt. */
   const botLine = (key: string, bot: Bot | undefined, showName: boolean, showAvatar: boolean, children: React.ReactNode) =>
     group ? (
-      <div key={key} className="msg bot grouped">
+      <div key={key} className="msg bot grouped" data-msg={key}>
         <div className="avatar-col">{showAvatar && bot && <Avatar bot={bot} size={28} />}</div>
         <div className="msg-main">
           {showName && <div className="who-name" style={bot ? { color: botColor(bot) } : undefined}>{bot?.name ?? 'Bot'}</div>}
@@ -845,7 +886,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         </div>
       </div>
     ) : (
-      <div key={key} className="msg bot">{children}</div>
+      <div key={key} className="msg bot" data-msg={key}>{children}</div>
     )
 
   const rows: React.ReactNode[] = []
@@ -936,6 +977,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const announcement = announcementOf(steps)
     // Quellen-Kärtchen nur unter Antworten, für die der Bot im Internet war
     const sources = steps.some((s) => s.kind === 'web') ? sourcesOf(m.content) : []
+    // Sonst bekommen bis zu zwei Links in der Antwort eine Karte mit Titel und Bild
+    const links = m.author === 'bot' && !sources.length ? sourcesOf(m.content).slice(0, 2) : []
     const approval = parseApproval(m)
     const routineName = m.source?.startsWith('routine:') ? m.source.slice(8) : null
     const samePrev = !newBlock && prev?.author === 'bot' && prev.bot_id === m.bot_id
@@ -1023,6 +1066,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         )}
         {answerBar}
         {sources.length > 0 && <SourceChips sources={sources} />}
+        {links.map((l) => <LinkCard key={l.url} url={l.url} />)}
         {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
         {login && <LoginCard messageId={m.id} login={login} bot={bot} />}
@@ -1325,7 +1369,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 : dictation === 'transcribing'
                   ? 'Erkenne Sprache …'
                   : busy
-                    ? `${title} arbeitet …`
+                    ? `${title} arbeitet … Nachtrag schreiben`
                     : `Nachricht an ${title}`
             }
           />
@@ -1343,10 +1387,10 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               {dictation === 'transcribing' ? <span className="spinner" /> : <MicIcon />}
             </button>
           )}
-          {busy ? (
+          {busy && !input.trim() && readyIds.length === 0 ? (
             <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}>■</button>
           ) : (
-            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}>↑</button>
+            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : busy ? 'Als Nachtrag senden' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}>↑</button>
           )}
         </form>
       </div>

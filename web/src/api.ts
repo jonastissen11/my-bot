@@ -26,6 +26,23 @@ export interface Conversation {
   lastAt: number
   botIds: string[]
 }
+/** Link-Vorschau (GET /api/link-preview); ohne Titel gibt es keine Karte */
+export interface LinkPreview {
+  url: string
+  title: string
+  description: string
+  image: string | null
+  site: string
+}
+
+/** Startseite „Heute“ (GET /api/today) */
+export interface Today {
+  waiting: { kind: 'approval' | 'question' | 'login'; messageId: string; chatId: string; botId: string | null; text: string; at: number }[]
+  routines: { id: string; botId: string; name: string; next: number | null; last: number | null; status: string }[]
+  pages: { id: string; title: string; botId: string | null; updatedAt: number; updatedBy: string }[]
+  files: { messageId: string; chatId: string; botId: string | null; file: Attachment; at: number }[]
+}
+
 export interface Section {
   id: string
   name: string
@@ -488,6 +505,8 @@ export const api = {
   addGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots`, json('POST', { botId })),
   removeGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, { method: 'DELETE' }),
   replaceGroupBot: (chatId: string, botId: string, newBotId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, json('PUT', { botId: newBotId })),
+  linkPreview: (url: string) => request<LinkPreview>(`/link-preview?url=${encodeURIComponent(url)}`),
+  today: (start: number, end: number) => request<Today>(`/today?start=${start}&end=${end}`),
   /** Die letzten `limit` Nachrichten; mit `from` reicht der Ausschnitt bis zu dieser Nachricht zurück. */
   chat: (id: string, opts: { limit?: number; from?: string } = {}) => {
     const q = new URLSearchParams()

@@ -27,6 +27,10 @@ interface Props {
   onToggleNarrow?: () => void
   /** Handy-Ansicht: Startseite im iOS-Stil (Initialen oben links, angeheftete Bots groß in der Mitte, Zeilen mit Zeit). */
   mobile?: boolean
+  /** Startseite „Heute“ öffnen; `todayCount` = was auf dich wartet, `todayActive` = sie ist gerade offen. */
+  onToday: () => void
+  todayCount: number
+  todayActive: boolean
 }
 
 /** Symbol für „Seitenleiste ein-/ausklappen“: Fenster mit Leiste links. */
@@ -260,6 +264,10 @@ export function Sidebar(p: Props) {
           ))}
         </div>
         <footer className="rail-foot">
+          <button className={`rail-btn ${p.todayActive ? 'active' : ''}`} title="Heute" onClick={p.onToday}>
+            <Icon name="sun" size={18} />
+            {p.todayCount > 0 && <span className="unread rail-badge" />}
+          </button>
           <button className="rail-btn" title="Suchen (Strg+K)" onClick={p.onSearch}>⌕</button>
           <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}>＋</button>
           <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
@@ -437,6 +445,14 @@ export function Sidebar(p: Props) {
               )
             })}
           </div>
+        )}
+
+        {p.conversations.length > 0 && (
+          <button className={`today-link ${p.todayActive ? 'active' : ''}`} onClick={p.onToday}>
+            <Icon name="sun" size={p.mobile ? 22 : 18} />
+            <span className="grow">Heute</span>
+            {p.todayCount > 0 && <span className="today-count" title="Wartet auf dich">{p.todayCount}</span>}
+          </button>
         )}
 
         {blocks.map(renderBlock)}

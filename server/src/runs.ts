@@ -126,11 +126,18 @@ export function startRound(opts: {
   late?: string
   /** „Noch einmal“: Der Bot antwortet neu auf das, was schon im Chat steht (ohne neue Nachricht). */
   retry?: boolean
+  /** Nachträge, die schon im Chat stehen: Der Bot geht danach darauf ein (mehrere werden zu einer Runde zusammengefasst). */
+  followUp?: string[]
   onFinish?: (result: { ok: boolean; error: string }) => void
 }): void {
   const { chat } = opts
   if (runs.has(chat.id)) {
-    deferred.set(chat.id, [...(deferred.get(chat.id) ?? []), opts])
+    const waiting = deferred.get(chat.id) ?? []
+    const earlier = opts.followUp && waiting.find((w) => w.followUp)
+    if (earlier) {
+      earlier.followUp = [...earlier.followUp!, ...opts.followUp!]
+      earlier.instruction = [earlier.instruction, opts.instruction].filter(Boolean).join('\n\n') || undefined
+    } else deferred.set(chat.id, [...waiting, opts])
     return
   }
   const run: Run = { abort: new AbortController(), speaker: null }
@@ -250,7 +257,7 @@ export function startRound(opts: {
     }
   }
 
-  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction, replyTo: opts.replyTo, late: opts.late, retry: opts.retry })
+  runRound({ chat, bots: opts.bots, content: opts.content, attachments: opts.attachments, userName: opts.userName, signal: run.abort.signal, emit, source: opts.source, to: opts.to, instruction: opts.instruction, replyTo: opts.replyTo, late: opts.late, retry: opts.retry, followUp: opts.followUp })
     .catch((e) => emit({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
     .finally(finish)
 }

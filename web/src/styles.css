@@ -522,14 +522,14 @@ html.desktop.screen-big :is(.side-top, .side-top .grow, .topbar, .right-top, .pa
 
 /* ---------- Dateianhänge ---------- */
 .pending-files { max-width: 960px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; gap: 8px; }
-.pending { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 14px; padding: 5px 6px 5px 6px; max-width: 280px; font-size: 13px; }
-.pending img { width: 34px; height: 34px; object-fit: cover; border-radius: 8px; flex: none; }
-.pending.error { background: #3a1d20; }
-.pending.error .muted { color: #ff9a9e; }
+.pending-files .pending { display: flex; align-items: center; gap: 8px; background: var(--surface); border-radius: 14px; padding: 5px 6px 5px 6px; max-width: 280px; font-size: 13px; }
+.pending-files .pending img { width: 34px; height: 34px; object-fit: cover; border-radius: 8px; flex: none; }
+.pending-files .pending.error { background: #3a1d20; }
+.pending-files .pending.error .muted { color: #ff9a9e; }
 .att-icon { width: 34px; height: 34px; display: grid; place-items: center; background: var(--surface-2); border-radius: 8px; flex: none; font-size: 16px; }
-.pending .att-icon { width: 34px; }
+.pending-files .pending .att-icon { width: 34px; }
 .att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.pending .muted { white-space: nowrap; font-size: 12px; }
+.pending-files .pending .muted { white-space: nowrap; font-size: 12px; }
 .attachments { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; margin-top: 4px; }
 .att-images { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .att-image { padding: 0; border: 0; background: none; border-radius: 14px; overflow: hidden; cursor: zoom-in; }
@@ -1101,3 +1101,57 @@ html.has-accent .segmented button.on { background: var(--accent); color: var(--a
   cursor: pointer;
 }
 .load-older:hover { color: var(--text); }
+
+/* Startseite „Heute“ */
+.today-link { width: 100%; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 10px 12px; border-radius: 14px; color: var(--text); font-size: 14px; font-weight: 600; text-align: left; margin: 2px 0 6px; }
+.today-link:hover { background: #151517; }
+.today-link.active { background: var(--surface-2); }
+.today-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.app.mobile .today-link { font-size: 16px; padding: 12px 14px; }
+.rail-btn.active { background: var(--surface-2); }
+.today { width: 100%; max-width: 720px; margin: 0 auto; padding: 48px 24px 40px; overflow-y: auto; height: 100%; box-sizing: border-box; }
+.today-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 28px; }
+.today-head h1 { margin: 0; font-size: 28px; font-weight: 700; }
+.today-head p { margin: 4px 0 0; }
+.today section { margin-bottom: 28px; }
+.today h3 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 8px 4px; }
+.today-item { width: 100%; display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; margin-bottom: 8px; text-align: left; color: var(--text); }
+.today-item:hover { background: var(--surface-2); }
+.today-item.waiting { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.today-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; line-height: 1.4; }
+.today-text strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-text .muted { font-size: 12.5px; }
+.today-kind { font-size: 12px; color: var(--accent); font-weight: 600; }
+.today-snippet { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.today-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--muted); }
+.today-time { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); width: 44px; flex: none; }
+.today-status { font-size: 12px; color: var(--muted); flex: none; }
+.today-status.ok { color: #34c759; }
+.today-status.bad { color: #ff453a; }
+.today-none { margin: 0 0 0 4px; }
+.app.mobile .today { padding: calc(env(safe-area-inset-top) + 16px) 16px 32px; }
+.app.mobile .today-head { flex-direction: column; gap: 6px; margin-left: -6px; }
+.app.mobile .today-head > div { padding-left: 6px; }
+
+/* ---------- Einheitliche Karten im Chat (Freigabe, Frage, Anmeldung, Seite, Datei, Link) ---------- */
+.approval, .question, .login-card, .page-link, .file-card, .link-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .02) inset, 0 4px 14px rgba(0, 0, 0, .18);
+}
+.approval { border-color: color-mix(in srgb, #e0c36a 40%, var(--border)); }
+.approval.approved { background: var(--surface); border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); }
+.approval.rejected { background: var(--surface); border-color: color-mix(in srgb, #ff8a8f 35%, var(--border)); }
+.question { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.question.done, .login-card.done, .login-card.dismissed { border-color: var(--border); }
+.page-link:hover, .file-card:hover, .link-card:hover { background: var(--surface-2); }
+
+.link-card { margin-top: 6px; display: flex; flex-direction: column; width: min(420px, 100%); overflow: hidden; color: var(--text); text-decoration: none; }
+.link-card img { width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; display: block; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.link-card-text { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px 12px; min-width: 0; }
+.link-card-text strong { font-size: 14px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.link-card-text .muted { font-size: 12.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.link-card-site { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.link-card-site img { width: 14px; height: 14px; aspect-ratio: auto; border: 0; border-radius: 3px; background: none; }
+.table-wrap { background: var(--surface); }
