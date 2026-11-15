@@ -563,7 +563,16 @@ export const api = {
   updateRoutine: (id: string, r: Partial<{ name: string; prompt: string; schedule: Schedule; enabled: boolean }>) => request<Routine>(`/routines/${id}`, json('PATCH', r)),
   deleteRoutine: (id: string) => request<unknown>(`/routines/${id}`, { method: 'DELETE' }),
   runRoutine: (id: string) => request<unknown>(`/routines/${id}/run`, { method: 'POST' }),
+  allRoutines: () => request<Routine[]>('/routines'),
+  /** Eigene Mail-Adresse des Bots (Gmail-Zusatzadresse); address null = Gmail nicht verbunden */
+  mailAddress: (botId: string) => request<{ address: string | null; routineId?: string | null }>(`/bots/${botId}/mail-address`),
+  mailRoutine: (botId: string) => request<Routine>(`/bots/${botId}/mail-address/routine`, { method: 'POST' }),
+  /** Du arbeitest gerade am Computer: Das Handy piepst dann erst später */
+  activity: () => request<unknown>('/activity', { method: 'POST' }),
 }
+
+/** Ganzer Chat als Markdown-Datei (zum Herunterladen). */
+export const exportUrl = (chatId: string) => `/api/chats/${chatId}/export`
 
 export type StreamEvent =
   | { type: 'snapshot'; running: boolean; speaker: { botId: string; text: string; steps: Step[] } | null }

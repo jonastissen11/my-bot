@@ -398,6 +398,18 @@ export function activityText(step: Step): string {
   }
 }
 
+/** Was bei einem Fehler des Bots weiterhilft: ein passender Knopf statt nur rotem Text. */
+export function errorHelp(text: string): { action?: 'settings' | 'details'; label?: string; retry: boolean } {
+  if (/nicht angemeldet|not logged in|authentication|401/i.test(text)) return { action: 'settings', label: 'Anmeldung prüfen', retry: true }
+  if (/Nutzungslimit|usage limit|rate limit|quota|429/i.test(text)) return { action: 'details', label: 'Anderes Modell wählen', retry: true }
+  if (/Arbeitsrechner|docker|container/i.test(text)) return { action: 'details', label: 'Arbeitsrechner ansehen', retry: true }
+  if (/existiert nicht mehr|Anbieter/i.test(text)) return { action: 'details', label: 'Modell wählen', retry: false }
+  return { retry: true }
+}
+
+/** Öffnet die Einstellungen (App.tsx hört darauf). */
+const openSettings = () => window.dispatchEvent(new CustomEvent('mybot:settings'))
+
 export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true, solo = false }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   // Angefangener Text bleibt pro Chat stehen (Chatwechsel, Neuladen)
@@ -910,10 +922,10 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   }
   const addTalk = (item: TalkItem) => talk.push(item)
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
-  const messages = chat.messages.filter((m) => !/^(answer|login|auto):/.test(m.source ?? ''))
+  const messages = chat.messages.filter((m) => !/^(answer|login|auto|lookup):/.test(m.source ?? ''))
   const byId = new Map([...(chat.quoted ?? []), ...chat.messages].map((m) => [m.id, m]))
   // „Noch einmal“ gibt es an der letzten Antwort, „Bearbeiten“ an deiner letzten eigenen Nachricht
-  const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|decision):/.test(m.source ?? '')
+  const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|lookup|decision):/.test(m.source ?? '')
   const lastMsg = chat.messages[chat.messages.length - 1]
   const retryId = !busy && lastMsg?.author === 'bot' && lastMsg.bot_id && (!lastMsg.source || lastMsg.source === 'error') && !parseApproval(lastMsg) && !parseQuestion(lastMsg) && !parseLogin(lastMsg) ? lastMsg.id : null
   const lastOwn = [...chat.messages].reverse().find(isOwn)
@@ -937,12 +949,25 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       push(
         <div key={m.id} className="error-line" id={`msg-${m.id}`}>
           <Icon name="alert" size={14} />
-          <span>{m.content === EMPTY_ANSWER ? `${who}: Keine Antwort erhalten.` : `${who} konnte nicht antworten: ${m.content}`}</span>
-          {retryId === m.id && (
-            <button className="pill-btn small" onClick={() => retry(m)}>
-              <Icon name="retry" size={14} /> Noch einmal
-            </button>
-          )}
+          <span className="grow">{m.content === EMPTY_ANSWER ? `${who}: Keine Antwort erhalten.` : `${who} konnte nicht antworten: ${m.content}`}</span>
+          {(() => {
+            const help = errorHelp(m.content)
+            return (
+              <>
+                {help.action === 'settings' && (
+                  <button className="pill-btn small" onClick={openSettings}>{help.label}</button>
+                )}
+                {help.action === 'details' && !rightOpen && !solo && (
+                  <button className="pill-btn small" onClick={onToggleRight}>{help.label}</button>
+                )}
+                {retryId === m.id && help.retry && (
+                  <button className="pill-btn small" onClick={() => retry(m)}>
+                    <Icon name="retry" size={14} /> Noch einmal
+                  </button>
+                )}
+              </>
+            )
+          })()}
         </div>,
       )
       return
@@ -1253,7 +1278,15 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               </>,
             )}
           {notes.map((n, i) => <div key={i} className="status-line">{n}</div>)}
-          {error && <div className="banner">{error}</div>}
+          {error && (
+            <div className="banner banner-action">
+              <span className="grow">{error}</span>
+              {/fetch|network|netzwerk|verbindung|timeout|502|503|504/i.test(error) && (
+                <button className="pill-btn small" onClick={() => { setError(''); load() }}><Icon name="retry" size={14} /> Noch einmal</button>
+              )}
+              <button className="icon" aria-label="Schließen" onClick={() => setError('')}><Icon name="close" size={14} /></button>
+            </div>
+          )}
           <div ref={bottom} />
         </div>
       </div>

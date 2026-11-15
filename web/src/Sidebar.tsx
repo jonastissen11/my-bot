@@ -5,6 +5,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu'
 import { useLongPress } from './mobile'
 import { highestUsage } from './Usage'
 import { Icon } from './icons'
+import { RoutineIcon } from './RoutinesTab'
 
 interface Props {
   bots: Bot[]
@@ -31,6 +32,9 @@ interface Props {
   onToday: () => void
   todayCount: number
   todayActive: boolean
+  /** Wochenplan aller Routinen öffnen */
+  onRoutines: () => void
+  routinesActive: boolean
 }
 
 /** Symbol für „Seitenleiste ein-/ausklappen“: Fenster mit Leiste links. */
@@ -268,6 +272,7 @@ export function Sidebar(p: Props) {
             <Icon name="sun" size={18} />
             {p.todayCount > 0 && <span className="unread rail-badge" />}
           </button>
+          <button className={`rail-btn ${p.routinesActive ? 'active' : ''}`} title="Routinen" onClick={p.onRoutines}><RoutineIcon size={18} /></button>
           <button className="rail-btn" title="Suchen (Strg+K)" onClick={p.onSearch}><Icon name="search" size={18} /></button>
           <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
           <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
@@ -454,6 +459,13 @@ export function Sidebar(p: Props) {
             {p.todayCount > 0 && <span className="today-count" title="Wartet auf dich">{p.todayCount}</span>}
           </button>
         )}
+        {p.conversations.length > 0 && (
+          <button className={`today-link ${p.routinesActive ? 'active' : ''}`} onClick={p.onRoutines}>
+            <RoutineIcon size={p.mobile ? 22 : 18} />
+            <span className="grow">Routinen</span>
+          </button>
+        )}
+        <RunningNow conversations={p.conversations} botsOf={botsOf} onSelect={p.onSelect} mobile={!!p.mobile} />
 
         {blocks.map(renderBlock)}
 
@@ -478,5 +490,46 @@ export function Sidebar(p: Props) {
 
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </aside>
+  )
+}
+
+/** Was läuft gerade? Welche Bots arbeiten, mit Stopp-Knopf (aufklappbar unter „Heute“). */
+function RunningNow(props: { conversations: Conversation[]; botsOf: (c: Conversation) => Bot[]; onSelect: (id: string) => void; mobile: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [stopping, setStopping] = useState<Set<string>>(new Set())
+  const running = props.conversations.filter((c) => c.running)
+  useEffect(() => {
+    if (!running.length) setOpen(false)
+    // Gestoppte, die nicht mehr laufen, aus der Liste der „wird gestoppt“ nehmen
+    setStopping((s) => new Set([...s].filter((id) => running.some((c) => c.id === id))))
+  }, [running.map((c) => c.id).join()])
+  if (!running.length) return null
+  const stop = (id: string) => {
+    setStopping((s) => new Set(s).add(id))
+    api.stop(id).catch(() => setStopping((s) => new Set([...s].filter((x) => x !== id))))
+  }
+  return (
+    <div className={`running-now ${open ? 'open' : ''}`}>
+      <button className="today-link running-link" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="running-dot" />
+        <span className="grow">{running.length === 1 ? '1 Chat arbeitet gerade' : `${running.length} Chats arbeiten gerade`}</span>
+        <Icon name={open ? 'close' : 'next'} size={14} />
+      </button>
+      {open &&
+        running.map((c) => {
+          const members = props.botsOf(c)
+          return (
+            <div key={c.id} className="running-row">
+              <button className="running-open" onClick={() => props.onSelect(c.id)} title="Chat öffnen">
+                {members[0] && <Avatar bot={members[0]} size={props.mobile ? 30 : 24} />}
+                <span className="grow running-title">{c.title}</span>
+              </button>
+              <button className="pill-btn small" disabled={stopping.has(c.id)} onClick={() => stop(c.id)} title="Antwort abbrechen">
+                <Icon name="stop" size={12} /> {stopping.has(c.id) ? 'Stoppt …' : 'Stopp'}
+              </button>
+            </div>
+          )
+        })}
+    </div>
   )
 }

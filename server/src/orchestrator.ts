@@ -16,7 +16,8 @@ import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
 import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, matchExplicitRequest, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
-import { describeAction, eventTitle, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
+import { describeAction, eventTitle, forwardInfo, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
+import { historyReport } from './history.js'
 import type { Question } from './questions.js'
 import { closeOpenLogins, fillLogin, inspectLogin, type LoginForm, type LoginRequest } from './logins.js'
 import { loginsFor, valuesFor } from './vault.js'
@@ -205,6 +206,8 @@ export async function runRound(opts: {
   const team = allBots()
   const botNames = new Map(team.map((b) => [b.id, b.name]))
   let turns = 0
+  /** Suchen im Verlauf in dieser Runde (danach geht es ohne weitere Suche weiter) */
+  let lookups = 0
 
   while (queue.length > 0 && turns < MAX_TURNS && !signal.aborted) {
     const bot = queue.shift()!
@@ -467,6 +470,22 @@ export async function runRound(opts: {
         upsert({ id: `task-${i}`, kind: 'send', title: recipient.name, botId: recipient.id, output: d.task, status: 'done' })
       }
 
+      // Suche im Verlauf als Schritt zeigen; die Treffer bekommt der Bot gleich danach (unten)
+      for (const [i, q] of actions.lookups.entries()) {
+        upsert({ id: `lookup-${i}`, kind: 'tool', title: `Im Verlauf gesucht: ${q.suche}`, status: 'done', line: { text: 'Im Verlauf gesucht', name: q.suche } })
+      }
+
+      // Weitergeleitete Mails mit ihrem echten Betreff und Absender zeigen
+      for (const a of actions.approvals) {
+        if (a.type !== 'mail' || !a.mail.weiterleiten) continue
+        const token = await appToken('gmail')
+        const info = token ? await forwardInfo(token, a.mail.weiterleiten) : null
+        if (info) {
+          a.mail.betreff ||= info.subject
+          a.mail.original = info.original
+        }
+      }
+
       // Termine zum Löschen mit ihrem echten Titel zeigen, nicht mit dem, was der Bot angibt
       for (const a of actions.approvals) {
         if (a.type !== 'termin_loeschen') continue
@@ -541,6 +560,15 @@ export async function runRound(opts: {
         db.prepare('UPDATE messages SET approval = ? WHERE id = ?').run(JSON.stringify({ text: approvalTexts.join('\n\n'), status: 'approved', actions: actions.approvals, rule, result }), messageId)
         saveMessage(chat.id, 'user', null, autoApproval.content, { source: `auto:${messageId}` })
         queue.unshift(bot)
+      }
+      // Suche im Verlauf: Treffer als Nachricht von My Bot (im Chat ausgeblendet), dann macht der Bot gleich weiter.
+      // Höchstens drei Suchen je Runde, damit er nicht endlos sucht.
+      if (actions.lookups.length && !approval && !question && !login && !autoApproval) {
+        if (lookups++ < 3) {
+          const report = actions.lookups.slice(0, 2).map((q) => historyReport(bot.id, q, userName, chat.id)).join('\n\n')
+          saveMessage(chat.id, 'user', null, report, { source: `lookup:${messageId ?? bot.id}` })
+          queue.unshift(bot)
+        }
       }
       // Tresor: Liegt für diese Seite genau ein passendes Login bereit (und darf My Bot es selbst eintragen), trägt My Bot es
       // ein und weckt den Bot gleich wieder, statt dich das Formular ausfüllen zu lassen.

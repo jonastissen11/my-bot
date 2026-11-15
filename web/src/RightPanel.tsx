@@ -8,6 +8,8 @@ import { BotHeader } from './BotHeader'
 import { ComputerTab } from './ComputerTab'
 import { FileIcon, FilePreview, groupByDate, type FileRef } from './Files'
 import { RoutinesTab } from './RoutinesTab'
+import { ChatExport } from './Export'
+import { MailAddress } from './MailAddress'
 import { ContextMenu } from './ContextMenu'
 import { useLongPress } from './mobile'
 
@@ -62,13 +64,28 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
               <h4>Routinen</h4>
               <RoutinesTab botId={bot.id} revision={revision} />
             </section>
+            <MailAddress bot={bot} />
+            <section>
+              <h4>Chat exportieren</h4>
+              <ChatExport chatId={conversation.id} />
+            </section>
             <section>
               <h4>Einstellungen</h4>
               <BotForm key={bot.id} bot={bot} providers={providers} onSaved={onChanged} onDeleted={onDeleted} />
             </section>
           </div>
         )}
-        {!bot && tab === 'details' && <GroupDetails conversation={conversation} onChanged={onChanged} onDeleted={onDeleted} />}
+        {!bot && tab === 'details' && (
+          <>
+            <GroupDetails conversation={conversation} onChanged={onChanged} onDeleted={onDeleted} />
+            <div className="details">
+              <section>
+                <h4>Chat exportieren</h4>
+                <ChatExport chatId={conversation.id} />
+              </section>
+            </div>
+          </>
+        )}
         {tab === 'library' && <Library botId={bot?.id} chatId={conversation.id} revision={revision} bots={bots} memberIds={conversation.botIds} />}
         {bot && tab === 'computer' && (
           <ComputerTab bot={bot} />

@@ -173,6 +173,23 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
         ]
       : []),
     {
+      name: 'verlauf_durchsuchen',
+      description:
+        'Durchsuche alle bisherigen Gespräche mit Jonas (dein Chat und eure Gruppen), auch Wochen oder Monate zurück. ' +
+        'Nimm das, wenn Jonas sich auf etwas Früheres bezieht, das du nicht mehr vor dir hast („Was hatten wir im Sommer zum Urlaub besprochen?“). ' +
+        'Die Treffer kommen gleich als Nachricht von My Bot; beende nach dem Aufruf deine Antwort ohne weiteren Text.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          suche: { type: 'string', description: 'Ein paar Stichwörter, z. B. „Urlaub Italien Hotel“.' },
+          von: { type: 'string', description: 'Optional: frühestes Datum wie 2026-06-01' },
+          bis: { type: 'string', description: 'Optional: spätestes Datum wie 2026-08-31' },
+        },
+        required: ['suche'],
+      },
+      reply: 'Suche nach „{suche}“ läuft, die Treffer kommen gleich. Beende jetzt deine Antwort ohne weiteren Text.',
+    },
+    {
       name: 'seite_speichern',
       description:
         'Baue für Jonas eine Seite in der App: einen Bericht, ein Memo, eine Übersicht oder ein Dashboard (Markdown mit Überschriften, Tabellen, Listen, Links). ' +
@@ -323,6 +340,27 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
               ? `Die Mail an {an} liegt Jonas zur Freigabe vor.${ruleReply} Beende jetzt deine Antwort.`
               : 'Die Mail an {an} liegt Jonas zur Freigabe vor. Sag ihm in einem Satz, dass sie bereitliegt, und beende jetzt deine Antwort.',
           },
+          {
+            name: 'mail_weiterleiten',
+            description:
+              'Leitet eine Mail aus Jonas\' Gmail weiter, samt Formatierung, Bildern und Anhängen (id aus gmail_suchen). Wie bei mail_senden sieht Jonas vorher eine Karte und klickt Genehmigen; ' +
+              'danach wirst du mit dem Ergebnis geweckt. Danach beende deine Antwort.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: {
+                id: { type: 'string', description: 'id der Mail aus gmail_suchen' },
+                an: { type: 'string', description: 'Empfänger, mehrere mit Komma' },
+                text: { type: 'string', description: 'Optional: kurzer Begleittext über der weitergeleiteten Mail' },
+                cc: { type: 'string' },
+                ausdruecklich: { type: 'string', description: 'Nur wenn Jonas genau diese Weiterleitung in seiner letzten Nachricht ausdrücklich verlangt hat: sein Satz wörtlich. Dann geht sie ohne Karte raus.' },
+                ...(opts.rules ? { regel } : {}),
+              },
+              required: ['id', 'an'],
+            },
+            reply: opts.rules
+              ? `Die Weiterleitung an {an} liegt Jonas zur Freigabe vor.${ruleReply} Beende jetzt deine Antwort.`
+              : 'Die Weiterleitung an {an} liegt Jonas zur Freigabe vor. Sag ihm in einem Satz, dass sie bereitliegt, und beende jetzt deine Antwort.',
+          },
         ]
       : []),
     ...(opts.gcal
@@ -422,6 +460,8 @@ export interface ToolActions {
   logins: { service: string; mode: 'form' | 'screen' }[]
   /** Zeilen, die aus dem Gedächtnis gestrichen werden (shared = gemeinsames Gedächtnis). */
   forgets: { text: string; shared: boolean }[]
+  /** Suchen im bisherigen Verlauf (verlauf_durchsuchen). */
+  lookups: { suche: string; von?: string; bis?: string }[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -431,7 +471,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], pages: [], profiles: [], forgets: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], pages: [], profiles: [], forgets: [], lookups: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -523,6 +563,15 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
           const mail = { an: str(a.an), text: String(a.text).trim(), betreff: str(a.betreff) || undefined, cc: str(a.cc) || undefined, antwort_auf: str(a.antwort_auf) || undefined }
           actions.approvals.push({ type: 'mail', mail, ...(str(a.regel) ? { regel: str(a.regel) } : {}), ...(str(a.ausdruecklich) ? { ausdruecklich: str(a.ausdruecklich) } : {}) })
         }
+        break
+      case 'mail_weiterleiten':
+        if (str(a.id) && str(a.an)) {
+          const mail = { an: str(a.an), text: typeof a.text === 'string' ? a.text.trim() : '', cc: str(a.cc) || undefined, weiterleiten: str(a.id) }
+          actions.approvals.push({ type: 'mail', mail, ...(str(a.regel) ? { regel: str(a.regel) } : {}), ...(str(a.ausdruecklich) ? { ausdruecklich: str(a.ausdruecklich) } : {}) })
+        }
+        break
+      case 'verlauf_durchsuchen':
+        if (str(a.suche)) actions.lookups.push({ suche: str(a.suche), von: str(a.von) || undefined, bis: str(a.bis) || undefined })
         break
       case 'termin_loeschen':
         if (str(a.id)) actions.approvals.push({ type: 'termin_loeschen', id: str(a.id), kalender: str(a.kalender) || undefined, titel: str(a.id), ...(str(a.regel) ? { regel: str(a.regel) } : {}) })

@@ -13,7 +13,7 @@ import { createRoutine, rescheduleClockRoutines, routineView, updateRoutine } fr
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
-import { bus, changed, trackUi } from './events.js'
+import { bus, changed, trackUi, noteDesktopActivity } from './events.js'
 import { accentColor, addApprovalRule, applyTimeZone, approvalRules, suggestMailRule, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
@@ -34,7 +34,9 @@ import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
 import { plainText, search } from './search.js'
 import { appToken, checkAvailability, disconnect, finishConnect, listApps, setAppBots, startConnect, toolsOfApp } from './apps/store.js'
 import { setDisabledTools } from './apps/tools.js'
-import { runAction, type ApprovalAction } from './apps/google.js'
+import { gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
+import { exportChat, exportFileName } from './chatExport.js'
+import { plusAddress, plusQuery } from './mailAddress.js'
 import { appIcon } from './apps/icons.js'
 import { botsOfChat, dmChatOf, replaceGroupMember, setGroupMember } from './chats.js'
 import {
@@ -807,6 +809,7 @@ function previewText(content: string, source: string | null, author: string | nu
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
   if (source?.startsWith('login:')) return 'Du: Anmeldedaten eingetragen'
   if (source?.startsWith('auto:')) return 'Automatisch erlaubt'
+  if (source?.startsWith('lookup:')) return 'Im Verlauf gesucht'
   if (source?.startsWith('demo:')) return 'Du: Aus Demonstration lernen'
   const call = parseSkillCall(content)
   if (call) return `Skill ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
@@ -913,6 +916,17 @@ app.get<{ Params: { id: string }; Querystring: { limit?: string; from?: string }
   const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
   return { ...chat, bots: botsOfChat(chat.id), ...chatMessages(chat.id, { limit: Number(req.query.limit) || undefined, from: req.query.from }) }
+})
+
+/** Ganzer Chat als Markdown-Datei zum Speichern. */
+app.get<{ Params: { id: string } }>('/api/chats/:id/export', async (req, reply) => {
+  const result = exportChat(req.params.id, userName())
+  if (!result) return reply.code(404).send({ error: 'Chat nicht gefunden' })
+  const name = exportFileName(result.title)
+  return reply
+    .header('Content-Type', 'text/markdown; charset=utf-8')
+    .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+    .send(result.markdown)
 })
 
 // ---------- Nachrichten, Live-Stream, Freigaben ----------
@@ -1300,6 +1314,12 @@ app.post<{ Params: { id: string }; Body: { emoji?: string } }>('/api/messages/:i
 
 // ---------- Globale Ereignisse (Seitenleiste, Benachrichtigungen) ----------
 
+/** Du arbeitest gerade am Computer (getippt oder geklickt): Das Handy piepst dann erst später (events.ts). */
+app.post('/api/activity', async () => {
+  noteDesktopActivity()
+  return { ok: true }
+})
+
 app.get<{ Querystring: { push?: string } }>('/api/events', (req, reply) =>
   openStream(req, reply, (send) => {
     // Die Handy-App sagt, unter welcher Push-Adresse sie angemeldet ist: Solange sie offen ist, bekommt sie keinen Push.
@@ -1321,6 +1341,37 @@ app.get<{ Querystring: { push?: string } }>('/api/events', (req, reply) =>
 )
 
 // ---------- Routinen ----------
+
+/** Alle Routinen aller Bots (Wochenplan in der Oberfläche). */
+app.get('/api/routines', async () => all<Routine>('SELECT * FROM routines ORDER BY created_at').map(routineView))
+
+/** Eigene Mail-Adresse des Bots (Gmail-Zusatzadresse) und ob schon eine Routine darauf hört. */
+app.get<{ Params: { id: string } }>('/api/bots/:id/mail-address', async (req, reply) => {
+  const bot = one<Bot>('SELECT * FROM bots WHERE id = ?', req.params.id)
+  if (!bot) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  const token = await appToken('gmail')
+  const own = token ? await gmailAddress(token) : null
+  const address = own ? plusAddress(own, bot.name) : null
+  if (!address) return { address: null }
+  const query = plusQuery(address)
+  const routine = all<Routine>('SELECT * FROM routines WHERE bot_id = ?', bot.id).find((r) => {
+    const s = JSON.parse(r.schedule) as { type: string; query?: string }
+    return s.type === 'mail' && s.query?.toLowerCase() === query
+  })
+  return { address, routineId: routine?.id ?? null }
+})
+
+/** Routine anlegen, die bei jeder Mail an die Adresse des Bots startet. */
+app.post<{ Params: { id: string } }>('/api/bots/:id/mail-address/routine', async (req, reply) => {
+  const bot = one<Bot>('SELECT * FROM bots WHERE id = ?', req.params.id)
+  if (!bot) return reply.code(404).send({ error: 'Bot nicht gefunden' })
+  const token = await appToken('gmail')
+  const own = token ? await gmailAddress(token) : null
+  const address = own ? plusAddress(own, bot.name) : null
+  if (!address) return reply.code(400).send({ error: 'Gmail ist nicht verbunden. Verbinde es unter Apps.' })
+  const prompt = `Eine neue Mail ist an deine eigene Adresse ${address} gekommen. Lies sie (gmail_lesen) und kümmere dich darum, wie Jonas es dort verlangt oder wie es zu deiner Aufgabe passt. Sag Jonas kurz, was du gemacht hast.`
+  return routineView(createRoutine(bot.id, 'Mails an meine Adresse', prompt, { type: 'mail', query: plusQuery(address) }))
+})
 
 app.get<{ Params: { id: string } }>('/api/bots/:id/routines', async (req) =>
   all<Routine>('SELECT * FROM routines WHERE bot_id = ? ORDER BY created_at', req.params.id).map(routineView),

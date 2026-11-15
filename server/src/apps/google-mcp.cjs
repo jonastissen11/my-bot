@@ -86,6 +86,75 @@ function buildMime(mail) {
   return Buffer.from(lines.join('\r\n') + '\r\n\r\n' + body, 'utf8').toString('base64url')
 }
 
+/**
+ * Weiterleitung mit allem Drum und Dran: Die Originalmail (Formatierung, Bilder, Anhänge) wird unverändert als Teil
+ * in eine neue Mail gelegt, davor ein kurzer Text mit Begleitsatz und den Angaben der Originalmail wie bei Gmail.
+ */
+function buildForward(raw, mail) {
+  const text = raw.toString('latin1')
+  const split = text.search(/\r?\n\r?\n/)
+  const head = split < 0 ? text : text.slice(0, split)
+  const body = split < 0 ? '' : text.slice(split).replace(/^\r?\n\r?\n/, '')
+  // Kopfzeilen entfalten (Fortsetzungszeilen beginnen mit Leerraum)
+  const headers = {}
+  for (const line of head.replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/)) {
+    const i = line.indexOf(':')
+    if (i > 0) headers[line.slice(0, i).trim().toLowerCase()] ??= line.slice(i + 1).trim()
+  }
+  const decodeWords = (v) =>
+    String(v || '').replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi, (_, cs, enc, data) => {
+      try {
+        const buf = enc.toLowerCase() === 'b' ? Buffer.from(data, 'base64') : Buffer.from(data.replace(/_/g, ' ').replace(/=([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1')
+        return new TextDecoder(/utf-?8/i.test(cs) ? 'utf-8' : 'latin1').decode(buf)
+      } catch {
+        return data
+      }
+    })
+  const subject = decodeWords(headers.subject)
+  const intro = [
+    ...(mail.text ? [mail.text, ''] : []),
+    '---------- Weitergeleitete Nachricht ---------',
+    'Von: ' + decodeWords(headers.from),
+    ...(headers.date ? ['Datum: ' + headers.date] : []),
+    'Betreff: ' + subject,
+    'An: ' + decodeWords(headers.to),
+    ...(headers.cc ? ['Cc: ' + decodeWords(headers.cc)] : []),
+    '',
+  ].join('\r\n')
+  const boundary = 'mybot-fwd-' + Math.random().toString(36).slice(2) + Date.now().toString(36)
+  const lines = ['To: ' + encodeAddresses(mail.an)]
+  if (mail.cc) lines.push('Cc: ' + encodeAddresses(mail.cc))
+  lines.push('Subject: ' + encodeWord(String(mail.betreff || (/^(fwd?|wg):/i.test(subject) ? subject : 'Fwd: ' + subject))))
+  lines.push('MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + boundary + '"')
+  const inner = ['Content-Type: ' + (headers['content-type'] || 'text/plain; charset=us-ascii')]
+  if (headers['content-transfer-encoding']) inner.push('Content-Transfer-Encoding: ' + headers['content-transfer-encoding'])
+  const out = [
+    lines.join('\r\n'),
+    '',
+    '--' + boundary,
+    'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(intro, 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n'),
+    '--' + boundary,
+    inner.join('\r\n'),
+    '',
+    '',
+  ].join('\r\n')
+  // Der Inhalt der Originalmail bleibt Byte für Byte erhalten
+  return Buffer.concat([Buffer.from(out, 'utf8'), Buffer.from(body, 'latin1'), Buffer.from('\r\n--' + boundary + '--\r\n', 'utf8')])
+}
+
+/** Leitet eine Mail weiter (nur der Server ruft das auf, nach Jonas' Freigabe). Große Mails über den Upload-Weg von Gmail. */
+async function forwardMail(token, mail, base) {
+  const api = googleApi(token, base)
+  const orig = await api('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(mail.weiterleiten), { query: { format: 'raw' } })
+  const raw = fromB64(orig.raw)
+  const message = buildForward(raw, mail)
+  const sent = await api('POST', '/upload/gmail/v1/users/me/messages/send', { query: { uploadType: 'media' }, body: message, contentType: 'message/rfc822' })
+  return sent.id
+}
+
 const header = (msg, name) => {
   const h = ((msg.payload && msg.payload.headers) || []).find((x) => x.name.toLowerCase() === name.toLowerCase())
   return h ? h.value : ''
@@ -613,5 +682,5 @@ function serve(tokens) {
   })
 }
 
-if (typeof module !== 'undefined') module.exports = { buildMime, sendMail, toolsFor, parseLocal, googleApi }
+if (typeof module !== 'undefined') module.exports = { buildMime, buildForward, forwardMail, sendMail, toolsFor, parseLocal, googleApi }
 if (process.env.MYBOT_GOOGLE_TOKENS) serve(JSON.parse(process.env.MYBOT_GOOGLE_TOKENS))

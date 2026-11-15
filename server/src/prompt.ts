@@ -68,6 +68,8 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
     }
     // Aktion, die My Bot nach einer Freigabe-Regel ohne Nachfrage ausgeführt hat.
     if (m.source?.startsWith('auto:')) return `[My Bot]: ${m.content}`
+    // Treffer einer Suche im Verlauf (Werkzeug verlauf_durchsuchen)
+    if (m.source?.startsWith('lookup:')) return `[My Bot, Suche im Verlauf]: ${m.content}`
     // Auftrag eines Teammates (Werkzeug teammate_beauftragen), liegt im Chat des Empfängers.
     const task = /^task:(.+)$/.exec(m.source ?? '')
     if (task) return `[Auftrag von ${nameOf(task[1])} an dich]: ${m.content}`

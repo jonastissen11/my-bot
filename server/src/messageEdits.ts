@@ -45,7 +45,7 @@ export function prepareRetry(chatId: string, messageId: string): { botId: string
   const m = all[i]
   if (!m || m.author !== 'bot' || !m.bot_id) return { error: 'Diese Antwort gibt es nicht mehr' }
   const later = all.slice(i + 1)
-  if (later.some((x) => x.author === 'user' && !/^(answer|login|auto|decision):/.test(x.source ?? ''))) {
+  if (later.some((x) => x.author === 'user' && !/^(answer|login|auto|lookup|decision):/.test(x.source ?? ''))) {
     return { error: 'Neu erzeugen geht nur bei der letzten Antwort' }
   }
   forget(chatId, [m.id, ...later.map((x) => x.id)])
@@ -62,7 +62,7 @@ export function prepareEdit(chatId: string, messageId: string): { attachments: A
   const m = all[i]
   if (!m || m.author !== 'user' || m.source) return { error: 'Diese Nachricht lässt sich nicht bearbeiten' }
   const later = all.slice(i + 1)
-  if (later.some((x) => x.author === 'user' && !/^(answer|login|auto|decision):/.test(x.source ?? ''))) {
+  if (later.some((x) => x.author === 'user' && !/^(answer|login|auto|lookup|decision):/.test(x.source ?? ''))) {
     return { error: 'Bearbeiten geht nur bei deiner letzten Nachricht' }
   }
   let attachments: Attachment[] = []
