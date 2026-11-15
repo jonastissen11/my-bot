@@ -3,13 +3,14 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './CodeBlock'
 import { formatWhen, lateText } from './RoutinesTab'
-import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, parsePageLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
 import { LoginCard } from './LoginCard'
 import { SkillEditor, SkillIcon } from './Skills'
 import { DemoRecorder } from './Demo'
+import { PageView } from './PageView'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog, RoutineIcon } from './RoutinesTab'
 import { useLongPress } from './mobile'
@@ -365,6 +366,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   // Private Skills fürs /-Menü und für die Anzeige von Skill-Aufrufen; skillEdit öffnet den Editor
   const [skills, setSkills] = useState<Skill[]>([])
   const [skillEdit, setSkillEdit] = useState<string | null>(null)
+  /** Offene Seite (Bericht, Dashboard) eines Bots */
+  const [pageOpen, setPageOpen] = useState<string | null>(null)
   // „Eine Aufgabe beibringen“: Aufnahme auf dem Bildschirm des Bots
   const [demoOpen, setDemoOpen] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
@@ -896,6 +899,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const question = parseQuestion(m)
     const login = parseLogin(m)
     const skillLink = parseSkillLink(m)
+    const pageLink = parsePageLink(m)
     const late = parseLateInfo(m)
     const reactions = parseReactions(m)
     const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
@@ -981,6 +985,15 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         {skillLink && (
           <button className="skill-link" onClick={() => setSkillEdit(skillLink.id)}>
             <SkillIcon size={16} /> Skill {skillLink.created ? 'gespeichert' : 'überarbeitet'}: <strong>{skillLink.name}</strong> <span className="muted">/{skillLink.slug} ›</span>
+          </button>
+        )}
+        {pageLink && (
+          <button className="page-link" onClick={() => setPageOpen(pageLink.id)}>
+            <Icon name="file" size={22} />
+            <span className="page-link-text">
+              <strong>{pageLink.title}</strong>
+              <span className="muted">Seite {pageLink.created ? 'erstellt' : 'aktualisiert'} · antippen zum Öffnen</span>
+            </span>
           </button>
         )}
         {reactionRow}
@@ -1328,6 +1341,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       )}
 
       {demoOpen && bots[0] && <DemoRecorder bot={bots[0]} onClose={() => { setDemoOpen(false); load() }} />}
+      {pageOpen && <PageView pageId={pageOpen} bots={allBots} onClose={() => setPageOpen(null)} />}
       {skillEdit && (
         <SkillEditor
           skillId={skillEdit}

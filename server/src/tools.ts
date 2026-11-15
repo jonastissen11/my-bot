@@ -36,6 +36,8 @@ export interface ToolOptions {
   routines?: string[]
   /** Private Skills: Kurzname → Anweisungen (für skill_verwenden). */
   skills?: Record<string, string>
+  /** Eigene Seiten des Bots (Titel → Inhalt, gekürzt) für seite_lesen */
+  pages?: Record<string, string>
   /** Jonas hat Freigabe-Regeln eingetragen: Mail senden und Termin löschen können sich auf eine berufen. */
   rules?: boolean
 }
@@ -167,6 +169,37 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
             },
             reply: '',
             replies: { arg: 'name', map: opts.skills },
+          },
+        ]
+      : []),
+    {
+      name: 'seite_speichern',
+      description:
+        'Baue für Jonas eine Seite in der App: einen Bericht, ein Memo, eine Übersicht oder ein Dashboard (Markdown mit Überschriften, Tabellen, Listen, Links). ' +
+        'Gibt es von dir schon eine Seite mit dem Titel, wird sie ersetzt; so hält eine Routine sie aktuell (z. B. „Wochenübersicht“ jeden Montag). ' +
+        'Nimm eine Seite statt einer langen Chat-Antwort, wenn Jonas etwas zum Nachschlagen, Teilen oder Weiterpflegen haben will. Im Chat erscheint ein Link, schreib dazu nur einen Satz.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          titel: { type: 'string', description: 'Kurzer Titel, z. B. „Wochenübersicht“.' },
+          inhalt: { type: 'string', description: 'Der vollständige Inhalt in Markdown (ohne den Titel als Überschrift).' },
+        },
+        required: ['titel', 'inhalt'],
+      },
+      reply: 'Die Seite „{titel}“ ist gespeichert und im Chat verlinkt.',
+    },
+    ...(opts.pages && Object.keys(opts.pages).length
+      ? [
+          {
+            name: 'seite_lesen',
+            description: 'Hol dir den aktuellen Inhalt einer deiner Seiten (Jonas kann sie inzwischen bearbeitet haben), bevor du sie aktualisierst.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: { titel: { type: 'string', enum: Object.keys(opts.pages) } },
+              required: ['titel'],
+            },
+            reply: '',
+            replies: { arg: 'titel', map: opts.pages },
           },
         ]
       : []),
@@ -382,6 +415,7 @@ export interface ToolActions {
   routineEdits: RoutineEdit[]
   /** Skills, die der Bot speichern will. */
   skills: { name: string; description: string; instructions: string }[]
+  pages: { title: string; content: string }[]
   /** Angaben des Bots über sich selbst (Name, Label, Anweisungen). */
   profiles: ProfileEdit[]
   /** Anmeldungen im eigenen Browser (sicheres Formular). */
@@ -397,7 +431,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], profiles: [], forgets: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], pages: [], profiles: [], forgets: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -450,6 +484,9 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
         })
         break
       }
+      case 'seite_speichern':
+        if (str(a.titel) && typeof a.inhalt === 'string' && a.inhalt.trim()) actions.pages.push({ title: str(a.titel), content: a.inhalt.trim() })
+        break
       case 'skill_speichern':
         if (str(a.name) && typeof a.anweisungen === 'string' && a.anweisungen.trim()) {
           actions.skills.push({ name: str(a.name), description: str(a.beschreibung), instructions: a.anweisungen.trim() })

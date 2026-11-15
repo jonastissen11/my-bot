@@ -6,7 +6,8 @@ import { readMemory, readUserMemory } from './memory.js'
 import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
-import { approvalRules } from './settings.js'
+import { approvalRules, userName } from './settings.js'
+import { pageList } from './pages.js'
 import { vaultPromptSection } from './vault.js'
 
 const HISTORY_LIMIT = 40
@@ -296,7 +297,7 @@ function skillList(bot: Bot): string {
 }
 
 const closing = (bot: Bot, instruction?: string) =>
-  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${skillList(bot)}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${skillList(bot)}${pageList(bot.id, userName())}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
 
 /** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
 export function buildPrompt(opts: PromptOptions): string {

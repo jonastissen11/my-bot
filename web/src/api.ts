@@ -63,6 +63,7 @@ export interface Message {
   reply_to?: string | null
   login?: string | null
   skill?: string | null
+  page?: string | null
   /** JSON {scheduledAt, reason}: die Routine lief später als geplant */
   late?: string | null
   created_at: number
@@ -123,6 +124,32 @@ export function parseLateInfo(m: Message): Late | null {
 export const parseSkillLink = (m: Message): SkillLink | null => {
   try {
     return m.skill ? (JSON.parse(m.skill) as SkillLink) : null
+  } catch {
+    return null
+  }
+}
+
+/** Seite (Bericht, Memo, Dashboard), die ein Bot gebaut hat. */
+export interface PageMeta {
+  id: string
+  bot_id: string | null
+  title: string
+  created_at: number
+  updated_at: number
+  updated_by: string
+  size: number
+}
+export interface Page extends Omit<PageMeta, 'size'> {
+  content: string
+}
+export interface PageLink {
+  id: string
+  title: string
+  created: boolean
+}
+export const parsePageLink = (m: Message): PageLink | null => {
+  try {
+    return m.page ? (JSON.parse(m.page) as PageLink) : null
   } catch {
     return null
   }
@@ -463,6 +490,10 @@ export const api = {
   answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>
     request<Question>(`/chats/${chatId}/questions/${messageId}`, json('POST', body)),
   loginForm: (messageId: string) => request<{ host: string; fields: LoginField[]; icon?: string; vault?: { id: string; title: string; username: string }[] }>(`/messages/${messageId}/login`),
+  pages: (botId?: string) => request<PageMeta[]>(`/pages${botId ? `?bot=${encodeURIComponent(botId)}` : ''}`),
+  page: (id: string) => request<Page>(`/pages/${id}`),
+  savePage: (id: string, patch: { title?: string; content?: string }) => request<Page>(`/pages/${id}`, json('PATCH', patch)),
+  deletePage: (id: string) => request<unknown>(`/pages/${id}`, { method: 'DELETE' }),
   vault: () => request<VaultEntry[]>('/vault'),
   saveVault: (entry: Record<string, unknown>, id?: string) => request<VaultEntry>(id ? `/vault/${id}` : '/vault', json(id ? 'PUT' : 'POST', entry)),
   deleteVault: (id: string) => request<unknown>(`/vault/${id}`, { method: 'DELETE' }),

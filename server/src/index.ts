@@ -20,6 +20,7 @@ import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { usageView } from './usage.js'
+import { deletePage, getPage, listPages, updatePage } from './pages.js'
 import { deleteVaultEntry, importCsv, listVault, loginsFor, saveVaultEntry, valuesFor, vaultLogin, type VaultInput } from './vault.js'
 import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
 import { desktopUpdates } from './desktopUpdate.js'
@@ -1191,6 +1192,25 @@ app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string
   const content = `Ich habe meine Zugangsdaten für ${host} im sicheren Formular eingetragen und abgeschickt. Prüf, ob die Anmeldung geklappt hat, und mach weiter.`
   startRound({ chat, bots: botsOfChat(chat.id), content, source: `login:${message.id}`, userName: userName(), to: message.bot_id })
   return { status: 'done' }
+})
+
+// ---------- Seiten (Berichte und Dashboards der Bots, siehe pages.ts) ----------
+
+app.get<{ Querystring: { bot?: string } }>('/api/pages', async (req) => listPages(req.query.bot || undefined))
+
+app.get<{ Params: { id: string } }>('/api/pages/:id', async (req, reply) => getPage(req.params.id) ?? reply.code(404).send({ error: 'Seite nicht gefunden' }))
+
+app.patch<{ Params: { id: string }; Body: { title?: string; content?: string } }>('/api/pages/:id', { bodyLimit: 1024 * 1024 }, async (req, reply) => {
+  try {
+    return updatePage(req.params.id, { title: req.body?.title, content: req.body?.content }) ?? reply.code(404).send({ error: 'Seite nicht gefunden' })
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.delete<{ Params: { id: string } }>('/api/pages/:id', async (req) => {
+  deletePage(req.params.id)
+  return { ok: true }
 })
 
 // ---------- Tresor (Logins und Daten, siehe vault.ts) ----------

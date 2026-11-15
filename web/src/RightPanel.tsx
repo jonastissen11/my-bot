@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api, botFileUrl, fileUrl, sharedFileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type ProviderInfo, type WorkspaceFile } from './api'
+import { api, botFileUrl, fileUrl, sharedFileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type PageMeta, type ProviderInfo, type WorkspaceFile } from './api'
+import { PageView } from './PageView'
+import { Icon } from './icons'
 import { Avatar, GroupAvatar } from './Avatar'
 import { BotForm } from './BotForm'
 import { BotHeader } from './BotHeader'
@@ -67,7 +69,7 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
           </div>
         )}
         {!bot && tab === 'details' && <GroupDetails conversation={conversation} onChanged={onChanged} onDeleted={onDeleted} />}
-        {tab === 'library' && <Library botId={bot?.id} chatId={conversation.id} revision={revision} />}
+        {tab === 'library' && <Library botId={bot?.id} chatId={conversation.id} revision={revision} bots={bots} memberIds={conversation.botIds} />}
         {bot && tab === 'computer' && (
           <ComputerTab bot={bot} />
         )}
@@ -222,8 +224,14 @@ function GroupDetails({ conversation, onChanged, onDeleted }: { conversation: Co
  * Bibliothek: Dateien, die Bots im Chat gezeigt haben, nach Datum (Heute, Gestern …). Antippen öffnet die Vorschau.
  * Darunter aufklappbar alles, was im Ordner liegt (beim Bot sein Arbeitsordner, bei Gruppen der gemeinsame Ordner).
  */
-function Library({ botId, chatId, revision }: { botId?: string; chatId: string; revision: number }) {
+function Library({ botId, chatId, revision, bots, memberIds }: { botId?: string; chatId: string; revision: number; bots: Bot[]; memberIds: string[] }) {
   const [shown, setShown] = useState<LibraryFile[] | null>(null)
+  // Seiten (Berichte, Dashboards): beim Einzelchat die des Bots, in Gruppen die aller Mitglieder
+  const [pages, setPages] = useState<PageMeta[]>([])
+  const [pageOpen, setPageOpen] = useState<string | null>(null)
+  useEffect(() => {
+    api.pages(botId).then((all) => setPages(botId ? all : all.filter((p) => p.bot_id && memberIds.includes(p.bot_id)))).catch(() => setPages([]))
+  }, [botId, revision, memberIds.join(',')])
   const [folder, setFolder] = useState<WorkspaceFile[] | null>(null)
   const [open, setOpen] = useState(false)
   const [preview, setPreview] = useState<FileRef | null>(null)
@@ -240,7 +248,22 @@ function Library({ botId, chatId, revision }: { botId?: string; chatId: string; 
     new Date(t).toLocaleString('de-DE', Date.now() - t < 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' })
   return (
     <div className="library">
-      {shown.length === 0 ? (
+      {pages.length > 0 && (
+        <section>
+          <h4>Seiten</h4>
+          {pages.map((p) => (
+            <button key={p.id} className="lib-row" onClick={() => setPageOpen(p.id)}>
+              <span className="lib-page-icon"><Icon name="file" size={20} /></span>
+              <span className="lib-text">
+                <strong>{p.title}</strong>
+                <span className="muted">{p.updated_by === 'user' ? 'von dir bearbeitet' : 'Seite'} · {time(p.updated_at)}</span>
+              </span>
+            </button>
+          ))}
+        </section>
+      )}
+      {pageOpen && <PageView pageId={pageOpen} bots={bots} onClose={() => { setPageOpen(null); api.pages(botId).then((all) => setPages(botId ? all : all.filter((p) => p.bot_id && memberIds.includes(p.bot_id)))).catch(() => {}) }} />}
+      {shown.length === 0 && pages.length > 0 ? null : shown.length === 0 ? (
         <p className="panel-empty">
           {botId ? 'Dateien, die dieser Teammate erstellt und dir zeigt, erscheinen hier.' : 'Dateien, die Teammates in dieser Gruppe zeigen, erscheinen hier.'}
         </p>
