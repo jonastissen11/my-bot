@@ -37,23 +37,39 @@ export function assignSlot(botId: string): number {
 
 const started = new Map<number, number>() // Slot → Zeitpunkt des letzten erfolgreichen Starts
 const STARTED_TTL_MS = 20_000
+const starting = new Map<number, Promise<void>>() // Slot → Start, der gerade läuft
 
 /**
  * Stellt sicher, dass der Bildschirm des Bots läuft (idempotent, nach einem Neustart des Containers startet er neu).
  * Er läuft unter dem eigenen Benutzer des Bots (siehe isolation.ts), sonst als „node“.
  */
-export async function ensureScreen(botId: string): Promise<{ slot: number; display: string; account: BotAccount | null }> {
+export async function ensureScreen(botId: string, opts: { quick?: boolean } = {}): Promise<{ slot: number; display: string; account: BotAccount | null }> {
   const slot = assignSlot(botId)
   if (!(await computerReady())) throw new Error('Der Arbeitsrechner läuft nicht')
   const account = await prepareBot(botId, slot)
-  if (Date.now() - (started.get(slot) ?? 0) > STARTED_TTL_MS) {
-    // Das VNC-Passwort über die Umgebung, nicht in der Befehlszeile (die sieht im Container jeder)
-    const result = await runInContainer(['mybot-screen', String(slot), botId], {
-      env: { MYBOT_VNC_PASS: vncPassword(botId), ...(account ? { HOME: account.home, USER: account.user } : {}) },
-      user: account ? `${account.uid}:${BOTS_GID}` : undefined,
+  const last = started.get(slot)
+  if (Date.now() - (last ?? 0) > STARTED_TTL_MS) {
+    let start = starting.get(slot)
+    if (!start) {
+      // Das VNC-Passwort über die Umgebung, nicht in der Befehlszeile (die sieht im Container jeder)
+      start = runInContainer(['mybot-screen', String(slot), botId], {
+        env: { MYBOT_VNC_PASS: vncPassword(botId), ...(account ? { HOME: account.home, USER: account.user } : {}) },
+        user: account ? `${account.uid}:${BOTS_GID}` : undefined,
+      })
+        .then((result) => {
+          if (result.code !== 0) throw new Error(`Bildschirm konnte nicht gestartet werden: ${(result.stderr || result.stdout).trim().slice(-300)}`)
+          started.set(slot, Date.now())
+        })
+        .finally(() => starting.delete(slot))
+      starting.set(slot, start)
+    }
+    // Lief der Bildschirm eben noch, prüft My Bot nur im Hintergrund nach (spart bei jeder Antwort einen Aufruf im
+    // Arbeitsrechner); ist er aus (Schlafmodus, Neustart), muss der Bot warten, bis er läuft.
+    if (last && opts.quick) start.catch((e: Error) => {
+      started.delete(slot)
+      console.warn(e.message)
     })
-    if (result.code !== 0) throw new Error(`Bildschirm konnte nicht gestartet werden: ${(result.stderr || result.stdout).trim().slice(-300)}`)
-    started.set(slot, Date.now())
+    else await start
   }
   lastUse.set(slot, Date.now())
   return { slot, display: displayOf(slot), account }
@@ -159,7 +175,7 @@ export async function executorFor(botId: string): Promise<Executor> {
   const account = await prepareBot(botId, slot)
   const sync = account ? (direction: 'in' | 'out') => syncAuth(account, direction) : undefined
   try {
-    const { display } = await ensureScreen(botId)
+    const { display } = await ensureScreen(botId, { quick: true })
     return containerExecutor(botId, display, slot, account, sync)
   } catch {
     return containerExecutor(botId, undefined, undefined, account, sync)

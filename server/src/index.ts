@@ -23,6 +23,8 @@ import { usageView } from './usage.js'
 import { deletePage, getPage, listPages, updatePage } from './pages.js'
 import { deleteVaultEntry, importCsv, listVault, loginsFor, saveVaultEntry, valuesFor, vaultLogin, type VaultInput } from './vault.js'
 import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
+import { chatMessages } from './chatMessages.js'
+import { recentTimings } from './timing.js'
 import { desktopUpdates } from './desktopUpdate.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
@@ -682,21 +684,37 @@ app.put<{ Body: { content: string } }>('/api/memory', async (req) => {
   return { ok: true }
 })
 
-/** Alle Dateien unter einem Ordner, neueste zuerst (für den Reiter „Bibliothek"). */
+/** Ordner, die nur Programmteile enthalten (Pakete, Zwischenspeicher): nicht in der Bibliothek, und sie machen sie langsam. */
+const SKIP_DIRS = new Set(['node_modules', '__pycache__', 'venv', '.venv', 'site-packages', '.git', '.cache', '.npm', '.local', '.config', '.mozilla', '.pki'])
+
+/** Dateien unter einem Ordner, neueste zuerst (für den Reiter „Bibliothek"): höchstens 500, ohne Programmordner. */
 function listFiles(root: string) {
   const files: { path: string; size: number; modified: number }[] = []
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  let seen = 0
+  const walk = (dir: string, depth: number) => {
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return // keine Rechte oder gerade gelöscht
+    }
+    for (const entry of entries) {
+      if (++seen > 20_000) return
       const full = join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (entry.isFile() && files.length < 500) {
-        const st = statSync(full)
-        files.push({ path: relative(root, full).replaceAll('\\', '/'), size: st.size, modified: st.mtimeMs })
+      if (entry.isDirectory()) {
+        if (depth < 8 && !SKIP_DIRS.has(entry.name)) walk(full, depth + 1)
+      } else if (entry.isFile()) {
+        try {
+          const st = statSync(full)
+          files.push({ path: relative(root, full).replaceAll('\\', '/'), size: st.size, modified: st.mtimeMs })
+        } catch {
+          // gerade gelöscht
+        }
       }
     }
   }
-  walk(root)
-  return files.sort((a, b) => b.modified - a.modified)
+  walk(root, 0)
+  return files.sort((a, b) => b.modified - a.modified).slice(0, 500)
 }
 
 app.get<{ Params: { id: string } }>('/api/bots/:id/files', async (req, reply) => {
@@ -723,6 +741,9 @@ app.get('/api/shared/files', async () => {
   mkdirSync(SHARED_DIR, { recursive: true })
   return listFiles(SHARED_DIR)
 })
+
+/** Tempo der letzten Antworten (Vorbereitung, erste Ausgabe, Dauer), neueste zuerst. */
+app.get('/api/timings', async () => recentTimings())
 
 // ---------- Bereiche der Seitenleiste ----------
 
@@ -781,13 +802,16 @@ function previewText(content: string, source: string | null, author: string | nu
 
 app.get('/api/conversations', async () => {
   const rows = all<Chat & { preview: string | null; preview_source: string | null; preview_author: string | null; last_at: number | null }>(`
-    SELECT c.*,
-      (SELECT content FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview,
-      (SELECT source FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview_source,
-      (SELECT author FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview_author,
-      (SELECT created_at FROM messages m WHERE m.chat_id = c.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS last_at
-    FROM chats c`)
+    SELECT c.*, p.content AS preview, p.source AS preview_source, p.author AS preview_author,
+      (SELECT max(created_at) FROM messages m WHERE m.chat_id = c.id) AS last_at
+    FROM chats c
+    LEFT JOIN messages p ON p.rowid = (SELECT rowid FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)`)
   const running = new Set(runningChatIds())
+  // Bots aller Chats in einer Abfrage statt einer pro Chat
+  const members = new Map<string, string[]>()
+  for (const r of all<{ chat_id: string; bot_id: string }>('SELECT cb.chat_id, cb.bot_id FROM chat_bots cb JOIN bots b ON b.id = cb.bot_id ORDER BY b.created_at')) {
+    members.set(r.chat_id, [...(members.get(r.chat_id) ?? []), r.bot_id])
+  }
   return rows
     .map((c) => ({
       id: c.id,
@@ -801,7 +825,7 @@ app.get('/api/conversations', async () => {
       sectionId: c.section_id,
       preview: previewText(c.preview ?? '', c.preview_source, c.preview_author),
       lastAt: c.last_at ?? c.created_at,
-      botIds: botsOfChat(c.id).map((b) => b.id),
+      botIds: members.get(c.id) ?? [],
     }))
     .sort((a, b) => b.lastAt - a.lastAt)
 })
@@ -869,14 +893,10 @@ app.delete<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
   return { ok: true }
 })
 
-app.get<{ Params: { id: string } }>('/api/chats/:id', async (req, reply) => {
+app.get<{ Params: { id: string }; Querystring: { limit?: string; from?: string } }>('/api/chats/:id', async (req, reply) => {
   const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
-  return {
-    ...chat,
-    bots: botsOfChat(chat.id),
-    messages: all<Message>('SELECT * FROM messages WHERE chat_id = ? ORDER BY created_at, rowid', chat.id),
-  }
+  return { ...chat, bots: botsOfChat(chat.id), ...chatMessages(chat.id, { limit: Number(req.query.limit) || undefined, from: req.query.from }) }
 })
 
 // ---------- Nachrichten, Live-Stream, Freigaben ----------
@@ -1319,7 +1339,14 @@ app.post<{ Params: { id: string } }>('/api/routines/:id/run', async (req, reply)
 // Pfade lassen sich für die Desktop-App umleiten (MYBOT_WEB_DIR), sonst gilt die Ordnerstruktur des Projekts.
 const webDist = resolve(process.env.MYBOT_WEB_DIR || join(import.meta.dirname, '..', '..', 'web', 'dist'))
 if (existsSync(webDist)) {
-  await app.register(fastifyStatic, { root: webDist })
+  await app.register(fastifyStatic, {
+    root: webDist,
+    // Dateien unter /assets/ tragen ihren Inhalt im Namen (index-ab12.js): Sie dürfen ein Jahr im Browser bleiben.
+    // Alles andere (index.html, sw.js) immer frisch, damit Updates sofort ankommen.
+    setHeaders: (res: { header: (k: string, v: string) => unknown }, path: string) => {
+      res.header('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache')
+    },
+  })
   app.setNotFoundHandler((req, reply) => {
     if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Nicht gefunden' })
     return reply.sendFile('index.html')

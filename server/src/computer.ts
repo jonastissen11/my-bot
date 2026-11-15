@@ -248,6 +248,9 @@ export async function cleanupStaleRuns(): Promise<void> {
   await docker(['exec', '-u', 'root', CONTAINER, 'sh', '-c', `${KILL_FUNCTIONS}for f in /tmp/run-*.pid; do [ -e "$f" ] && killrun "$f"; done; true`])
 }
 
+/** Aufräumen nach Läufen, das noch nicht fertig ist (Dateien löschen, Anmeldedaten zurückschreiben). */
+const cleanups = new Set<Promise<void>>()
+
 /** Die KI-Programme: nur vor und nach ihnen werden die Anmeldedaten abgeglichen (siehe isolation.ts). */
 const AI_CLIS = new Set(['claude', 'codex', 'agy'])
 
@@ -288,6 +291,9 @@ export function containerExecutor(
         ...files.flatMap((f, i) => ['-e', `MYBOT_FILE_${i}=${f.content}`]),
       ]
       const withAuth = !!syncAuth && AI_CLIS.has(spec.command)
+      // Erst warten, bis das Aufräumen früherer Läufe fertig ist: sonst holte der Bot evtl. veraltete Anmeldedaten
+      // oder das Löschen des alten Laufs träfe die Dateien dieses Laufs
+      await Promise.all(cleanups)
       if (withAuth) await syncAuth!('in')
       const onAbort = () => killInContainer(runId)
       spec.signal?.addEventListener('abort', onAbort, { once: true })
@@ -295,8 +301,13 @@ export function containerExecutor(
         return await runCli({ command: 'docker', args: ['exec', '-i', ...env, CONTAINER, 'sh', '-c', script], cwd: process.cwd(), stdin: spec.stdin, signal: spec.signal, onLine: spec.onLine })
       } finally {
         spec.signal?.removeEventListener('abort', onAbort)
-        if (files.length) await docker(['exec', '-u', 'root', CONTAINER, 'rm', '-f', ...files.map((f) => `${home}/${f.path}`)]).catch(() => null)
-        if (withAuth) await syncAuth!('out')
+        // Aufräumen im Hintergrund: Die Antwort des Bots ist schon da und soll nicht auf zwei weitere Aufrufe im Arbeitsrechner warten
+        const cleanup = (async () => {
+          if (files.length) await docker(['exec', '-u', 'root', CONTAINER, 'rm', '-f', ...files.map((f) => `${home}/${f.path}`)]).catch(() => null)
+          if (withAuth) await syncAuth!('out').catch(() => null)
+        })()
+        cleanups.add(cleanup)
+        void cleanup.finally(() => cleanups.delete(cleanup))
       }
     },
   }

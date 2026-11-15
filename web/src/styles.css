@@ -1089,3 +1089,15 @@ html.has-accent .segmented button.on { background: var(--accent); color: var(--a
   .page-body { overflow: visible; }
 }
 .lib-page-icon { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); flex: none; }
+
+/* Ältere Nachrichten: laden beim Hochscrollen von selbst, der Knopf ist für kurze Chats */
+.load-older {
+  display: block;
+  margin: 8px auto 12px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.load-older:hover { color: var(--text); }
