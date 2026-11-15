@@ -20,6 +20,7 @@ import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { usageView } from './usage.js'
+import { deleteVaultEntry, importCsv, listVault, loginsFor, saveVaultEntry, valuesFor, vaultLogin, type VaultInput } from './vault.js'
 import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
 import { desktopUpdates } from './desktopUpdate.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
@@ -1134,7 +1135,9 @@ app.get<{ Params: { id: string } }>('/api/messages/:id/login', async (req, reply
   try {
     const form = await inspectLogin(message.bot_id)
     if (form.fields.length === 0) return reply.code(409).send({ error: 'Auf der Seite im Browser des Bots ist kein Anmeldeformular zu sehen. Sag ihm, er soll die Anmeldeseite wieder öffnen.' })
-    return form
+    // Passende Logins aus dem Tresor zum Antippen (ohne Passwort)
+    const vault = loginsFor(form.host).filter((l) => valuesFor(l, form.fields)).map((l) => ({ id: l.id, title: l.title, username: l.username }))
+    return { ...form, vault }
   } catch (e) {
     return reply.code(502).send({ error: e instanceof Error ? e.message : String(e) })
   }
@@ -1143,7 +1146,7 @@ app.get<{ Params: { id: string } }>('/api/messages/:id/login', async (req, reply
 /** Anmeldungen, deren Daten gerade in den Browser des Bots getippt werden. */
 const fillingLogins = new Set<string>()
 
-app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string, string>; dismiss?: boolean; done?: boolean } }>('/api/messages/:id/login', async (req, reply) => {
+app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string, string>; vaultId?: string; dismiss?: boolean; done?: boolean } }>('/api/messages/:id/login', async (req, reply) => {
   const message = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
   const login = message && parseLogin(message)
   const chat = message && one<Chat>('SELECT * FROM chats WHERE id = ?', message.chat_id)
@@ -1169,7 +1172,15 @@ app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string
   if (fillingLogins.has(message.id)) return reply.code(409).send({ error: 'Die Anmeldung wird gerade eingetragen' })
   fillingLogins.add(message.id)
   try {
-    await fillLogin(message.bot_id, host, req.body?.values ?? {})
+    let values = req.body?.values ?? {}
+    // Login aus dem Tresor: Die Felder der Seite werden frisch gelesen und das Passwort erst hier eingesetzt
+    if (req.body?.vaultId) {
+      const entry = vaultLogin(req.body.vaultId)
+      const form = entry && (await inspectLogin(message.bot_id))
+      if (!entry || !form || !loginsFor(form.host).some((l) => l.id === entry.id)) return reply.code(400).send({ error: 'Dieses Login passt nicht zur offenen Seite' })
+      values = valuesFor(entry, form.fields) ?? {}
+    }
+    await fillLogin(message.bot_id, host, values)
   } catch (e) {
     return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
   } finally {
@@ -1180,6 +1191,40 @@ app.post<{ Params: { id: string }; Body: { host?: string; values?: Record<string
   const content = `Ich habe meine Zugangsdaten für ${host} im sicheren Formular eingetragen und abgeschickt. Prüf, ob die Anmeldung geklappt hat, und mach weiter.`
   startRound({ chat, bots: botsOfChat(chat.id), content, source: `login:${message.id}`, userName: userName(), to: message.bot_id })
   return { status: 'done' }
+})
+
+// ---------- Tresor (Logins und Daten, siehe vault.ts) ----------
+
+app.get('/api/vault', async () => listVault())
+
+app.post<{ Body: VaultInput }>('/api/vault', async (req, reply) => {
+  try {
+    return saveVaultEntry(req.body ?? {})
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.put<{ Params: { id: string }; Body: VaultInput }>('/api/vault/:id', async (req, reply) => {
+  try {
+    return saveVaultEntry(req.body ?? {}, req.params.id)
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
+})
+
+app.delete<{ Params: { id: string } }>('/api/vault/:id', async (req) => {
+  deleteVaultEntry(req.params.id)
+  return { ok: true }
+})
+
+/** Passwort-Liste (CSV) importieren, z. B. aus Chrome, Edge, Firefox oder Bitwarden. */
+app.post<{ Body: { csv?: string } }>('/api/vault/import', { bodyLimit: 5 * 1024 * 1024 }, async (req, reply) => {
+  try {
+    return importCsv(String(req.body?.csv ?? ''))
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
 })
 
 /** Emoji-Reaktion auf eine Nachricht an- oder ausschalten (startet keinen Bot). */

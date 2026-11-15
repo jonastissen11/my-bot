@@ -7,6 +7,7 @@ import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
 import { approvalRules } from './settings.js'
+import { vaultPromptSection } from './vault.js'
 
 const HISTORY_LIMIT = 40
 
@@ -251,6 +252,8 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         ].join('\n'),
       rules.join('\n'),
       approvalSection(userName, sandboxed),
+      // Tresor: Logins nur, wo der Bot einen Browser hat (ohne Passwörter); Daten für Formulare immer
+      vaultPromptSection(userName, !!(sandboxed && hasScreen)),
       group,
     ].filter((x): x is string => !!x),
   }

@@ -5,6 +5,7 @@ import { api, type Bot, type ComputerStatus, type ProviderInfo, type ProviderSta
 import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
+import { VaultSection } from './Vault'
 import { inIosApp, postToApp, requestPush } from './iosApp'
 import { isStandalone as isStandaloneNow, subscribePush, unsubscribePush } from './webPush'
 
@@ -126,6 +127,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <PrimaryBotRow />
       <UserMemoryRow />
       <ApprovalRulesRow />
+      <VaultSection />
       <UsageSection />
       <UpdatesRow />
       <ComputerRow />
