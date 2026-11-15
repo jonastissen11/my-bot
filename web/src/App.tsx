@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { setAppBadge } from './badge'
 import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
 import { PALETTE, SHAPES } from './Avatar'
 import { applyAccent } from './theme'
@@ -95,6 +96,13 @@ export function App() {
       setError((e as Error).message)
     }
   }, [])
+
+  // Zahl am App-Symbol (Handy-App, Windows, Mac): ungelesene Chats
+  const unreadCount = conversations.filter((c) => c.unread && !c.hidden).length
+  useEffect(() => {
+    if (auth !== 'ok') return
+    setAppBadge(unreadCount)
+  }, [unreadCount, auth])
 
   useEffect(() => {
     if (auth !== 'ok') return

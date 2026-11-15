@@ -21,6 +21,17 @@ const PATHS = {
   keyboard: <><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
   play: <path d="M7 4.5v15l12-7.5z" />,
+  copy: <><rect x="8.5" y="8.5" width="12" height="12" rx="2" /><path d="M15.5 8.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v9A1.5 1.5 0 0 0 5 15.5h3.5" /></>,
+  check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  retry: <><path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4.5v4.5h-4.5" /></>,
+  speaker: <><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" /><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></>,
+  stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" />,
+  reply: <><path d="M9.5 6 4 11.5 9.5 17" /><path d="M4.5 11.5H14a6 6 0 0 1 6 6v1" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
+  back: <path d="M15 5 8 12l7 7" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  send: <><path d="M12 19V5" /><path d="m6 11 6-6 6 6" /></>,
 }
 
 export type IconName = keyof typeof PATHS

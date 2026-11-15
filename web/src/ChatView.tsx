@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { CodeBlock } from './CodeBlock'
 import { formatWhen, lateText } from './RoutinesTab'
 import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
@@ -13,6 +15,7 @@ import { RoutineDialog, RoutineIcon } from './RoutinesTab'
 import { useLongPress } from './mobile'
 import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
 import { Icon } from './icons'
+import { canSpeak, stopSpeaking, toggleSpeak } from './speak'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const GAP = 60 * 60 * 1000
@@ -27,6 +30,33 @@ function separatorLabel(ts: number): string {
   if (days === 1) return `Gestern ${time}`
   if (days < 7) return `${d.toLocaleDateString('de-DE', { weekday: 'long' })} ${time}`
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${time}`
+}
+
+/** „14:05“ */
+const clock = (ts: number) => {
+  const d = new Date(ts)
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Text der „Keine Antwort erhalten“-Zeile (wie auf dem Server, siehe orchestrator.ts). */
+const EMPTY_ANSWER = 'Keine Antwort erhalten.'
+
+/** Entwurf pro Chat im Gerät (nicht auf dem Server: jedes Gerät hat seinen eigenen). */
+const draftKey = (chatId: string) => `mybot:draft:${chatId}`
+const readDraft = (chatId: string) => {
+  try {
+    return localStorage.getItem(draftKey(chatId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+const writeDraft = (chatId: string, text: string) => {
+  try {
+    if (text.trim()) localStorage.setItem(draftKey(chatId), text)
+    else localStorage.removeItem(draftKey(chatId))
+  } catch {
+    // Speicher voll oder gesperrt: dann eben ohne Entwurf
+  }
 }
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -221,13 +251,29 @@ function AttachmentList({ items, onOpen, side }: { items: Attachment[]; onOpen: 
   )
 }
 
-/** Markdown mit @-Erwähnungen als farbige Chips mit Avatar. */
+const REMARK = [remarkGfm]
+
+/** Markdown mit @-Erwähnungen als farbige Chips mit Avatar, Tabellen, Häkchen-Listen und farbigem Code. */
 function Rich({ text, bots, fileBot }: { text: string; bots: Bot[]; fileBot?: string | null }) {
   const prepared = useMemo(() => (bots.length > 1 ? withMentions(text, bots) : text), [text, bots])
   return (
     <Markdown
+      remarkPlugins={REMARK}
       urlTransform={(url) => safeUrl(url, fileBot ?? undefined)}
       components={{
+        // Tabellen: am Handy seitlich wischbar statt über den Rand hinaus
+        table: ({ children }) => (
+          <div className="table-wrap">
+            <table>{children}</table>
+          </div>
+        ),
+        // Code-Blöcke farbig mit Kopier-Knopf; `kurzer Code` im Satz bleibt wie er ist
+        pre: ({ children }) => {
+          const child = (Array.isArray(children) ? children[0] : children) as { props?: { className?: string; children?: unknown } } | undefined
+          const code = String(child?.props?.children ?? '').replace(/\n$/, '')
+          const lang = /language-([\w+-]+)/.exec(child?.props?.className ?? '')?.[1] ?? ''
+          return <CodeBlock code={code} lang={lang} />
+        },
         a: ({ href, children }) => {
           if (href?.startsWith('mention:')) {
             const bot = bots.find((b) => b.id === href.slice(8))
@@ -307,7 +353,8 @@ export function activityText(step: Step): string {
 
 export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
-  const [input, setInput] = useState('')
+  // Angefangener Text bleibt pro Chat stehen (Chatwechsel, Neuladen)
+  const [input, setInput] = useState(() => readDraft(chatId))
   const [running, setRunning] = useState(false)
   const [speaker, setSpeaker] = useState<Speaker | null>(null)
   const [error, setError] = useState('')
@@ -327,6 +374,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const [lightbox, setLightbox] = useState<Attachment | null>(null)
   const [routineEdit, setRoutineEdit] = useState<{ routine: Routine } | null>(null)
   const [routineError, setRoutineError] = useState('')
+  /** Deine letzte Nachricht, die du gerade bearbeitest (Hinweis über dem Eingabefeld). */
+  const [editing, setEditing] = useState<Message | null>(null)
+  /** Antwort, die gerade vorgelesen wird. */
+  const [speaking, setSpeaking] = useState<string | null>(null)
+  /** Nachricht, deren Uhrzeit gerade zu sehen ist (antippen). */
+  const [timeShown, setTimeShown] = useState<string | null>(null)
   /** Nachricht, auf die du gerade antwortest (Zitat über dem Eingabefeld). */
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   /** Menü einer Nachricht (Reaktionen, Antworten, Kopieren). */
@@ -547,8 +600,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     }
   }, [dictation])
 
-  // Beim Wechsel des Chats eine laufende Aufnahme verwerfen
-  useEffect(() => () => cancelDictation(), [chatId])
+  // Beim Wechsel des Chats eine laufende Aufnahme verwerfen und das Vorlesen beenden
+  useEffect(() => () => {
+    cancelDictation()
+    stopSpeaking()
+  }, [chatId])
+
+  // Entwurf merken (beim Bearbeiten nicht: das ist kein neuer Text)
+  useEffect(() => {
+    if (!editing) writeDraft(chatId, input)
+  }, [input, chatId, editing])
 
   // Beim Öffnen sofort (vor dem ersten Bild) ganz unten anfangen, statt von oben herunterzuscrollen.
   // Danach gleiten neue Nachrichten sanft ins Bild.
@@ -621,6 +682,20 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       setPicker(true)
       return
     }
+    if (editing) {
+      if (!content || busy) return
+      const m = editing
+      setEditing(null)
+      setInput(readDraft(chatId))
+      setError('')
+      try {
+        await api.editMessage(chatId, m.id, content)
+        load()
+      } catch (e) {
+        setError((e as Error).message)
+      }
+      return
+    }
     if ((!content && readyIds.length === 0) || busy || uploading) return
     setInput('')
     setError('')
@@ -654,8 +729,38 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const react = (m: Message, emoji: string) => api.react(m.id, emoji).then(load).catch((e: Error) => setError(e.message))
 
   const startReply = (m: Message) => {
+    setEditing(null)
     setReplyTo(m)
     textarea.current?.focus()
+  }
+
+  /** Letzte Antwort neu erzeugen („Noch einmal“), auch nach „Keine Antwort erhalten“ oder einem Fehler. */
+  const retry = (m: Message) => {
+    stopSpeaking()
+    once(`retry-${m.id}`, () => api.retry(chatId, m.id))
+  }
+
+  /** Eigene letzte Nachricht bearbeiten: Text ins Eingabefeld, Senden schickt sie neu. */
+  const startEdit = (m: Message) => {
+    setReplyTo(null)
+    setEditing(m)
+    setInput(m.content)
+    setTimeout(() => textarea.current?.focus(), 0)
+  }
+  const cancelEdit = () => {
+    setEditing(null)
+    setInput(readDraft(chatId))
+  }
+
+  const remove = (m: Message) => {
+    if (!window.confirm('Diese Nachricht löschen?')) return
+    setError('')
+    api.deleteMessage(m.id).then(load).catch((e: Error) => setError(e.message))
+  }
+
+  const speak = (m: Message) => {
+    const on = toggleSpeak(m.id, m.content, () => setSpeaking((s) => (s === m.id ? null : s)))
+    setSpeaking(on ? m.id : null)
   }
 
   /** Menü einer Nachricht an einer Bildschirmstelle (Rechtsklick, Langdruck oder Reagieren-Knopf). */
@@ -714,6 +819,12 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
   const messages = chat.messages.filter((m) => !/^(answer|login|auto):/.test(m.source ?? ''))
   const byId = new Map(chat.messages.map((m) => [m.id, m]))
+  // „Noch einmal“ gibt es an der letzten Antwort, „Bearbeiten“ an deiner letzten eigenen Nachricht
+  const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|decision):/.test(m.source ?? '')
+  const lastMsg = chat.messages[chat.messages.length - 1]
+  const retryId = !busy && lastMsg?.author === 'bot' && lastMsg.bot_id && (!lastMsg.source || lastMsg.source === 'error') && !parseApproval(lastMsg) && !parseQuestion(lastMsg) && !parseLogin(lastMsg) ? lastMsg.id : null
+  const lastOwn = [...chat.messages].reverse().find(isOwn)
+  const editId = !busy && lastOwn && !lastOwn.source && lastOwn.content ? lastOwn.id : null
   let newShown = false
   messages.forEach((m, i) => {
     const prev = messages[i - 1]
@@ -729,9 +840,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
     // Ein Bot ist gescheitert (Absturz, Limit …): bleibt sichtbar, damit klar ist, warum er geschwiegen hat
     if (m.source === 'error') {
+      const who = bot?.name ?? allBots.find((b) => b.id === m.bot_id)?.name ?? 'Bot'
       push(
-        <div key={m.id} className="error-line">
-          <Icon name="alert" size={14} /> {bot?.name ?? allBots.find((b) => b.id === m.bot_id)?.name ?? 'Bot'} konnte nicht antworten: {m.content}
+        <div key={m.id} className="error-line" id={`msg-${m.id}`}>
+          <Icon name="alert" size={14} />
+          <span>{m.content === EMPTY_ANSWER ? `${who}: Keine Antwort erhalten.` : `${who} konnte nicht antworten: ${m.content}`}</span>
+          {retryId === m.id && (
+            <button className="pill-btn small" onClick={() => retry(m)}>
+              <Icon name="retry" size={14} /> Noch einmal
+            </button>
+          )}
         </div>,
       )
       return
@@ -783,11 +901,26 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const quoted = m.reply_to ? byId.get(m.reply_to) : undefined
     const actions = (
       <div className="hover-actions">
-        <button title="Reagieren" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMsgMenu(m, r.left, r.bottom + 4) }}><Icon name="smile" /></button>
-        <button title="Antworten" onClick={() => startReply(m)}>↩</button>
-        <button title="Kopieren" onClick={() => copy(m.id, m.content)}>{copied === m.id ? '✓' : '⧉'}</button>
+        <button title="Reagieren" aria-label="Reagieren" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMsgMenu(m, r.left, r.bottom + 4) }}><Icon name="smile" /></button>
+        <button title="Antworten" aria-label="Antworten" onClick={() => startReply(m)}><Icon name="reply" /></button>
+        {editId === m.id && <button title="Bearbeiten" aria-label="Bearbeiten" onClick={() => startEdit(m)}><Icon name="pen" /></button>}
+        {m.author === 'user' && <button title="Kopieren" aria-label="Kopieren" onClick={() => copy(m.id, m.content)}><Icon name={copied === m.id ? 'check' : 'copy'} /></button>}
       </div>
     )
+    // Unter jeder Antwort: Kopieren, Vorlesen, Noch einmal (nur die letzte) und die Uhrzeit
+    const answerBar = m.author === 'bot' && m.content && (
+      <div className="msg-actions">
+        <button title="Kopieren" aria-label="Kopieren" onClick={() => copy(m.id, m.content)}><Icon name={copied === m.id ? 'check' : 'copy'} /></button>
+        {canSpeak() && (
+          <button title={speaking === m.id ? 'Vorlesen beenden' : 'Vorlesen'} aria-label={speaking === m.id ? 'Vorlesen beenden' : 'Vorlesen'} className={speaking === m.id ? 'on' : ''} onClick={() => speak(m)}>
+            <Icon name={speaking === m.id ? 'stop' : 'speaker'} />
+          </button>
+        )}
+        {retryId === m.id && <button title="Noch einmal" aria-label="Noch einmal" onClick={() => retry(m)}><Icon name="retry" /></button>}
+        <span className="msg-time">{clock(m.created_at)}</span>
+      </div>
+    )
+    const timeLine = m.author === 'user' && timeShown === m.id && <div className="msg-time user-time">{clock(m.created_at)}</div>
     const reactionRow = reactions.length > 0 && (
       <div className="reactions">
         {reactions.map((r) => (
@@ -798,9 +931,21 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const approvalCard = approval && (
       <div className={`approval ${approval.status}`}>
         <div className="approval-title">{approval.status === 'pending' ? 'Freigabe nötig' : approval.rule ? 'Automatisch erlaubt ✓' : approval.status === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt ✕'}</div>
-        {approval.rule && <div className="approval-rule">Regel: {approval.rule}</div>}
+        {approval.rule && <div className="approval-rule">{approval.rule.startsWith('Von dir verlangt') ? approval.rule : `Regel: ${approval.rule}`}</div>}
         <div className="approval-text">{approval.text}</div>
         {approval.result && <div className="approval-result">{approval.result}</div>}
+        {approval.suggest && (
+          // Nach einer Freigabe: „Soll ich das künftig immer dürfen?“ (legt eine Freigabe-Regel an)
+          <div className="rule-suggest">
+            <div><strong>Soll {bot?.name ?? 'der Bot'} das künftig ohne Nachfrage dürfen?</strong></div>
+            <div className="muted">Neue Freigabe-Regel: {approval.suggest}</div>
+            <div className="approval-actions">
+              <button className="pill-btn on" onClick={() => once(`rule-${m.id}`, () => api.ruleSuggestion(m.id, true))}>Ja, immer erlauben</button>
+              <button className="pill-btn" onClick={() => once(`rule-${m.id}`, () => api.ruleSuggestion(m.id, false))}>Nein, weiter fragen</button>
+            </div>
+          </div>
+        )}
+        {approval.ruleSaved && <div className="approval-rule">Als Regel gespeichert: {approval.ruleSaved}</div>}
         {approval.status === 'pending' && (
           <div className="approval-actions">
             <button className="pill-btn on" disabled={busy} onClick={() => decide(m, 'approve')}>Genehmigen</button>
@@ -828,6 +973,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             {actions}
           </div>
         )}
+        {answerBar}
         {sources.length > 0 && <SourceChips sources={sources} />}
         {m.author === 'bot' && files.length > 0 && <AttachmentList items={files} onOpen={setLightbox} side="bot" />}
         {question && <QuestionCard q={question} busy={busy} onAnswer={(b) => answer(m, b)} />}
@@ -859,7 +1005,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           )}
           {m.content && !routineName && (
             <div className="bubble-row" id={`msg-${m.id}`} {...msgHandlers(m)}>
-              <div className="bubble">
+              <div className="bubble" onClick={(e) => !(e.target as HTMLElement).closest('a,button') && setTimeShown((t) => (t === m.id ? null : m.id))}>
                 {quoted && (
                   <button
                     className="quote"
@@ -893,6 +1039,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               {actions}
             </div>
           )}
+          {timeLine}
           {!routineName && reactionRow}
           {userFiles.length > 0 && <AttachmentList items={userFiles} onOpen={setLightbox} side="user" />}
         </div>,
@@ -1028,6 +1175,14 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             ))}
           </div>
         )}
+        {editing && (
+          <div className="reply-chip">
+            <span className="grow">
+              <Icon name="pen" size={14} /> Nachricht bearbeiten <span className="muted">· Senden schickt sie neu, die Antworten darauf werden ersetzt</span>
+            </span>
+            <button className="icon" title="Nicht bearbeiten" onClick={cancelEdit}>✕</button>
+          </div>
+        )}
         {replyTo && (
           <div className="reply-chip">
             <span className="grow">
@@ -1149,9 +1304,13 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             </div>
           }
           items={[
-            { label: 'Antworten', icon: '↩', onClick: () => startReply(msgMenu.m) },
-            { label: 'Kopieren', icon: '⧉', onClick: () => copy(msgMenu.m.id, msgMenu.m.content) },
+            { label: 'Antworten', icon: <Icon name="reply" />, onClick: () => startReply(msgMenu.m) },
+            { label: 'Kopieren', icon: <Icon name="copy" />, onClick: () => copy(msgMenu.m.id, msgMenu.m.content) },
+            ...(editId === msgMenu.m.id ? [{ label: 'Bearbeiten', icon: <Icon name="pen" />, onClick: () => startEdit(msgMenu.m) }] : []),
+            ...(retryId === msgMenu.m.id ? [{ label: 'Noch einmal', icon: <Icon name="retry" />, onClick: () => retry(msgMenu.m) }] : []),
+            ...(msgMenu.m.author === 'bot' && canSpeak() ? [{ label: speaking === msgMenu.m.id ? 'Vorlesen beenden' : 'Vorlesen', icon: <Icon name="speaker" />, onClick: () => speak(msgMenu.m) }] : []),
             { label: 'Weitere Reaktionen', icon: <Icon name="smile" />, submenu: REACTIONS.slice(6).map((r) => ({ label: r, onClick: () => react(msgMenu.m, r) })) },
+            ...(!busy ? [{ label: 'Löschen', icon: <Icon name="trash" />, divider: true, danger: true, onClick: () => remove(msgMenu.m) }] : []),
           ]}
         />
       )}

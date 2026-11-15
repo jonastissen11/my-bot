@@ -78,6 +78,8 @@ export interface Mail {
 export type ApprovalAction = ({ type: 'mail'; mail: Mail } | { type: 'termin_loeschen'; id: string; kalender?: string; titel: string }) & {
   /** Freigabe-Regel, auf die sich der Bot beruft (wörtlich); passt sie, läuft die Aktion ohne Nachfrage. */
   regel?: string
+  /** Dein Satz, mit dem du genau diese Mail verlangt hast (wörtlich); passt er, geht sie ohne Karte raus. */
+  ausdruecklich?: string
 }
 
 /** So erscheint eine Aktion auf der Freigabe-Karte: genau das, was passieren wird. */

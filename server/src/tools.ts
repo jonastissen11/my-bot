@@ -281,6 +281,7 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
                 text: { type: 'string', description: 'Der fertige Mailtext mit Anrede und Gruß' },
                 cc: { type: 'string' },
                 antwort_auf: { type: 'string' },
+                ausdruecklich: { type: 'string', description: 'Nur wenn Jonas genau diese Mail in seiner letzten Nachricht ausdrücklich verlangt hat (Empfänger genannt, „schick …“): sein Satz wörtlich. Dann geht sie ohne Karte raus.' },
                 ...(opts.rules ? { regel } : {}),
               },
               required: ['an', 'text'],
@@ -483,7 +484,7 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
       case 'mail_senden':
         if (str(a.an) && str(a.text)) {
           const mail = { an: str(a.an), text: String(a.text).trim(), betreff: str(a.betreff) || undefined, cc: str(a.cc) || undefined, antwort_auf: str(a.antwort_auf) || undefined }
-          actions.approvals.push({ type: 'mail', mail, ...(str(a.regel) ? { regel: str(a.regel) } : {}) })
+          actions.approvals.push({ type: 'mail', mail, ...(str(a.regel) ? { regel: str(a.regel) } : {}), ...(str(a.ausdruecklich) ? { ausdruecklich: str(a.ausdruecklich) } : {}) })
         }
         break
       case 'termin_loeschen':

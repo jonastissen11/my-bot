@@ -167,6 +167,10 @@ export interface Approval {
   result?: string
   /** Ohne Nachfrage erlaubt, weil diese Freigabe-Regel passte (Einstellungen → Freigabe-Regeln) */
   rule?: string
+  /** Vorschlag nach einer Freigabe: „Soll ich das künftig immer dürfen?“ mit dieser Regel */
+  suggest?: string
+  /** Vorschlag angenommen: diese Regel steht jetzt in den Freigabe-Regeln */
+  ruleSaved?: string
 }
 export const parseApproval = (m: Message): Approval | null => {
   try {
@@ -477,6 +481,10 @@ export const api = {
     return data as Attachment
   },
   deleteUpload: (id: string) => request<unknown>(`/uploads/${id}`, { method: 'DELETE' }),
+  deleteMessage: (id: string) => request<unknown>(`/messages/${id}`, { method: 'DELETE' }),
+  retry: (chatId: string, messageId: string) => request<unknown>(`/chats/${chatId}/retry`, json('POST', { messageId })),
+  editMessage: (chatId: string, messageId: string, content: string) => request<unknown>(`/chats/${chatId}/edit`, json('POST', { messageId, content })),
+  ruleSuggestion: (messageId: string, accept: boolean) => request<unknown>(`/messages/${messageId}/rule`, json('POST', { accept })),
   stop: (chatId: string) => request<unknown>(`/chats/${chatId}/stop`, { method: 'POST' }),
   decide: (chatId: string, messageId: string, decision: 'approve' | 'reject') =>
     request<unknown>(`/chats/${chatId}/approvals/${messageId}`, json('POST', { decision })),

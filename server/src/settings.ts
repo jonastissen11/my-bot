@@ -79,6 +79,38 @@ export function matchApprovalRule(cited: string, rules = approvalRules()): strin
   return null
 }
 
+/** Verben, mit denen du eine Mail ausdrücklich in Auftrag gibst („Schick Lisa eine Mail …“, „Sende …“, „Antworte Peter …“). */
+const SEND_VERB = /\b(?:schick\w*|send\w*|antwort\w*|mail\w*\s+an|schreib\w*)\b/
+
+/**
+ * Hat Jonas die Mail in seiner letzten Nachricht ausdrücklich verlangt? Der Bot zitiert den Satz wörtlich; er muss so in der
+ * Nachricht stehen, nach Senden klingen und darf nicht nach Fragen oder Verbieten klingen. Dann gilt er wie eine Regel
+ * (die Empfänger prüft mailFitsRule danach wie bei Regeln). Gibt den Satz zurück oder null.
+ */
+export function matchExplicitRequest(quote: string, userMessage: string): string | null {
+  const want = normalizeRule(quote)
+  if (want.length < 8 || !normalizeRule(userMessage).includes(want)) return null
+  if (!SEND_VERB.test(want) || ASKS_FIRST.test(want.replace(WITHOUT_ASKING, ''))) return null
+  return quote.trim().replace(/\s+/g, ' ')
+}
+
+/** Vorschlag für eine Freigabe-Regel nach einer genehmigten Mail („Soll ich das künftig immer dürfen?“), oder null. */
+export function suggestMailRule(recipients: string[], rules = approvalRules()): string | null {
+  const addresses = [...new Set(recipients.map((r) => (/<([^>]+)>/.exec(r)?.[1] ?? r).trim().toLowerCase()).filter((a) => /^[^\s@]+@[^\s@]+$/.test(a)))]
+  if (!addresses.length || addresses.length > 3) return null
+  const rule = `Mails an ${addresses.join(', ')} ohne Nachfrage senden`
+  return rules.split('\n').some((l) => normalizeRule(l) === normalizeRule(rule)) ? null : rule
+}
+
+/** Hängt eine Regel an die Freigabe-Regeln an (Tipp auf „Als Regel speichern“). */
+export function addApprovalRule(rule: string): void {
+  const current = approvalRules().trim()
+  if (current.split('\n').some((l) => normalizeRule(l) === normalizeRule(rule))) return
+  const next = current ? `${current}\n- ${rule}` : `- ${rule}`
+  if (next.length > MAX_APPROVAL_RULES) throw new Error('Die Freigabe-Regeln sind schon zu lang. Kürze sie in den Einstellungen.')
+  setSetting('approvalRules', next)
+}
+
 /** „ohne Nachfrage“, „ohne zu fragen“ erlauben gerade etwas. */
 const WITHOUT_ASKING = /\bohne\s+(?:zu\s+)?(?:nach|r(?:ü|ue)ck)?frag\w*/g
 /**

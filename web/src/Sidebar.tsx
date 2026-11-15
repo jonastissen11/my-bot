@@ -278,7 +278,7 @@ export function Sidebar(p: Props) {
     return (
       <button
         key={c.id}
-        className={`conv ${c.id === p.activeId ? 'active' : ''}`}
+        className={`conv ${c.id === p.activeId ? 'active' : ''} ${c.unread && !c.running ? 'is-unread' : ''}`}
         draggable
         onDragStart={(e) => {
           dragging.current = c
@@ -293,7 +293,10 @@ export function Sidebar(p: Props) {
         onContextMenu={(e) => openMenu(e, c)}
         {...lp.bind((x, y) => openMenuAt(x, y, c))}
       >
-        {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={p.mobile ? 54 : 44} /> : <GroupAvatar bots={members} size={p.mobile ? 54 : 44} />}
+        {/* Arbeitet der Bot gerade, pulsiert ein Ring um seine Figur */}
+        <span className={`conv-avatar ${c.running ? 'working' : ''}`}>
+          {c.kind === 'dm' && members[0] ? <Avatar bot={members[0]} size={p.mobile ? 54 : 44} /> : <GroupAvatar bots={members} size={p.mobile ? 54 : 44} />}
+        </span>
         <span className="conv-text">
           <span className="conv-title">
             <strong>{c.title}</strong>
@@ -301,9 +304,9 @@ export function Sidebar(p: Props) {
             {!p.mobile && roleOf(c) && <span className="pill">{roleOf(c)}</span>}
             {p.mobile && <span className="conv-time">{shortTime(c.lastAt)}</span>}
           </span>
-          <span className="conv-preview">{c.running ? 'Arbeitet …' : c.preview.replace(/\s+/g, ' ') || (p.mobile ? '' : 'Noch keine Nachrichten')}</span>
+          <span className="conv-preview">{c.running ? <span className="working-text">arbeitet gerade<i>.</i><i>.</i><i>.</i></span> : c.preview.replace(/\s+/g, ' ') || 'Noch keine Nachrichten'}</span>
         </span>
-        {c.running ? <span className="spinner" title="Arbeitet gerade" /> : c.unread && <span className="unread" title="Ungelesen" />}
+        {!c.running && c.unread && <span className="unread" title="Ungelesen" />}
         {p.mobile && <span className="conv-chev" aria-hidden>›</span>}
       </button>
     )
