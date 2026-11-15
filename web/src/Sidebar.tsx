@@ -126,14 +126,7 @@ export function Sidebar(p: Props) {
   const pinned = visible.filter((c) => c.pinned).sort((a, b) => a.pinnedAt - b.pinnedAt)
   const rest = visible.filter((c) => !c.pinned)
 
-  // Ein Hauptbot für alles (wie ChatGPT Dots und Claude Duet): Gibt es einen, steht nur sein Chat in der Leiste.
-  // Andere Chats (Helfer, Gruppen) bleiben gespeichert und über die Suche auffindbar. Ohne Hauptbot bleibt alles wie bisher.
-  const mainConv = p.conversations.find((c) => c.kind === 'dm' && botsOf(c)[0]?.primary)
-  const mainBot = mainConv ? botsOf(mainConv)[0] : undefined
-
-  const blocks: Block[] = mainConv
-    ? []
-    : [
+  const blocks: Block[] = [
     { key: 'groups', title: 'Gruppen', items: rest.filter((c) => c.kind === 'group' && !c.sectionId), accepts: (c) => c.kind === 'group', target: null },
     { key: 'private', title: 'Privat', items: rest.filter((c) => c.kind === 'dm' && !c.sectionId), accepts: (c) => c.kind === 'dm', target: null },
     ...p.sections.map((s) => ({
@@ -247,7 +240,7 @@ export function Sidebar(p: Props) {
 
   // Schmale Leiste wie bei Grok Bot: nur Avatare, Bereiche durch Linien getrennt; Name beim Drüberfahren
   if (p.narrow) {
-    const groups = (mainConv ? [[mainConv]] : [pinned, ...blocks.map((b) => b.items)]).filter((g) => g.length > 0)
+    const groups = [pinned, ...blocks.map((b) => b.items)].filter((g) => g.length > 0)
     const railItem = (c: Conversation) => {
       const members = botsOf(c)
       return (
@@ -281,7 +274,7 @@ export function Sidebar(p: Props) {
           </button>
           <button className={`rail-btn ${p.routinesActive ? 'active' : ''}`} title="Routinen" onClick={p.onRoutines}><RoutineIcon size={18} /></button>
           <button className="rail-btn" title="Suchen (Strg+K)" aria-label="Suchen" onClick={p.onSearch}><Icon name="search" size={18} /></button>
-          {!mainConv && <button className="rail-btn" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>}
+          <button className="rail-btn" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
           <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
           <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
             <SettingsIcon size={38} />
@@ -388,7 +381,7 @@ export function Sidebar(p: Props) {
           </button>
           <span className="grow" />
           <button className="circle tint" title="Suchen" aria-label="Suchen" onClick={p.onSearch}><SearchIcon /></button>
-          {!mainConv && <button className="circle tint" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><PlusIcon /></button>}
+          <button className="circle tint" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><PlusIcon /></button>
         </div>
       ) : (
         <div className="side-top">
@@ -397,7 +390,7 @@ export function Sidebar(p: Props) {
             <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
           )}
           <button className="circle" title="Suchen (Strg+K)" aria-label="Suchen" onClick={p.onSearch}><Icon name="search" size={18} /></button>
-          {!mainConv && <button className="circle" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>}
+          <button className="circle" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
         </div>
       )}
 
@@ -405,7 +398,7 @@ export function Sidebar(p: Props) {
         className="side-scroll"
         onContextMenu={(e) => {
           // Rechtsklick auf freie Fläche: neuen Bereich anlegen
-          if (mainConv || (e.target as HTMLElement).closest('.conv, .tile, .block-head, button, input')) return
+          if ((e.target as HTMLElement).closest('.conv, .tile, .block-head, button, input')) return
           e.preventDefault()
           setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Neuer Bereich …', icon: <Icon name="folder" />, onClick: () => p.onNewSection() }] })
         }}
@@ -414,28 +407,7 @@ export function Sidebar(p: Props) {
           <p className="empty-hint">Noch keine Teammates. Mit ＋ legst du deinen ersten Bot an.</p>
         )}
 
-        {mainConv && mainBot && (
-          <button
-            className={`main-bot ${mainConv.id === p.activeId ? 'active' : ''}`}
-            onClick={() => p.onSelect(mainConv.id)}
-          >
-            <span className={`conv-avatar ${mainConv.running ? 'working' : ''}`}>
-              <Avatar bot={mainBot} size={p.mobile ? 60 : 48} />
-            </span>
-            <span className="conv-text">
-              <span className="conv-title">
-                <strong>{mainBot.name}</strong>
-                {p.mobile && <span className="conv-time">{shortTime(mainConv.lastAt)}</span>}
-              </span>
-              <span className="conv-preview">
-                {mainConv.running ? <span className="working-text">arbeitet gerade<i>.</i><i>.</i><i>.</i></span> : mainConv.preview.replace(/\s+/g, ' ') || 'Dein Assistent für alles'}
-              </span>
-            </span>
-            {!mainConv.running && mainConv.unread && <span className="unread" title="Ungelesen" />}
-          </button>
-        )}
-
-        {!mainConv && pinned.length > 0 && (
+        {pinned.length > 0 && (
           <div className={p.mobile ? 'tiles hero' : 'tiles'}>
             {pinned.map((c) => {
               const members = botsOf(c)
@@ -493,11 +465,11 @@ export function Sidebar(p: Props) {
             <span className="grow">Routinen</span>
           </button>
         )}
-        {!mainConv && <RunningNow conversations={p.conversations} botsOf={botsOf} onSelect={p.onSelect} mobile={!!p.mobile} />}
+        <RunningNow conversations={p.conversations} botsOf={botsOf} onSelect={p.onSelect} mobile={!!p.mobile} />
 
         {blocks.map(renderBlock)}
 
-        {!mainConv && hidden.length > 0 && (
+        {hidden.length > 0 && (
           <section className="block">
             <button className="link" onClick={() => setShowHidden((v) => !v)}>
               {showHidden ? 'Ausgeblendete verbergen' : `Ausgeblendete anzeigen (${hidden.length})`}

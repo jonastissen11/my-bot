@@ -38,6 +38,8 @@ export function TodayView(props: {
   onOpenChat: (chatId: string, messageId?: string) => void
   onOpenFile: (file: FileRef) => void
   onBack?: () => void
+  /** Als „Aufgaben“ des Hauptbots (wie bei ChatGPT Dots): eigene Überschrift, Knöpfe rechts oben und Link zum Wochenplan */
+  tasks?: { head?: React.ReactNode; onAllRoutines: () => void }
 }) {
   const [data, setData] = useState<Today | null>(null)
   const [error, setError] = useState('')
@@ -91,10 +93,11 @@ export function TodayView(props: {
         {props.onBack && (
           <button className="icon" onClick={props.onBack} aria-label="Zurück" title="Zurück"><Icon name="back" /></button>
         )}
-        <div>
-          <h1>{greeting}{props.userName ? `, ${props.userName}` : ''}</h1>
-          <p className="muted">{date}</p>
+        <div className="grow">
+          <h1>{props.tasks ? 'Aufgaben' : <>{greeting}{props.userName ? `, ${props.userName}` : ''}</>}</h1>
+          <p className="muted">{props.tasks ? `${greeting}${props.userName ? `, ${props.userName}` : ''} · ${date}` : date}</p>
         </div>
+        {props.tasks?.head}
       </header>
 
       {!!data.notices?.length && (
@@ -133,7 +136,7 @@ export function TodayView(props: {
 
       {running.length > 0 && (
         <section>
-          <h3>Arbeitet gerade</h3>
+          <h3>{props.tasks ? 'Läuft gerade' : 'Arbeitet gerade'}</h3>
           {running.map((c) => {
             const b = bot(c.botIds[0])
             return (
@@ -146,9 +149,13 @@ export function TodayView(props: {
         </section>
       )}
 
-      {data.routines.length > 0 && (
+      {(data.routines.length > 0 || props.tasks) && (
         <section>
-          <h3>Routinen heute</h3>
+          <h3 className="today-h3-row">
+            <span className="grow">{props.tasks ? 'Geplant für heute' : 'Routinen heute'}</span>
+            {props.tasks && <button className="link" onClick={props.tasks.onAllRoutines}>Alle Routinen</button>}
+          </h3>
+          {data.routines.length === 0 && <p className="muted today-none">Heute ist nichts geplant.</p>}
           {data.routines.map((r) => {
             const b = bot(r.botId)
             const failed = r.last && r.status.startsWith('Fehler')
@@ -168,7 +175,7 @@ export function TodayView(props: {
 
       {done.length > 0 && (
         <section>
-          <h3>Fertig geworden</h3>
+          <h3>{props.tasks ? 'Erledigt' : 'Fertig geworden'}</h3>
           {done.map((d) => d.node)}
         </section>
       )}

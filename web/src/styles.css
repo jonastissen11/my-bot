@@ -1417,11 +1417,27 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
-/* Hauptbot groß oben in der Seitenleiste (ein Bot für alles, wie ChatGPT Dots und Claude Duet) */
-.main-bot { width: 100%; display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; margin: 4px 0 10px; text-align: left; color: var(--text); }
-.main-bot:hover { background: var(--surface-2); }
-.main-bot.active { background: var(--surface-2); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.main-bot .conv-text { flex: 1; min-width: 0; }
-.main-bot .conv-title strong { font-size: 16px; }
-.app.mobile .main-bot { padding: 14px 16px; margin: 8px 0 14px; border-radius: 22px; }
-.app.mobile .main-bot .conv-title strong { font-size: 18px; }
+/* Ein Hauptbot für alles (wie ChatGPT Dots und Claude Duet): Leiste mit Chat, Aufgaben, Erstellt; am Handy Reiter unten */
+.app.focus { grid-template-columns: 240px 1fr; }
+.app.focus.with-right { grid-template-columns: 240px 1fr 340px; }
+.focus-side { padding: 18px 12px 0; }
+.focus-bot { display: flex; align-items: center; gap: 12px; padding: 6px 8px 18px; }
+.focus-bot-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.focus-bot-text strong { font-size: 16px; }
+.focus-bot-text .muted { font-size: 12.5px; }
+.focus-nav { display: flex; flex-direction: column; }
+.focus-side .side-foot { padding-left: 0; padding-right: 0; }
+.today-h3-row { display: flex; align-items: center; gap: 8px; }
+.today-h3-row .link { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; }
+.today-head .grow { flex: 1; min-width: 0; }
+.focus-head-buttons { display: flex; gap: 8px; }
+.app.focus.mobile main { display: flex; flex-direction: column; }
+.app.focus.mobile main > :not(.focus-tabbar) { flex: 1; min-height: 0; }
+.focus-tabbar { display: flex; flex: none; justify-content: space-around; border-top: 1px solid var(--border); background: var(--side); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+.focus-tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: 0; color: var(--muted); font-size: 11.5px; font-weight: 500; padding: 4px 0; }
+.focus-tabbar button.active { color: var(--text); }
+.focus-tab-icon { position: relative; display: inline-flex; }
+.focus-tab-badge { position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.app.focus.mobile .today-head { flex-direction: row; margin-left: 0; }
+.app.focus.mobile .today-head > div { padding-left: 0; }
+.app.focus.mobile .today-head h1 { font-size: 30px; }
