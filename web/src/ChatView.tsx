@@ -20,6 +20,8 @@ import { canSpeak, stopSpeaking, toggleSpeak } from './speak'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const GAP = 60 * 60 * 1000
+/** So viele ältere Nachrichten kommen beim Hochscrollen jeweils dazu. */
+const OLDER_PAGE = 60
 
 /** „Heute 14:05", „Gestern 22:45", sonst Wochentag bzw. Datum mit Uhrzeit. */
 function separatorLabel(ts: number): string {
@@ -397,13 +399,24 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   useEffect(() => {
     if (!focus || !loaded) return
     if (focus.messageId) {
-      const timer = setTimeout(() => {
+      const flash = () => {
         const el = document.getElementById(`msg-${focus.messageId}`)
         if (!el) return
         el.scrollIntoView({ block: 'center', behavior: 'smooth' })
         el.classList.add('flash')
         setTimeout(() => el.classList.remove('flash'), 2200)
-      }, 150)
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined
+      // Steht der Treffer weiter oben als das Geladene, erst bis dorthin nachladen
+      if (!chat?.messages.some((m) => m.id === focus.messageId)) {
+        api.chat(chatId, { from: focus.messageId }).then((c) => {
+          oldest.current = c.messages[0]?.id ?? null
+          const el = scroller.current
+          if (el) keepFromEnd.current = el.scrollHeight - el.scrollTop
+          setChat(c)
+          timer = setTimeout(flash, 150)
+        }).catch(() => {})
+      } else timer = setTimeout(flash, 150)
       return () => clearTimeout(timer)
     }
     if (focus.routineId) {
@@ -444,6 +457,13 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const opened = useRef(false)
   /** Steht man gerade unten? Dann bleibt man unten, auch wenn Bilder nachladen. */
   const atBottom = useRef(true)
+  /** Älteste geladene Nachricht, sobald ältere nachgeladen wurden (sonst nur die letzten). */
+  const oldest = useRef<string | null>(null)
+  /** Abstand zum Ende vor dem Nachladen älterer Nachrichten: danach steht man wieder an derselben Stelle. */
+  const keepFromEnd = useRef<number | null>(null)
+  const loadingOlder = useRef(false)
+  const chatRef = useRef<ChatDetail | null>(null)
+  chatRef.current = chat
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
 
@@ -486,7 +506,25 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     }
   }
 
-  const load = () => api.chat(chatId).then(setChat).catch((e) => setError(e.message))
+  const range = () => (oldest.current ? { from: oldest.current } : {})
+  const load = () => api.chat(chatId, range()).then(setChat).catch((e) => setError(e.message))
+  /** Beim Hochscrollen: die nächsten älteren Nachrichten dazuladen. */
+  const loadOlder = async () => {
+    const c = chatRef.current
+    if (!c?.hasMore || loadingOlder.current) return
+    loadingOlder.current = true
+    try {
+      const more = await api.chat(chatId, { limit: c.messages.length + OLDER_PAGE })
+      const el = scroller.current
+      if (el) keepFromEnd.current = el.scrollHeight - el.scrollTop
+      oldest.current = more.messages[0]?.id ?? null
+      setChat(more)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      loadingOlder.current = false
+    }
+  }
   const loadSkills = () => api.skills().then(setSkills).catch(() => {})
   const firstMemberKey = useRef(memberKey)
   useEffect(() => {
@@ -523,7 +561,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     setNewSince(null)
     setReplyTo(null)
     api
-      .chat(chatId)
+      .chat(chatId, range())
       .then((c) => {
         setChat(c)
         setNewSince(c.unread ? (c.read_at ?? 0) : null)
@@ -624,6 +662,11 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       el.scrollTop = el.scrollHeight
       return
     }
+    if (keepFromEnd.current !== null) {
+      el.scrollTop = el.scrollHeight - keepFromEnd.current
+      keepFromEnd.current = null
+      return
+    }
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
   }, [!!chat, chat?.messages.length, speaker?.text])
 
@@ -635,6 +678,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     if (!el || !content) return
     const onScroll = () => {
       atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+      if (el.scrollTop < 400) loadOlder()
     }
     const observer = new ResizeObserver(() => {
       if (atBottom.current) el.scrollTop = el.scrollHeight
@@ -821,7 +865,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const addTalk = (item: TalkItem) => talk.push(item)
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
   const messages = chat.messages.filter((m) => !/^(answer|login|auto):/.test(m.source ?? ''))
-  const byId = new Map(chat.messages.map((m) => [m.id, m]))
+  const byId = new Map([...(chat.quoted ?? []), ...chat.messages].map((m) => [m.id, m]))
   // „Noch einmal“ gibt es an der letzten Antwort, „Bearbeiten“ an deiner letzten eigenen Nachricht
   const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|decision):/.test(m.source ?? '')
   const lastMsg = chat.messages[chat.messages.length - 1]
@@ -1113,6 +1157,9 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
 
       <div className="messages" ref={scroller}>
         <div className="messages-inner" ref={inner}>
+          {chat.hasMore && (
+            <button className="load-older" onClick={loadOlder}>Ältere Nachrichten laden</button>
+          )}
           {chat.messages.length === 0 && !busy && (
             <div className="intro">
               {group ? <GroupAvatar bots={bots} size={72} /> : bots[0] && <Avatar bot={bots[0]} size={72} />}

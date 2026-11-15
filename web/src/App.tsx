@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { setAppBadge } from './badge'
 import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
 import { PALETTE, SHAPES } from './Avatar'
@@ -8,8 +8,7 @@ import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
 import { ChatView } from './ChatView'
 import { RightPanel } from './RightPanel'
-import { GroupDialog, PromptDialog, SettingsDialog } from './Dialogs'
-import { Marketplace } from './Marketplace'
+import { GroupDialog, PromptDialog } from './Modals'
 import { NewChatPalette } from './NewChatPalette'
 import { PairView } from './PairView'
 import { LoginScreen, useAuth } from './Login'
@@ -18,6 +17,10 @@ import { useUpdateCheck } from './update'
 import { SearchPalette } from './SearchPalette'
 import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
+
+// Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
+const SettingsDialog = lazy(() => import('./Dialogs').then((m) => ({ default: m.SettingsDialog })))
+const Marketplace = lazy(() => import('./Marketplace').then((m) => ({ default: m.Marketplace })))
 import { inIosApp, onAppEvent, registerPushToken } from './iosApp'
 import { refreshPush } from './webPush'
 
@@ -86,14 +89,32 @@ export function App() {
   const activeRef = useRef<string | null>(activeId)
   activeRef.current = activeId
 
-  const reload = useCallback(async () => {
+  // Läuft schon ein Neuladen, wird nur einmal danach noch nachgeladen (statt viele Abfragen gleichzeitig)
+  const reloading = useRef<Promise<void> | null>(null)
+  const reloadAgain = useRef(false)
+  const reload = useCallback(async (): Promise<void> => {
+    if (reloading.current) {
+      reloadAgain.current = true
+      return reloading.current
+    }
+    const run = (async () => {
+      do {
+        reloadAgain.current = false
+        try {
+          const [b, c, s] = await Promise.all([api.bots(), api.conversations(), api.sections()])
+          setBots(b)
+          setConversations(c)
+          setSections(s)
+        } catch (e) {
+          setError((e as Error).message)
+        }
+      } while (reloadAgain.current)
+    })()
+    reloading.current = run
     try {
-      const [b, c, s] = await Promise.all([api.bots(), api.conversations(), api.sections()])
-      setBots(b)
-      setConversations(c)
-      setSections(s)
-    } catch (e) {
-      setError((e as Error).message)
+      await run
+    } finally {
+      reloading.current = null
     }
   }, [])
 
@@ -401,8 +422,10 @@ export function App() {
           }}
         />
       )}
-      {dialog?.type === 'settings' && <SettingsDialog providers={providers} status={status} onClose={close} />}
-      {dialog?.type === 'connections' && <Marketplace bots={bots} onClose={close} />}
+      <Suspense fallback={null}>
+        {dialog?.type === 'settings' && <SettingsDialog providers={providers} status={status} onClose={close} />}
+        {dialog?.type === 'connections' && <Marketplace bots={bots} onClose={close} />}
+      </Suspense>
       {dialog?.type === 'search' && (
         <SearchPalette
           conversations={conversations}

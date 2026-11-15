@@ -266,6 +266,10 @@ export interface ChatDetail {
   kind: 'dm' | 'group'
   bots: Bot[]
   messages: Message[]
+  /** Es gibt ältere Nachrichten (werden beim Hochscrollen nachgeladen). */
+  hasMore?: boolean
+  /** Zitierte Nachrichten, die weiter oben stehen. */
+  quoted?: Message[]
   unread?: number
   /** Zuletzt gelesen (für den „NEU“-Trenner) */
   read_at?: number
@@ -484,7 +488,13 @@ export const api = {
   addGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots`, json('POST', { botId })),
   removeGroupBot: (chatId: string, botId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, { method: 'DELETE' }),
   replaceGroupBot: (chatId: string, botId: string, newBotId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, json('PUT', { botId: newBotId })),
-  chat: (id: string) => request<ChatDetail>(`/chats/${id}`),
+  /** Die letzten `limit` Nachrichten; mit `from` reicht der Ausschnitt bis zu dieser Nachricht zurück. */
+  chat: (id: string, opts: { limit?: number; from?: string } = {}) => {
+    const q = new URLSearchParams()
+    if (opts.limit) q.set('limit', String(opts.limit))
+    if (opts.from) q.set('from', opts.from)
+    return request<ChatDetail>(`/chats/${id}${q.size ? `?${q}` : ''}`)
+  },
   send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string) =>
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),
   answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>

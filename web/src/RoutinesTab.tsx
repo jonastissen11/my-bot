@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Late, type Routine, type Schedule } from './api'
-import { Modal } from './Dialogs'
+import { Modal } from './Modals'
 import { Icon } from './icons'
 
 /** Schlichte Uhr wie bei Grok Bot, statt Wecker-Emoji. */

@@ -4,6 +4,7 @@ import { providers } from './providers/index.js'
 import type { Step } from './providers/types.js'
 import { MarkerStreamFilter, appendMemory, appendUserMemory, extractMarkers, forgetMemory, readMemory, readUserMemory } from './memory.js'
 import { executorFor, touchScreen } from './screens.js'
+import { recordTiming } from './timing.js'
 import { buildFollowUp, buildPrompt, promptHeader } from './prompt.js'
 import { dropSession, hash, latestMessage, newMessages, saveSession, usableSession } from './sessions.js'
 import { applyRoutineEdit, createRoutine, routinesOf, type RoutineEdit } from './routines.js'
@@ -197,6 +198,8 @@ export async function runRound(opts: {
   while (queue.length > 0 && turns < MAX_TURNS && !signal.aborted) {
     const bot = queue.shift()!
     turns++
+    const startedAt = Date.now()
+    let firstOutputAt = 0
     const provider = providers[bot.provider]
     if (!provider) {
       emit({ type: 'error', botId: bot.id, message: `Anbieter "${bot.provider}" von ${bot.name} existiert nicht mehr` })
@@ -206,6 +209,7 @@ export async function runRound(opts: {
     // Wird der Arbeitsrechner gerade aktualisiert oder zurückgesetzt, erst warten: sonst liefe der Bot ohne Werkzeuge auf dem PC
     await waitForMaintenance()
     const exec = await executorFor(bot.id)
+    const readyAt = Date.now()
     emit({ type: 'turn_start', botId: bot.id, name: bot.name, sandboxed: exec.sandboxed })
 
     const steps: Step[] = []
@@ -213,6 +217,7 @@ export async function runRound(opts: {
       const i = steps.findIndex((s) => s.id === step.id)
       if (i >= 0) steps[i] = step
       else steps.push(step)
+      firstOutputAt ||= Date.now()
       emit({ type: 'step', botId: bot.id, step })
     }
 
@@ -237,9 +242,10 @@ export async function runRound(opts: {
       const toolCalls: ToolCall[] = []
       // Vom Werkzeug-Server abgelehnte Aufrufe: Der Bot hat die Fehlermeldung bekommen und es meist richtig wiederholt
       const failedCalls = new Set<string>()
-      const history = db
-        .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) ORDER BY created_at, rowid")
-        .all(chat.id) as unknown as Message[]
+      // Der Prompt zeigt nur die letzten Nachrichten: nicht den ganzen Verlauf laden (Fehlerzeilen fallen dort noch heraus)
+      const history = (db
+        .prepare("SELECT * FROM messages WHERE chat_id = ? AND (content != '' OR attachments IS NOT NULL) AND (source IS NULL OR source != 'error') ORDER BY created_at DESC, rowid DESC LIMIT 200")
+        .all(chat.id) as unknown as Message[]).reverse()
       const promptOpts = {
         bot,
         others: bots.filter((b) => b.id !== bot.id),
@@ -288,6 +294,7 @@ export async function runRound(opts: {
         onSession: (id) => (sessionId = id),
         onDelta: (text) => {
           streamed = true
+          firstOutputAt ||= Date.now()
           raw += text
           const shown = filter.push(text)
           if (shown) {
@@ -535,6 +542,7 @@ export async function runRound(opts: {
           queue.unshift(bot)
         }
       }
+      recordTiming({ bot: bot.name, at: startedAt, prepare: readyAt - startedAt, first: firstOutputAt ? firstOutputAt - startedAt : null, total: Date.now() - startedAt, sandboxed: exec.sandboxed })
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length + sharedNotes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
       for (const id of new Set(toWake)) wakeBot(id)
