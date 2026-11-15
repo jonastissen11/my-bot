@@ -1504,3 +1504,9 @@ html.light .app.focus {
 .app.focus.mobile .composer-wrap { padding-left: 14px; padding-right: 14px; }
 .focus-scroll > .focus-topbar { position: sticky; }
 html:not(.light) .app.focus .focus-tabs button.active { background: var(--surface-2); }
+/* Hauptbot-Look im Apple-Stil (iPhone): Eingabefeld nicht schwebend, sonst liegt es über der Leiste unten */
+html.theme-apple .app.focus .composer-wrap { position: relative; padding-bottom: 6px; }
+html.theme-apple .app.focus .composer-wrap::before { content: none; }
+html.theme-apple .app.focus .messages, html.theme-apple .app.focus.mobile .messages { padding-bottom: 20px; }
+/* Beim Tippen am Handy: Leiste ausblenden, damit Eingabefeld und Tastatur Platz haben */
+.app.focus.mobile:has(.composer textarea:focus) .focus-tabs { display: none; }
