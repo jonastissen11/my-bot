@@ -763,6 +763,8 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     })
     el.addEventListener('scroll', onScroll, { passive: true })
     observer.observe(content)
+    // Auch wenn der Chat selbst kleiner wird (Tastatur am Handy geht auf): unten bleiben
+    observer.observe(el)
     return () => {
       el.removeEventListener('scroll', onScroll)
       observer.disconnect()
