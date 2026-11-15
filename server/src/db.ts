@@ -91,6 +91,7 @@ addColumn('messages', 'login', 'TEXT') // JSON-Anmeldeanfrage eines Bots (sicher
 addColumn('chats', 'read_at', 'INTEGER NOT NULL DEFAULT 0') // zuletzt gelesen (für den „NEU“-Trenner)
 addColumn('messages', 'late', 'TEXT') // JSON {scheduledAt, reason}: die Routine lief später als geplant (siehe scheduler.ts)
 addColumn('routines', 'last_late', "TEXT NOT NULL DEFAULT ''") // JSON {scheduledAt, reason} des letzten Laufs, wenn er verspätet war
+addColumn('messages', 'page', 'TEXT') // JSON {id, title, created} einer Seite, die der Bot gebaut hat (siehe pages.ts)
 addColumn('messages', 'skill', 'TEXT') // JSON {id, name, slug, created} eines Skills, den der Bot gespeichert hat
 
 // Früher gab es Claude-Aliasse („sonnet“ = immer die neueste). Jetzt feste Versionen, damit klar ist, welches Modell arbeitet.
@@ -157,6 +158,7 @@ export interface Message {
   reply_to?: string | null
   login?: string | null
   skill?: string | null
+  page?: string | null
   late?: string | null
   created_at: number
 }

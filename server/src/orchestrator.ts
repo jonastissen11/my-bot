@@ -19,6 +19,7 @@ import { describeAction, eventTitle, gmailAddress, runAction, type ApprovalActio
 import type { Question } from './questions.js'
 import { closeOpenLogins, fillLogin, inspectLogin, type LoginForm, type LoginRequest } from './logins.js'
 import { loginsFor, valuesFor } from './vault.js'
+import { pageContents, savePageFromBot, type PageLink } from './pages.js'
 import { waitForMaintenance } from './maintenance.js'
 import { allSkills, saveSkillFromBot } from './skills.js'
 import { applyProfile } from './profile.js'
@@ -125,10 +126,10 @@ function saveMessage(
   author: 'user' | 'bot',
   botId: string | null,
   content: string,
-  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest; skill?: SkillLink; late?: string } = {},
+  extra: { steps?: Step[]; source?: string; approval?: string; actions?: ApprovalAction[]; attachments?: Attachment[]; question?: Question; replyTo?: string; login?: LoginRequest; skill?: SkillLink; page?: PageLink; late?: string } = {},
 ): string {
   const id = randomUUID()
-  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, skill, late, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, steps, source, approval, attachments, question, reply_to, login, skill, page, late, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     id,
     chatId,
     author,
@@ -142,6 +143,7 @@ function saveMessage(
     extra.replyTo ?? null,
     extra.login ? JSON.stringify(extra.login) : null,
     extra.skill ? JSON.stringify(extra.skill) : null,
+    extra.page ? JSON.stringify(extra.page) : null,
     extra.late ?? null,
     Date.now(),
   )
@@ -230,7 +232,7 @@ export async function runRound(opts: {
       // My-Bot-Werkzeuge (Teammate beauftragen, merken, Routine, Freigabe) nur im Arbeitsrechner, dort laufen Werkzeuge.
       // Mails senden und Termine löschen gehören auch dazu: My Bot führt sie erst nach Jonas' Freigabe selbst aus.
       const tools: McpServers = exec.sandboxed
-        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), rules: !!approvalRules().trim() }) }
+        ? { [TOOL_SERVER]: toolServer(team.filter((b) => b.id !== bot.id), { gmail: apps.ids.includes('gmail') && !apps.blocked.includes('mail_senden'), gcal: apps.ids.includes('gcal') && !apps.blocked.includes('termin_loeschen'), browser: !!exec.display, routines: routinesOf(bot.id).map((r) => r.name), skills: Object.fromEntries(allSkills(bot.id).map((s) => [s.slug, s.instructions])), pages: pageContents(bot.id), rules: !!approvalRules().trim() }) }
         : {}
       const toolCalls: ToolCall[] = []
       // Vom Werkzeug-Server abgelehnte Aufrufe: Der Bot hat die Fehlermeldung bekommen und es meist richtig wiederholt
@@ -404,6 +406,18 @@ export async function runRound(opts: {
         }
       }
 
+      // Seiten, die der Bot gebaut oder aktualisiert hat; die erste erscheint als Link unter seiner Antwort
+      let pageLink: PageLink | undefined
+      for (const [i, p] of actions.pages.entries()) {
+        try {
+          const { page, created } = savePageFromBot(bot.id, p.title, p.content)
+          pageLink ??= { id: page.id, title: page.title, created }
+          upsert({ id: `page-${i}`, kind: 'tool', title: `Seite ${created ? 'erstellt' : 'aktualisiert'}: ${page.title}`, status: 'done' })
+        } catch (e) {
+          upsert({ id: `page-${i}`, kind: 'tool', title: `Seite „${p.title}“ nicht gespeichert: ${e instanceof Error ? e.message : e}`, status: 'error' })
+        }
+      }
+
       // Private Nachrichten an andere Teammates (leise, oder mit priority: weckt den Empfänger sofort).
       const toWake: string[] = []
       for (const [i, s] of markers.sends.entries()) {
@@ -494,12 +508,12 @@ export async function runRound(opts: {
       }
       // Gestoppt, bevor der Bot etwas geschrieben hat: sagen, warum die Schritte rot sind
       if (signal.aborted && !markers.text && steps.length) markers.text = STOPPED
-      const said = markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink
+      const said = markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink || pageLink
       // Kam auf deine Nachricht gar nichts zurück, nicht still bleiben: Zeile „Keine Antwort erhalten“ mit „Noch einmal“
       // (wie ein Fehler nicht Teil des Prompts). Weckrufe und Rundgänge dürfen dagegen leer ausgehen.
       const expected = turns === 1 && !signal.aborted && (!!content || !!opts.attachments?.length || !!opts.retry) && !opts.source?.startsWith('routine:')
       const messageId = said
-        ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
+        ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink, page: pageLink })
         : expected
           ? saveMessage(chat.id, 'bot', bot.id, EMPTY_ANSWER, { source: 'error' })
           : null
