@@ -63,6 +63,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <ComputerRow />
       {inIosApp ? <IosAppRows /> : <NotificationRow />}
       <PairRow />
+      <ShortcutRow />
       <ProvidersSection providers={props.providers} status={props.status} />
       <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
       {error && <div className="banner">{error}</div>}
@@ -417,6 +418,43 @@ function PairRow() {
           <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={create}>Code erzeugen</button>
         )}
         {error && <span className="muted">{error}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** iPhone-Kurzbefehl „An My Bot senden“: aus jeder App über das Teilen-Menü etwas an den Hauptbot schicken. */
+function ShortcutRow() {
+  const [url, setUrl] = useState('')
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (open && !url) api.shareLink().then((r) => setUrl(r.url)).catch(() => {})
+  }, [open, url])
+  const copy = () => navigator.clipboard?.writeText(url).then(() => {
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  })
+  return (
+    <div className="connection">
+      <span className="dot" />
+      <div className="conv-text">
+        <strong>Kurzbefehl „An My Bot senden“</strong>
+        <span className="muted">Aus jeder App am iPhone über Teilen: Text, Links, Fotos und PDFs gehen direkt an deinen Hauptbot.</span>
+        {!open ? (
+          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => setOpen(true)}>Einrichten</button>
+        ) : (
+          <ol className="shortcut-steps">
+            <li>
+              Link kopieren: <button className="pill-btn small" disabled={!url} onClick={copy}>{copied ? 'Kopiert' : 'Link kopieren'}</button>
+              <span className="muted"> Geheim halten, wer ihn hat, kann deinem Bot schreiben.</span>
+            </li>
+            <li>App „Kurzbefehle“ öffnen, oben rechts auf <b>+</b>, Name „An My Bot senden“.</li>
+            <li>Unten auf das <b>i</b> (Details) und <b>„Im Share-Sheet anzeigen“</b> einschalten, als Typen Text, URLs, Bilder und PDFs.</li>
+            <li>Aktion <b>„Inhalte von URL abrufen“</b> hinzufügen. Als URL den kopierten Link einsetzen, unter „Mehr anzeigen“ Methode <b>POST</b>, Anfragetext <b>Datei</b> und dort <b>Kurzbefehleingabe</b> wählen.</li>
+            <li>Fertig. Für einen anderen Bot hänge <code>&amp;bot=Sofia</code> an den Link.</li>
+          </ol>
+        )}
       </div>
     </div>
   )

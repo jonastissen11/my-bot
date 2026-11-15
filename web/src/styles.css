@@ -1358,3 +1358,7 @@ html.light.theme-apple .circle, html.light.theme-apple .composer { box-shadow: 0
   .print-sheet th, .print-sheet td { border: 1px solid #ccc; padding: 4px 8px; }
 }
 html.light .running-open, html.light .plan-item { color: var(--text); }
+.shortcut-steps { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.45; }
+.offline-banner { background: #2a2416; border-color: #5a4a20; color: #f5d98b; max-width: min(560px, 92vw); text-align: center; }
+.msg.queued .bubble { opacity: .65; }
+.msg.queued .msg-time .link { margin-left: 6px; font-size: inherit; }

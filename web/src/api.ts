@@ -483,7 +483,12 @@ export const api = {
   updates: () => request<UpdateStatus>('/updates'),
   runUpdates: () => request<{ started: boolean }>('/updates/run', { method: 'POST' }),
   runProactive: () => request<{ started: boolean }>('/proactive/run', { method: 'POST' }),
-  logout: () => request<unknown>('/logout', { method: 'POST' }),
+  logout: async () => {
+    // Den offline gemerkten Stand (Chats, Nachrichten) beim Abmelden vom Gerät löschen
+    await caches?.delete('mybot-data-v1').catch(() => false)
+    localStorage.removeItem('mybot-outbox')
+    return request<unknown>('/logout', { method: 'POST' })
+  },
   pushKey: () => request<{ key: string }>('/push/key'),
   pushStatus: (endpoint: string) => request<{ subscribed: boolean }>(`/push/status?endpoint=${encodeURIComponent(endpoint)}`),
   pushSubscribe: (subscription: unknown) => request<unknown>('/push/subscribe', json('POST', { subscription })),
@@ -564,6 +569,8 @@ export const api = {
   deleteRoutine: (id: string) => request<unknown>(`/routines/${id}`, { method: 'DELETE' }),
   runRoutine: (id: string) => request<unknown>(`/routines/${id}/run`, { method: 'POST' }),
   allRoutines: () => request<Routine[]>('/routines'),
+  /** Link für den iPhone-Kurzbefehl „An My Bot senden“ (mit Schlüssel) */
+  shareLink: () => request<{ url: string }>('/share-link'),
   /** Eigene Mail-Adresse des Bots (Gmail-Zusatzadresse); address null = Gmail nicht verbunden */
   mailAddress: (botId: string) => request<{ address: string | null; routineId?: string | null }>(`/bots/${botId}/mail-address`),
   mailRoutine: (botId: string) => request<Routine>(`/bots/${botId}/mail-address/routine`, { method: 'POST' }),

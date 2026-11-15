@@ -117,3 +117,12 @@ describe('Handy-Hinweis erst später', () => {
     assert.equal(desktopActive(now + DESKTOP_ACTIVE_MS + 1), false)
   })
 })
+
+describe('An My Bot senden (iPhone-Kurzbefehl)', () => {
+  it('nimmt nur den richtigen Schlüssel an', async () => {
+    const { shareKey, shareKeyOk } = await import('../src/auth.js')
+    assert.equal(shareKeyOk(shareKey()), true)
+    assert.equal(shareKeyOk('falsch'), false)
+    assert.equal(shareKeyOk(undefined), false)
+  })
+})
