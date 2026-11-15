@@ -54,7 +54,7 @@ let releaseTimer: ReturnType<typeof setTimeout> | undefined
 let recordingNow = false
 
 // In der iPhone-App erlaubt die App das Mikrofon selbst, ohne Nachfrage; dort wird es nach jeder Aufnahme gleich freigegeben.
-const keepMic = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches && !window.mybotDesktop && !window.mybotIos
+const keepMic = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches && !window.mybotDesktop
 
 function releaseMic() {
   clearTimeout(releaseTimer)

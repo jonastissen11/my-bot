@@ -79,7 +79,7 @@ export function ModelPicker(props: { bots: Bot[]; onClose: () => void; onChanged
         <strong>{bot ? `Modell für ${bot.name}` : 'Für welchen Bot?'}</strong>
         {bot && providers && <span className="muted">Aktuell: {modelLabel(bot, providers)}</span>}
         <span className="grow" />
-        <button className="icon" onClick={props.onClose} title="Schließen (Esc)"><Icon name="close" size={16} /></button>
+        <button className="icon" onClick={props.onClose} title="Schließen (Esc)" aria-label="Schließen"><Icon name="close" size={16} /></button>
       </div>
       {error && <div className="banner">{error}</div>}
       <div className="model-picker-list">

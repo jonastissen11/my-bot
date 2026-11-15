@@ -96,7 +96,7 @@ export function NewChatPalette(props: {
             } else if (e.key === 'Enter') choose(items[index])
           }}
         />
-        <button className="icon" onClick={props.onClose} title="Schließen"><Icon name="close" size={16} /></button>
+        <button className="icon" onClick={props.onClose} title="Schließen" aria-label="Schließen"><Icon name="close" size={16} /></button>
       </div>
       <div className="palette-list" ref={listRef}>
         {items.length === 0 && <div className="palette-empty muted">Keine Treffer</div>}

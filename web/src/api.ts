@@ -495,9 +495,6 @@ export const api = {
   pushStatus: (endpoint: string) => request<{ subscribed: boolean }>(`/push/status?endpoint=${encodeURIComponent(endpoint)}`),
   pushSubscribe: (subscription: unknown) => request<unknown>('/push/subscribe', json('POST', { subscription })),
   pushUnsubscribe: (endpoint: string) => request<unknown>('/push/unsubscribe', json('POST', { endpoint })),
-  apnsStatus: (token: string) => request<{ configured: boolean; registered: boolean }>(`/push/apns/status?token=${encodeURIComponent(token)}`),
-  apnsRegister: (token: string, environment: string) => request<{ configured: boolean }>('/push/apns', json('POST', { token, environment })),
-  apnsRemove: (token: string) => request<unknown>('/push/apns/remove', json('POST', { token })),
   pair: () => request<{ code: string; expiresAt: number }>('/pair', { method: 'POST' }),
   files: (id: string) => request<WorkspaceFile[]>(`/bots/${id}/files`),
   sections: () => request<Section[]>('/sections'),
@@ -582,6 +579,9 @@ export const api = {
   removeSession: (id: string) => request<unknown>(`/sessions/${id}`, { method: 'DELETE' }),
   renameSession: (id: string, name: string) => request<unknown>(`/sessions/${id}`, json('PATCH', { name })),
   logoutOthers: () => request<{ removed: number }>('/sessions/others/logout', { method: 'POST' }),
+  computerLimits: () => request<{ memoryGb: number; cpus: number; host: { memoryGb: number; cpus: number } }>('/computer/limits'),
+  setComputerLimits: (body: { memoryGb: number; cpus: number }) =>
+    request<{ memoryGb: number; cpus: number; host: { memoryGb: number; cpus: number } }>('/computer/limits', json('PUT', body)),
   /** Platz pro Bot, Uploads, Datenbank, freie Platte; neu = nicht aus dem Zwischenspeicher */
   storage: (neu = false) =>
     request<{ bots: { id: string; name: string; bytes: number }[]; uploads: number; shared: number; database: number; disk: { total: number; free: number } | null; at: number }>(`/storage${neu ? '?neu=1' : ''}`),

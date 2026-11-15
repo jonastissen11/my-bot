@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react'
 import { Modal } from './Modals'
 import { ACCENTS, applyAccent, currentMode, currentTheme, setMode, setTheme, type Mode, type Theme } from './theme'
 import { api, type Bot, type ComputerStatus, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
-import { Avatar } from './Avatar'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
 import { VaultSection } from './Vault'
-import { inIosApp, postToApp, requestPush } from './iosApp'
 import { isStandalone as isStandaloneNow, subscribePush, unsubscribePush } from './webPush'
 
 /**
@@ -62,7 +60,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <StorageRow />
       <UpdatesRow />
       <ComputerRow />
-      {inIosApp ? <IosAppRows /> : <NotificationRow />}
+      <NotificationRow />
       <PairRow />
       <SessionsRow />
       <DeviceRow />
@@ -324,7 +322,46 @@ function ComputerRow() {
           </>
         )}
       </div>
+      <ComputerLimitsRow />
     </>
+  )
+}
+
+/** Arbeitsspeicher und Prozessorkerne für den Arbeitsrechner, passend zum Heimserver (gilt sofort). */
+function ComputerLimitsRow() {
+  const [limits, setLimits] = useState<Awaited<ReturnType<typeof api.computerLimits>> | null>(null)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    api.computerLimits().then(setLimits).catch(() => {})
+  }, [])
+  if (!limits) return null
+  const save = (change: Partial<{ memoryGb: number; cpus: number }>) => {
+    setNote('')
+    api.setComputerLimits({ memoryGb: limits.memoryGb, cpus: limits.cpus, ...change })
+      .then((l) => {
+        setLimits(l)
+        setNote('Gespeichert, gilt sofort.')
+      })
+      .catch((e: Error) => setNote(e.message))
+  }
+  const memory = Array.from({ length: Math.max(0, limits.host.memoryGb - 1) }, (_, i) => i + 2)
+  const cpus = Array.from({ length: limits.host.cpus * 2 - 1 }, (_, i) => (i + 2) / 2)
+  return (
+    <div className="row limits-row">
+      <label>
+        Arbeitsspeicher
+        <select value={limits.memoryGb} onChange={(e) => save({ memoryGb: Number(e.target.value) })}>
+          {memory.map((n) => <option key={n} value={n}>{n} GB</option>)}
+        </select>
+      </label>
+      <label>
+        Prozessorkerne
+        <select value={limits.cpus} onChange={(e) => save({ cpus: Number(e.target.value) })}>
+          {cpus.map((n) => <option key={n} value={n}>{String(n).replace('.', ',')}</option>)}
+        </select>
+      </label>
+      <span className="muted grow">{note || `Der Server hat ${limits.host.memoryGb + 1} GB und ${limits.host.cpus} Kerne.`}</span>
+    </div>
   )
 }
 
@@ -688,76 +725,6 @@ function NotificationRow() {
         {error && <span className="muted">{error}</span>}
       </div>
     </div>
-  )
-}
-
-/** In der iPhone-App: Hinweise über Apple Push statt Web Push, dazu die Adresse des Servers. */
-function IosAppRows() {
-  const push = window.mybotIos?.push
-  const [state, setState] = useState<{ configured: boolean; registered: boolean } | null>(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const available = !!window.mybotIos?.pushAvailable
-
-  useEffect(() => {
-    if (available) api.apnsStatus(push?.token ?? '').then(setState).catch(() => {})
-  }, [available, push?.token])
-
-  const enable = async () => {
-    setError('')
-    setBusy(true)
-    const result = await requestPush()
-    setBusy(false)
-    if (result.type === 'push-denied') setError('Hinweise sind für My Bot ausgeschaltet. Erlaube sie in den iPhone-Einstellungen unter Mitteilungen → My Bot.')
-    else if (result.type === 'push-error') setError(result.message)
-    else if (result.type === 'push-token') {
-      try {
-        const { configured } = await api.apnsRegister(result.token, result.environment)
-        setState({ configured, registered: true })
-      } catch (e) {
-        setError((e as Error).message)
-      }
-    }
-  }
-
-  const on = !!state?.registered
-  const body = !available
-    ? 'Diese iPhone-App kann keine Hinweise empfangen (das erlaubt Apple nur mit bezahltem Entwicklerkonto). Hinweise bekommst du weiter über die Web-App: in Safari öffnen, Teilen → „Zum Home-Bildschirm“ und dort unter Einstellungen aktivieren.'
-    : !state
-      ? 'Wird geprüft …'
-      : on && state.configured
-        ? 'Aktiv, auch wenn die App geschlossen ist.'
-        : on
-          ? 'Dieses iPhone ist angemeldet. Der Server hat aber noch keinen Apple-Schlüssel, deshalb kommen noch keine Hinweise an (siehe docs/ios.md).'
-          : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'
-
-  return (
-    <>
-      <div className="connection">
-        <span className={`dot ${on && state?.configured ? 'ok' : ''}`} />
-        <div className="conv-text">
-          <strong>Benachrichtigungen</strong>
-          <span className="muted">{body}</span>
-          {state && !on && (
-            <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} disabled={busy} onClick={enable}>
-              Aktivieren
-            </button>
-          )}
-          {error && <span className="muted">{error}</span>}
-        </div>
-      </div>
-      <div className="connection">
-        <span className="dot ok" />
-        <div className="conv-text">
-          <strong>Server</strong>
-          <span className="muted">{location.host}</span>
-          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => postToApp({ type: 'change-server' })}>
-            Adresse ändern
-          </button>
-        </div>
-      </div>
-    </>
   )
 }
 

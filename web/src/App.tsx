@@ -24,7 +24,6 @@ import { flushOutbox } from './outbox'
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
 const SettingsDialog = lazy(() => import('./Dialogs').then((m) => ({ default: m.SettingsDialog })))
 const Marketplace = lazy(() => import('./Marketplace').then((m) => ({ default: m.Marketplace })))
-import { inIosApp, onAppEvent, registerPushToken } from './iosApp'
 import { refreshPush } from './webPush'
 
 type Dialog =
@@ -195,19 +194,9 @@ export function App() {
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type === 'open-chat' && e.data.chatId) select(e.data.chatId)
     }
-    if (!inIosApp) void refreshPush()
+    void refreshPush()
     navigator.serviceWorker?.addEventListener('message', onMessage)
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
-  }, [auth])
-
-  // iPhone-App: Geräte-Kennzeichen für Apple Push beim Server anmelden, Tipp auf einen Hinweis öffnet den Chat
-  useEffect(() => {
-    if (auth !== 'ok' || !inIosApp) return
-    registerPushToken()
-    return onAppEvent((e) => {
-      if (e.type === 'push-token') registerPushToken()
-      if (e.type === 'open-chat' && e.chatId) select(e.chatId)
-    })
   }, [auth])
 
   // Suchtreffer: diese Nachricht anspringen bzw. diese Routine öffnen, sobald der Chat geladen ist

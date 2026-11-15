@@ -46,9 +46,8 @@ import {
   removeUpload, resolveBotFile, saveUpload, uploadFile, uploadInfo, type Attachment,
 } from './uploads.js'
 import { DictationError, MAX_DICTATION_BYTES, MAX_DICTATION_SECONDS, decodePrompt, isWav, transcribe } from './dictation.js'
-import { cleanupStaleRuns, computerReady, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
+import { cleanupStaleRuns, computerLimits, computerReady, hostLimits, setComputerLimits, computerStatus, containerExecutor, restartComputer, setupComputer } from './computer.js'
 import { hostExecutor } from './providers/cli.js'
-import type { Step } from './providers/types.js'
 import { TOKEN, cookieToken, shareKey, shareKeyOk, tokenOk, vncPassword, webhookKeyOk } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
 import { createSession, listSessions, removeOtherSessions, removeSession, renameSession, sessionOf } from './deviceSessions.js'
@@ -57,7 +56,6 @@ import { botIconPng } from './botIcon.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
 import { voiceInstruction } from './prompt.js'
 import { connectDevice, connectedDevices, finishJob } from './device.js'
-import { addDevice, apnsConfigured, hasDevice, parseDevice, removeDevice } from './apns.js'
 import { cleanupOrphanProfiles, ensureScreen, releaseScreen, sleepIdleScreens, slotOf, watchScreen, wsPortOf } from './screens.js'
 
 const PORT = Number(process.env.PORT || 3001)
@@ -209,24 +207,6 @@ app.post<{ Body: { subscription?: unknown } }>('/api/push/subscribe', async (req
 
 app.post<{ Body: { endpoint?: string } }>('/api/push/unsubscribe', async (req) => {
   if (req.body?.endpoint) removeSubscription(req.body.endpoint)
-  return { ok: true }
-})
-
-// Native iPhone-App (ios/): meldet ihr Geräte-Kennzeichen für Apple Push. „configured“ sagt, ob der Server Apple-Hinweise schicken kann.
-app.get<{ Querystring: { token?: string } }>('/api/push/apns/status', async (req) => ({
-  configured: apnsConfigured(),
-  registered: !!req.query.token && hasDevice(req.query.token),
-}))
-
-app.post<{ Body: { token?: string; environment?: string } }>('/api/push/apns', async (req, reply) => {
-  const device = parseDevice(req.body)
-  if (!device) return reply.code(400).send({ error: 'Ungültiges Geräte-Kennzeichen' })
-  addDevice(device)
-  return { ok: true, configured: apnsConfigured() }
-})
-
-app.post<{ Body: { token?: string } }>('/api/push/apns/remove', async (req) => {
-  if (typeof req.body?.token === 'string') removeDevice(req.body.token)
   return { ok: true }
 })
 
@@ -551,6 +531,16 @@ app.post<{ Body: { update?: boolean } }>('/api/computer/reset', async (req, repl
     .then(() => runUpdatesOnce({ quiet: true }))
     .catch((e) => console.warn('Arbeitsrechner zurücksetzen:', e instanceof Error ? e.message : e))
   return { ok: true }
+})
+
+app.get('/api/computer/limits', async () => ({ ...computerLimits(), host: hostLimits() }))
+
+app.put<{ Body: { memoryGb?: number; cpus?: number } }>('/api/computer/limits', async (req, reply) => {
+  try {
+    return { ...(await setComputerLimits(req.body ?? {})), host: hostLimits() }
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
 })
 
 app.post('/api/computer/restart', async () => {
@@ -1215,10 +1205,18 @@ function openStream(req: FastifyRequest, reply: FastifyReply, setup: (send: (eve
   const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   const cleanup = setup(send)
   const heartbeat = setInterval(() => res.write(': ping\n\n'), 20_000)
-  req.raw.on('close', () => {
+  // Aufräumen genau einmal, sobald die Verbindung weg ist. Die Antwort meldet das zuverlässiger als die Anfrage;
+  // vorher blieben so evtl. Zuhörer am Ereignis-Bus hängen (Warnung „MaxListenersExceeded“ im Server-Protokoll).
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
     clearInterval(heartbeat)
     cleanup()
-  })
+  }
+  req.raw.on('close', close)
+  res.on('close', close)
+  res.on('error', close)
 }
 
 app.get<{ Params: { id: string } }>('/api/chats/:id/stream', (req, reply) =>

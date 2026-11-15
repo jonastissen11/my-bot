@@ -1,0 +1,32 @@
+#!/usr/bin/env node
+// Test-KI für die Klick-Tests (scripts/ui-test.mjs): tut so, als wäre sie Claude Code, und antwortet mit festen Texten
+// im stream-json-Format. Ein paar Sätze lösen Werkzeuge aus (Freigabe, Routine), damit Karten und Schritte erscheinen.
+const args = process.argv.slice(2)
+if (args[0] === 'auth') {
+  console.log(JSON.stringify({ loggedIn: true, authMethod: 'test' }))
+  process.exit(0)
+}
+let input = ''
+process.stdin.on('data', (d) => (input += d))
+process.stdin.on('end', async () => {
+  const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
+  out({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', session_id: 'ui-test' })
+  // Nur der Verlauf zählt (die Liste der Routinen steht danach), und davon die letzte Zeile
+  const lines = input.toLowerCase().split('deine routinen')[0].match(/\[[^\]]+\]: .*/g) ?? []
+  const last = lines[lines.length - 1] ?? ''
+  let text = 'Hallo! Ich bin die Test-KI.'
+  const tool = (name, args) => out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t-${name}`, name: `mcp__mybot__${name}`, input: args }] } })
+  if (/freigabe erteilt/.test(last)) text = 'Erledigt, danke für die Freigabe.'
+  else if (/frag mich um erlaubnis/.test(last)) {
+    tool('freigabe_anfragen', { was: 'Eine Testmail an Lisa senden' })
+    text = 'Darf ich?'
+  } else if (/jeden morgen/.test(last)) {
+    tool('routine_anlegen', { name: 'Morgengruß', aufgabe: 'Sag Guten Morgen', uhrzeit: '08:00' })
+    text = 'Mach ich jeden Morgen um 8.'
+  }
+  for (const part of text.match(/[\s\S]{1,12}/g) ?? []) {
+    out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: part } } })
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  out({ type: 'result', is_error: false, result: text })
+})

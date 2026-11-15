@@ -9,6 +9,28 @@ import { allSkills, type Skill } from './skills.js'
 
 const LIMIT = 8
 
+// Volltext-Index (FTS5 mit Trigrammen, in SQLite eingebaut): findet wie bisher jedes Wortstück ohne Groß/klein,
+// liest dafür aber nicht mehr jede Nachricht einzeln. Trigger halten ihn aktuell; beim ersten Start wird er einmal gefüllt.
+// Für Suchen unter 3 Zeichen kann der Index nichts, dort bleibt es beim zeilenweisen Vergleich.
+const ftsExists = !!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'messages_fts'").get()
+db.exec(`
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, content='messages', content_rowid='rowid', tokenize='trigram');
+CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts(rowid, content) VALUES (new.rowid, new.content);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE OF content ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+  INSERT INTO messages_fts(rowid, content) VALUES (new.rowid, new.content);
+END;
+`)
+if (!ftsExists) db.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+
+/** Suchtext als FTS-Phrase (Anführungszeichen verdoppelt), passt dann wie LIKE '%text%'. */
+export const ftsPhrase = (q: string) => `"${q.replace(/"/g, '""')}"`
+
 /** Für LIKE: %, _ und \ wörtlich nehmen. */
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 
@@ -38,15 +60,16 @@ export function search(raw: string) {
   const q = raw.trim()
   if (q.length < 2) return { messages: [], files: [], routines: [], skills: [] }
   const pattern = like(q)
+  const useFts = [...q].length >= 3
 
   const messages = (
     db
       .prepare(
         `SELECT m.*, c.title AS chat_title FROM messages m JOIN chats c ON c.id = m.chat_id
-         WHERE m.content LIKE ? ESCAPE '\\' AND ifnull(m.source, '') NOT LIKE 'answer:%' AND ifnull(m.source, '') NOT LIKE 'login:%' AND ifnull(m.source, '') NOT LIKE 'auto:%' AND ifnull(m.source, '') NOT LIKE 'lookup:%'
+         WHERE ${useFts ? 'm.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)' : "m.content LIKE ? ESCAPE '\\'"} AND ifnull(m.source, '') NOT LIKE 'answer:%' AND ifnull(m.source, '') NOT LIKE 'login:%' AND ifnull(m.source, '') NOT LIKE 'auto:%' AND ifnull(m.source, '') NOT LIKE 'lookup:%'
          ORDER BY m.created_at DESC LIMIT ?`,
       )
-      .all(pattern, LIMIT) as unknown as (Message & { chat_title: string })[]
+      .all(useFts ? ftsPhrase(q) : pattern, LIMIT) as unknown as (Message & { chat_title: string })[]
   ).map((m) => ({ id: m.id, chatId: m.chat_id, chatTitle: m.chat_title, author: m.author, botId: m.bot_id, text: snippet(m.content, q), createdAt: m.created_at }))
 
   const files = (
