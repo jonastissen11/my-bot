@@ -19,6 +19,7 @@ import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { TodayView, dayRange } from './Today'
 import { RoutinePlan } from './RoutinePlan'
+import { FocusTabs, FocusTop, MadeView, TasksView, type FocusTab } from './Focus'
 import { flushOutbox } from './outbox'
 
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
@@ -203,6 +204,7 @@ export function App() {
   const [focus, setFocus] = useState<{ chatId: string; messageId?: string; routineId?: string; at: number } | null>(null)
 
   const select = (id: string | null) => {
+    if (id) setTab('chat')
     setPair(null)
     setActiveId(id)
     setMobileChat(!!id)
@@ -265,6 +267,45 @@ export function App() {
   }, [])
 
   const active = conversations.find((c) => c.id === activeId)
+
+  // Ein Hauptbot für alles (wie ChatGPT Dots und Claude Duet): Ist einer gewählt, gibt es statt der Chatliste
+  // drei Bereiche: Chat mit ihm, Aufgaben und Erstellt. Andere Chats bleiben gespeichert (Suche, Aufgaben).
+  const mainBot = bots.find((b) => b.primary)
+  const mainChat = mainBot && conversations.find((c) => c.kind === 'dm' && c.botIds[0] === mainBot.id)
+  const [tab, setTab] = useState<FocusTab>('chat')
+  /** Der offene Chat: mit Hauptbot nur im Bereich „Chat“ (ohne Auswahl seiner), sonst der gewählte */
+  const focusActive = mainChat ? (tab === 'chat' ? active ?? mainChat : undefined) : active
+  const [allRoutines, setAllRoutines] = useState(false)
+  // Die App startet im Chat des Hauptbots, außer sie wurde über einen Hinweis zu einem anderen Chat geöffnet
+  const started = useRef(new URL(location.href).searchParams.has('chat'))
+  useEffect(() => {
+    if (started.current || conversations.length === 0 || bots.length === 0) return
+    started.current = true
+    if (mainChat) select(mainChat.id)
+  }, [conversations, bots])
+  /** Kopfzeile mit Menü, Hauptbot und Konto; mit Zurück, wenn ein anderer Chat oder der Wochenplan offen ist */
+  const focusTop = (title?: React.ReactNode) =>
+    mainBot && (
+      <FocusTop
+        bot={mainBot}
+        running={!!mainChat?.running}
+        userName={userName}
+        title={title ?? (tab === 'tasks' && allRoutines ? <strong className="focus-title-small">Routinen</strong> : undefined)}
+        onBack={focusBack ?? undefined}
+        onBot={tab === 'chat' ? toggleRight : () => openTab('chat')}
+        onSearch={() => setDialog({ type: 'search' })}
+        onRoutines={() => { setTab('tasks'); setAllRoutines(true) }}
+        onOpenConnections={() => setDialog({ type: 'connections' })}
+        onSettings={() => setDialog({ type: 'settings' })}
+        onLogout={() => api.logout().finally(() => location.reload())}
+      />
+    )
+  const openTab = (t: FocusTab) => {
+    setTab(t)
+    setAllRoutines(false)
+    setPair(null)
+    if (t === 'chat' && mainChat) select(mainChat.id)
+  }
   // Beim ersten Laden eine gemerkte, inzwischen gelöschte Unterhaltung nicht anzeigen.
   useEffect(() => {
     if (activeId && conversations.length > 0 && !active) select(null)
@@ -273,9 +314,11 @@ export function App() {
   const close = () => setDialog(null)
 
   // Handy: vom linken Rand nach rechts wischen = Zurück (Details → Chat, Zweier-Ansicht → Chat, Chat → Liste)
-  const swipeTarget: 'right' | 'pair' | 'chat' | null = !mobile || dialog ? null : active && rightOpen ? 'right' : pair ? 'pair' : mobileChat ? 'chat' : null
+  // Mit Hauptbot gibt es keine Liste: Zurück führt aus einem anderen Chat oder dem Wochenplan zu den Aufgaben
+  const focusBack = !mainChat ? null : tab === 'chat' && active && active.id !== mainChat.id ? () => { select(mainChat.id); setTab('tasks') } : tab === 'tasks' && allRoutines ? () => setAllRoutines(false) : null
+  const swipeTarget: 'right' | 'pair' | 'chat' | null = !mobile || dialog ? null : active && rightOpen ? 'right' : pair ? 'pair' : (mainChat ? focusBack : mobileChat) ? 'chat' : null
   useSwipeBack(
-    swipeTarget && (() => (swipeTarget === 'right' ? toggleRight() : swipeTarget === 'pair' ? setPair(null) : setMobileChat(false))),
+    swipeTarget && (() => (swipeTarget === 'right' ? toggleRight() : swipeTarget === 'pair' ? setPair(null) : focusBack ? focusBack() : setMobileChat(false))),
     () => document.querySelector<HTMLElement>(swipeTarget === 'right' ? '.app.mobile .right' : '.app.mobile main'),
     swipeTarget === 'chat',
   )
@@ -323,13 +366,14 @@ export function App() {
   if (auth === 'needed') return <LoginScreen onLogin={login} />
 
   return (
-    <div className={`app ${mobile ? `mobile ${mobileChat ? 'show-chat' : 'show-list'}` : ''} ${active && rightOpen ? 'with-right' : ''} ${narrow && !mobile ? 'narrow-side' : ''}`}>
+    <div className={`app ${mainChat ? 'focus' : ''} ${mobile ? `mobile ${mobileChat || mainChat ? 'show-chat' : 'show-list'}` : ''} ${focusActive && rightOpen ? 'with-right' : ''} ${narrow && !mobile && !mainChat ? 'narrow-side' : ''}`}>
       {offline ? (
         <div className="banner top-banner offline-banner">Kein Netz. Du siehst den letzten Stand, neue Nachrichten gehen raus, sobald du wieder online bist.</div>
       ) : (
         error && <div className="banner top-banner">{error}</div>
       )}
       {mobile && palette}
+      {mainChat && mainBot ? null : (
       <Sidebar
         bots={bots}
         conversations={conversations}
@@ -364,10 +408,48 @@ export function App() {
         }}
         routinesActive={home === 'routines' && !active && !pair && (!mobile || mobileChat)}
       />
+      )}
 
       <main>
         {!mobile && palette}
-        {pair ? (
+        {mainChat && mainBot ? (
+          <>
+            {pair ? (
+              <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
+            ) : tab === 'chat' && focusActive ? (
+              <ChatView key={focusActive.id} chatId={focusActive.id} focus={focus?.chatId === focusActive.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={focusActive.botIds.join(',')} live
+                top={focusTop(focusActive.id === mainChat.id ? undefined : <strong className="focus-title-small">{focusActive.title}</strong>)}
+              />
+            ) : (
+              <div className="focus-scroll">
+                <div className="topbar focus-topbar">{focusTop()}</div>
+                {tab === 'tasks' && allRoutines ? (
+                  <RoutinePlan
+                    bots={bots}
+                    revision={revision}
+                    chatOf={(botId) => conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id}
+                    onOpenChat={select}
+                  />
+                ) : tab === 'tasks' ? (
+                  <TasksView
+                    bots={bots}
+                    conversations={conversations}
+                    mainBotId={mainBot.id}
+                    revision={revision}
+                    onOpenChat={(chatId, messageId) => {
+                      select(chatId)
+                      setFocus(messageId ? { chatId, messageId, at: Date.now() } : null)
+                    }}
+                    onAllRoutines={() => setAllRoutines(true)}
+                  />
+                ) : (
+                  <MadeView bots={bots} revision={revision} onOpenFile={(file) => setDialog({ type: 'file', file })} />
+                )}
+              </div>
+            )}
+            {!pair && !(mobile && rightOpen) && <FocusTabs tab={tab} onTab={openTab} waiting={todayCount} />}
+          </>
+        ) : pair ? (
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
         ) : active ? (
           <ChatView key={active.id} chatId={active.id} focus={focus?.chatId === active.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={active.botIds.join(',')} live={!mobile || mobileChat} />
@@ -400,10 +482,10 @@ export function App() {
         )}
       </main>
 
-      {active && rightOpen && (
+      {focusActive && rightOpen && (
         <RightPanel
-          key={active.id}
-          conversation={active}
+          key={focusActive.id}
+          conversation={focusActive}
           bots={bots}
           providers={providers}
           onClose={toggleRight}

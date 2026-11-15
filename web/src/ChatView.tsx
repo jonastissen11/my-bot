@@ -365,6 +365,8 @@ interface Props {
   memberKey?: string
   /** false = am Handy liegt die Chatliste darüber: dann nicht live zuhören, damit Push und Ungelesen-Punkt kommen. */
   live?: boolean
+  /** Ein Hauptbot für alles: eigene Kopfzeile (Menü, Bot, Konto) statt Avatar mit Name */
+  top?: React.ReactNode
 }
 
 interface Speaker {
@@ -416,7 +418,7 @@ export function errorHelp(text: string): { action?: 'settings' | 'details'; labe
 /** Öffnet die Einstellungen (App.tsx hört darauf). */
 const openSettings = () => window.dispatchEvent(new CustomEvent('mybot:settings'))
 
-export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true, solo = false }: Props) {
+export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true, solo = false, top }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
   // Angefangener Text bleibt pro Chat stehen (Chatwechsel, Neuladen)
   const [input, setInput] = useState(() => readDraft(chatId))
@@ -1275,7 +1277,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           onClose={() => setCalling(false)}
         />
       )}
-      <div className="topbar">
+      {top ? <div className="topbar focus-topbar">{top}</div> : <div className="topbar">
         {onBack && <button className="circle back" onClick={onBack} aria-label="Zurück zur Liste"><Icon name="back" size={20} /></button>}
         {/* Wie bei ChatGPT: großer Avatar, Name darunter; antippen öffnet die Details */}
         <button className="chat-head" onClick={onToggleRight} title="Details ein-/ausblenden">
@@ -1294,7 +1296,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             <Icon name="popout" size={17} />
           </button>
         )}
-      </div>
+      </div>}
 
       <div className="messages" ref={scroller}>
         <div className="messages-inner" ref={inner}>

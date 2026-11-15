@@ -205,3 +205,5 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
    - ✅ 15 erledigte Punkte, Details in [docs/verlauf.md](docs/verlauf.md)
 12. **Verbesserungsliste vom 14.11.2026** (Projektordner `system-review/verbesserungen.md`, Jonas: „alles umsetzen“), in Paketen:
    - ✅ 11 erledigte Punkte, Details in [docs/verlauf.md](docs/verlauf.md)
+13. **Ein Hauptbot für alles** (2026-11-15, Jonas: „wie bei ChatGPT Dots und Claude Duet“):
+   - ✅ 1 erledigter Punkt, Details in [docs/verlauf.md](docs/verlauf.md)

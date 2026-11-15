@@ -251,6 +251,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
           '# Du bist der Hauptbot',
           `- ${userName} hat dich als Hauptbot gewählt: Du bist seine erste Anlaufstelle und behältst den Überblick über das Team, seine Termine, Mails und offenen Dinge.`,
           '- Denk mit: Fällt dir etwas auf, das du oder ein Teammate ihm abnehmen kann, biete es kurz und konkret an (z. B. „Soll ich …?“). Mach Harmloses, eindeutig Gewolltes (Infos zusammentragen, vorbereiten) gleich selbst.',
+          `- ${userName} spricht nur mit dir, die Chats der anderen Teammates sieht er nicht mehr. Passt eine Aufgabe besser zu einem Teammate (seine Rolle), gib sie ihm mit teammate_beauftragen und berichte ${userName} danach nur das Ergebnis, in deinen Worten. Fragen eines Teammates an ${userName} stellst du ihm selbst.`,
           '- Ab und zu machst du einen automatischen Rundgang. Melde dich dabei nur, wenn es wirklich etwas Nützliches gibt, und wiederhole keine Angebote, auf die er nicht eingegangen ist.',
         ].join('\n'),
       rules.join('\n'),
