@@ -33,7 +33,7 @@ const EyeIcon = ({ off }: { off: boolean }) => (
 export function LoginCard({ messageId, login, bot }: { messageId: string; login: LoginRequest; bot?: Bot }) {
   const [open, setOpen] = useState(false)
   if (login.mode === 'screen') return <ScreenCard messageId={messageId} login={login} bot={bot} />
-  const status = login.status === 'done' ? 'Daten eingetragen ✓' : login.status === 'dismissed' ? 'Nicht mehr aktuell' : 'Sicheres Formular'
+  const status = login.status === 'done' ? (login.vault ? `Aus dem Tresor eingetragen: ${login.vault}` : 'Daten eingetragen ✓') : login.status === 'dismissed' ? 'Nicht mehr aktuell' : 'Sicheres Formular'
   return (
     <div className={`login-card ${login.status}`}>
       <SiteIcon icon={login.icon} host={login.host || login.service} />
@@ -50,7 +50,7 @@ export function LoginCard({ messageId, login, bot }: { messageId: string; login:
 }
 
 function LoginDialog({ messageId, login, onClose }: { messageId: string; login: LoginRequest; onClose: () => void }) {
-  const [form, setForm] = useState<{ host: string; fields: LoginField[]; icon?: string } | null>(null)
+  const [form, setForm] = useState<{ host: string; fields: LoginField[]; icon?: string; vault?: { id: string; title: string; username: string }[] } | null>(null)
   const [values, setValues] = useState<Record<string, string>>({})
   const [shown, setShown] = useState<Record<string, boolean>>({})
   const [error, setError] = useState('')
@@ -88,6 +88,20 @@ function LoginDialog({ messageId, login, onClose }: { messageId: string; login: 
     }
   }
 
+  /** Login aus dem Tresor eintragen lassen (das Passwort setzt der Server ein, es kommt nie hierher). */
+  const useVault = async (vaultId: string) => {
+    if (!form || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await api.login(messageId, { host: form.host, vaultId })
+      onClose()
+    } catch (err) {
+      setError((err as Error).message)
+      setBusy(false)
+    }
+  }
+
   const autocomplete = (f: LoginField) =>
     f.type === 'password' ? 'current-password' : f.type === 'email' || f.autocomplete === 'username' ? 'username' : f.autocomplete === 'one-time-code' ? 'one-time-code' : 'off'
 
@@ -104,6 +118,12 @@ function LoginDialog({ messageId, login, onClose }: { messageId: string; login: 
         </div>
 
         {!form && !error && <div className="login-state">Anmeldeseite wird geprüft…</div>}
+        {form?.vault?.map((v) => (
+          <button key={v.id} type="button" className="vault-use" disabled={busy} onClick={() => useVault(v.id)}>
+            <LockIcon />
+            <span className="grow">Aus dem Tresor: <strong>{v.title}</strong>{v.username && <span className="muted"> · {v.username}</span>}</span>
+          </button>
+        ))}
         {form?.fields.map((f, i) => (
           <label key={f.id} className="login-field">
             <span>{f.label}{f.required ? '*' : ''}</span>

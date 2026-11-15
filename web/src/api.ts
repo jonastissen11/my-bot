@@ -136,7 +136,13 @@ export interface LoginRequest {
   status: 'open' | 'done' | 'dismissed'
   /** 'screen': kurz den Bildschirm übernehmen (z. B. „Mit Google anmelden“) statt Formular. */
   mode?: 'form' | 'screen'
+  /** Von My Bot mit diesem Login aus dem Tresor eingetragen */
+  vault?: string
 }
+/** Eintrag im Tresor (Einstellungen); Passwörter kommen nie zur Oberfläche. */
+export type VaultEntry =
+  | { id: string; kind: 'login'; title: string; host: string; username: string; hint: string; auto: boolean; hasPassword: boolean; updated_at: number }
+  | { id: string; kind: 'data'; title: string; text: string; hint: string; updated_at: number }
 export interface LoginField {
   id: string
   label: string
@@ -456,8 +462,12 @@ export const api = {
     request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),
   answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>
     request<Question>(`/chats/${chatId}/questions/${messageId}`, json('POST', body)),
-  loginForm: (messageId: string) => request<{ host: string; fields: LoginField[]; icon?: string }>(`/messages/${messageId}/login`),
-  login: (messageId: string, body: { host: string; values: Record<string, string> } | { dismiss: true } | { done: true }) =>
+  loginForm: (messageId: string) => request<{ host: string; fields: LoginField[]; icon?: string; vault?: { id: string; title: string; username: string }[] }>(`/messages/${messageId}/login`),
+  vault: () => request<VaultEntry[]>('/vault'),
+  saveVault: (entry: Record<string, unknown>, id?: string) => request<VaultEntry>(id ? `/vault/${id}` : '/vault', json(id ? 'PUT' : 'POST', entry)),
+  deleteVault: (id: string) => request<unknown>(`/vault/${id}`, { method: 'DELETE' }),
+  importVault: (csv: string) => request<{ added: number; updated: number; skipped: number }>('/vault/import', json('POST', { csv })),
+  login: (messageId: string, body: { host: string; values: Record<string, string> } | { host: string; vaultId: string } | { dismiss: true } | { done: true }) =>
     request<{ status: string }>(`/messages/${messageId}/login`, json('POST', body)),
   react: (messageId: string, emoji: string) => request<{ reactions: string[] }>(`/messages/${messageId}/reactions`, json('POST', { emoji })),
   /** Lädt eine Datei hoch (rohe Bytes, der Name steht in der Adresse). */

@@ -19,6 +19,8 @@ export interface LoginRequest {
   status: 'open' | 'done' | 'dismissed'
   /** 'screen': Du übernimmst kurz seinen Bildschirm (z. B. „Mit Google anmelden“, CAPTCHA); sonst das Formular. */
   mode?: 'form' | 'screen'
+  /** Von My Bot mit diesem Login aus dem Tresor eingetragen (Titel) */
+  vault?: string
 }
 
 export interface LoginField {

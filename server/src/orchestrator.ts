@@ -17,7 +17,8 @@ import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, matchExplic
 import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
-import { closeOpenLogins, inspectLogin, type LoginRequest } from './logins.js'
+import { closeOpenLogins, fillLogin, inspectLogin, type LoginForm, type LoginRequest } from './logins.js'
+import { loginsFor, valuesFor } from './vault.js'
 import { waitForMaintenance } from './maintenance.js'
 import { allSkills, saveSkillFromBot } from './skills.js'
 import { applyProfile } from './profile.js'
@@ -63,6 +64,27 @@ export type RoundEvent =
   | { type: 'error'; botId?: string; message: string }
 
 /** Fehlermeldungen der CLIs in Alltagssprache. */
+/**
+ * Trägt ein Login aus dem Tresor in die offene Anmeldeseite ein. Passen mehrere, entscheidet der Name, den der Bot nennt
+ * (Titel, Benutzer oder Hinweis); sonst bleibt es beim Formular. Gibt den Titel des Logins zurück oder null.
+ */
+async function fillFromVault(botId: string, page: LoginForm, service: string): Promise<string | null> {
+  let candidates = loginsFor(page.host).filter((l) => l.auto)
+  if (candidates.length > 1) {
+    const s = service.toLowerCase()
+    candidates = candidates.filter((l) => [l.title, l.username, l.hint].some((x) => x && s.includes(x.toLowerCase())))
+  }
+  if (candidates.length !== 1) return null
+  const values = valuesFor(candidates[0], page.fields)
+  if (!values) return null
+  try {
+    await fillLogin(botId, page.host, values)
+    return candidates[0].title
+  } catch {
+    return null
+  }
+}
+
 /** So steht eine ausdrücklich verlangte Mail auf der Karte (statt einer Regel). */
 export const EXPLICIT_PREFIX = 'Von dir verlangt: '
 
@@ -464,8 +486,9 @@ export async function runRound(opts: {
       }
       // Anmeldung im sicheren Formular: Adresse und Symbol kommen aus dem Browser, nicht vom Bot
       let login: LoginRequest | undefined
+      let page: Awaited<ReturnType<typeof inspectLogin>> | null = null
       if (actions.logins[0] && !question) {
-        const page = await inspectLogin(bot.id).catch(() => null)
+        page = await inspectLogin(bot.id).catch(() => null)
         closeOpenLogins(chat.id)
         login = { service: actions.logins[0].service, host: page?.host ?? '', ...(page?.icon ? { icon: page.icon } : {}), status: 'open', mode: actions.logins[0].mode }
       }
@@ -486,6 +509,17 @@ export async function runRound(opts: {
         db.prepare('UPDATE messages SET approval = ? WHERE id = ?').run(JSON.stringify({ text: approvalTexts.join('\n\n'), status: 'approved', actions: actions.approvals, rule, result }), messageId)
         saveMessage(chat.id, 'user', null, autoApproval.content, { source: `auto:${messageId}` })
         queue.unshift(bot)
+      }
+      // Tresor: Liegt für diese Seite genau ein passendes Login bereit (und darf My Bot es selbst eintragen), trägt My Bot es
+      // ein und weckt den Bot gleich wieder, statt dich das Formular ausfüllen zu lassen.
+      if (login && login.mode !== 'screen' && page && messageId && !approval && !question) {
+        const filled = await fillFromVault(bot.id, page, login.service)
+        if (filled) {
+          db.prepare('UPDATE messages SET login = ? WHERE id = ?').run(JSON.stringify({ ...login, status: 'done', vault: filled }), messageId)
+          saveMessage(chat.id, 'user', null, `My Bot hat das gespeicherte Login „${filled}“ für ${page.host} aus dem Tresor eingetragen und abgeschickt. Prüf, ob die Anmeldung geklappt hat, und mach weiter.`, { source: `login:${messageId}` })
+          login = undefined
+          queue.unshift(bot)
+        }
       }
       emit({ type: 'turn_done', botId: bot.id, messageId, remembered: notes.length + sharedNotes.length, approval })
       // Erst nach dem Speichern wecken, damit der Empfänger den aktuellen Stand sieht.
