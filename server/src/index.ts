@@ -6,8 +6,8 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, realpathSync, sta
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { db, type Bot, type Chat, type Message, type Routine, type Section } from './db.js'
 import { providers } from './providers/index.js'
-import { SHARED_DIR, deleteBotFiles, readMemory, readUserMemory, workspaceDir, writeMemory, writeUserMemory } from './memory.js'
-import { isRunning, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
+import { MEMORY_LIMIT, SHARED_DIR, USER_MEMORY_LIMIT, deleteBotFiles, readMemory, readUserMemory, workspaceDir, writeMemory, writeUserMemory } from './memory.js'
+import { isRunning, markInterrupted, runningChatIds, snapshot, startRound, stopRun, subscribe } from './runs.js'
 import { maintenanceRunning, underMaintenance } from './maintenance.js'
 import { createRoutine, publicUrl, rescheduleClockRoutines, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
@@ -26,7 +26,9 @@ import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
 import { chatMessages } from './chatMessages.js'
 import { findMentions, saveFollowUp } from './orchestrator.js'
 import { recentTimings } from './timing.js'
-import { today } from './today.js'
+import { today, type TodayNotice } from './today.js'
+import { backupNotice, backupStatus } from './backup.js'
+import { diskNotice, storageInfo } from './storage.js'
 import { linkPreview } from './linkPreview.js'
 import { desktopUpdates } from './desktopUpdate.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
@@ -49,6 +51,7 @@ import { hostExecutor } from './providers/cli.js'
 import type { Step } from './providers/types.js'
 import { TOKEN, cookieToken, shareKey, shareKeyOk, tokenOk, vncPassword, webhookKeyOk } from './auth.js'
 import { createPairCode, redeemPairCode } from './pairing.js'
+import { createSession, listSessions, removeOtherSessions, removeSession, renameSession, sessionOf } from './deviceSessions.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { botIconPng } from './botIcon.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
@@ -81,7 +84,35 @@ app.addHook('onRequest', async (req, reply) => {
   if (req.url.startsWith('/api/share?') || req.url === '/api/share') return
   // Die Desktop-App holt ihre Updates ohne Fenster-Cookies (eigene Sitzung von electron-updater): dort gilt derselbe Schlüssel als Bearer
   const bearer = req.url.startsWith('/api/desktop-update/') ? /^Bearer ([0-9a-f]+)$/.exec(req.headers.authorization ?? '')?.[1] : undefined
-  if (!tokenOk(cookieToken(req.headers.cookie)) && !tokenOk(bearer)) return reply.code(401).send({ error: 'Nicht angemeldet' })
+  if (!signedIn(cookieToken(req.headers.cookie)) && !signedIn(bearer)) return reply.code(401).send({ error: 'Nicht angemeldet' })
+})
+
+/** Hauptschlüssel (data/token) oder die Sitzung eines angemeldeten Geräts. */
+const signedIn = (value: string | undefined) => tokenOk(value) || !!sessionOf(value)
+
+// Schutz-Kopfzeilen für die App-Seite: nur eigene Skripte, keine Einbettung in fremde Seiten. Die App zeigt Texte von Bots
+// und aus dem Internet an; sollte darin je etwas Gefährliches durchrutschen, darf es so wenigstens keine fremden Skripte laden.
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' ws: wss:",
+  "worker-src 'self' blob:",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ')
+app.addHook('onSend', async (req, reply, payload) => {
+  if (req.url.startsWith('/api/') || !String(reply.getHeader('content-type') ?? '').startsWith('text/html')) return payload
+  reply.header('Content-Security-Policy', APP_CSP)
+  reply.header('X-Content-Type-Options', 'nosniff')
+  reply.header('Referrer-Policy', 'same-origin')
+  return payload
 })
 
 // Jede ändernde Anfrage meldet der Oberfläche (auch in anderen Tabs), dass sie neu laden soll.
@@ -102,7 +133,7 @@ app.post<{ Body: { key?: string; code?: string } }>('/api/login', async (req, re
   } else if (!tokenOk(req.body?.key?.trim())) {
     return reply.code(401).send({ error: 'Falscher Schlüssel' })
   }
-  reply.header('Set-Cookie', sessionCookie(req, TOKEN, 31536000))
+  reply.header('Set-Cookie', sessionCookie(req, createSession(req.headers['user-agent']), 31536000))
   return { ok: true }
 })
 
@@ -159,7 +190,7 @@ app.get<{ Querystring: { code?: string; state?: string; error?: string } }>('/ap
     reply.header('Set-Cookie', clearState)
     return reply.type('text/html').send(infoPage('Fast geschafft', `<p>Gib diesen Code in der My-Bot-App ein (5 Minuten gültig):</p><div class="code">${code}</div>`))
   }
-  reply.header('Set-Cookie', [clearState, sessionCookie(req, TOKEN, 31536000)])
+  reply.header('Set-Cookie', [clearState, sessionCookie(req, createSession(req.headers['user-agent']), 31536000)])
   return reply.redirect('/')
 })
 
@@ -202,12 +233,39 @@ app.post<{ Body: { token?: string } }>('/api/push/apns/remove', async (req) => {
 /** Erzeugt einen Kopplungs-Code für ein neues Gerät (nur für angemeldete Geräte erreichbar). */
 app.post('/api/pair', async () => createPairCode())
 
-app.get('/api/session', async () => ({ ok: true }))
+app.get('/api/session', async (req, reply) => {
+  // Noch mit dem Hauptschlüssel angemeldet (ältere Geräte): auf eine eigene Sitzung umstellen, damit es sich einzeln abmelden lässt
+  if (tokenOk(cookieToken(req.headers.cookie)) && /Mozilla/.test(req.headers['user-agent'] ?? '')) {
+    reply.header('Set-Cookie', sessionCookie(req, createSession(req.headers['user-agent']), 31536000))
+  }
+  return { ok: true }
+})
 
 app.post('/api/logout', async (req, reply) => {
+  const id = sessionOf(cookieToken(req.headers.cookie))
+  if (id) removeSession(id)
   reply.header('Set-Cookie', sessionCookie(req, '', 0))
   return { ok: true }
 })
+
+/** Angemeldete Geräte (Einstellungen): mit „dieses Gerät“-Kennzeichen. */
+app.get('/api/sessions', async (req) => {
+  const current = sessionOf(cookieToken(req.headers.cookie))
+  return listSessions().map((s) => ({ ...s, current: s.id === current }))
+})
+
+app.delete<{ Params: { id: string } }>('/api/sessions/:id', async (req, reply) => {
+  if (!removeSession(req.params.id)) return reply.code(404).send({ error: 'Gerät nicht gefunden' })
+  return { ok: true }
+})
+
+app.patch<{ Params: { id: string }; Body: { name?: string } }>('/api/sessions/:id', async (req, reply) => {
+  if (!renameSession(req.params.id, String(req.body?.name ?? ''))) return reply.code(404).send({ error: 'Gerät nicht gefunden' })
+  return { ok: true }
+})
+
+/** Alle anderen Geräte abmelden (z. B. nach einem verlorenen Handy). */
+app.post('/api/sessions/others/logout', async (req) => ({ removed: removeOtherSessions(sessionOf(cookieToken(req.headers.cookie))) }))
 
 // ---------- Einstellungen ----------
 
@@ -258,11 +316,19 @@ app.post('/api/proactive/run', async (_req, reply) => {
 })
 
 /** Routine „per Link“ starten, z. B. aus einem iPhone-Kurzbefehl. Text im Inhalt (oder ?text=) geht an den Bot. */
+/** Vorschau-Abrufe von Messengern und Chat-Apps (WhatsApp, Telegram, iMessage, Slack, Discord …). */
+const isLinkPreview = (ua = '') =>
+  /WhatsApp|TelegramBot|Slackbot|Slack-ImgProxy|Discordbot|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|SkypeUriPreview|Teams|Iframely|Embedly|redditbot|Applebot|bingbot|Googlebot|Signal|Mattermost|Pinterest|vkShare/i.test(ua) ||
+  // iMessage/Mail laden die Vorschau mit einem eigenen Safari-Kennzeichen
+  /\bFacebot\b|\bCFNetwork\b.*\bMessages\b|com\.apple\.(messages|mobilenotes)/i.test(ua)
+
 app.route<{ Params: { id: string }; Querystring: { key?: string; text?: string } }>({
   method: ['GET', 'POST'],
   url: '/api/hooks/:id',
   handler: async (req, reply) => {
     if (!webhookKeyOk(req.params.id, req.query.key)) return reply.code(404).send({ error: 'Unbekannter Link' })
+    // Messenger und Chat-Apps rufen Links für die Vorschau selbst auf: das darf die Routine nicht starten
+    if (req.method === 'GET' && isLinkPreview(req.headers['user-agent'])) return reply.type('text/html').send(infoPage('My Bot', '<p>Link einer Routine. Aufrufen startet sie.</p>'))
     const routine = one<Routine>('SELECT * FROM routines WHERE id = ?', req.params.id)
     if (!routine || !routine.enabled) return reply.code(404).send({ error: 'Routine nicht gefunden oder pausiert' })
     const body = typeof req.body === 'string' ? req.body : req.body ? JSON.stringify(req.body) : ''
@@ -803,8 +869,27 @@ app.get<{ Querystring: { url?: string } }>('/api/link-preview', async (req, repl
 app.get<{ Querystring: { start?: string; end?: string } }>('/api/today', async (req) => {
   const start = Number(req.query.start) || new Date().setHours(0, 0, 0, 0)
   const end = Number(req.query.end) || start + 24 * 60 * 60 * 1000
-  return today(start, end)
+  return { ...today(start, end), notices: notices() }
 })
+
+/** Hinweise unter „Heute“: Backup, volle Platte, volles Gedächtnis. */
+function notices(): TodayNotice[] {
+  const list: TodayNotice[] = []
+  const backup = backupNotice(backupStatus())
+  if (backup) list.push({ id: 'backup', text: backup })
+  const disk = diskNotice()
+  if (disk) list.push({ id: 'disk', text: disk, action: { kind: 'settings', label: 'Speicher ansehen' } })
+  for (const b of all<{ id: string; name: string }>('SELECT id, name FROM bots ORDER BY name')) {
+    if (readMemory(b.id).trim().length > MEMORY_LIMIT)
+      list.push({ id: `memory-${b.id}`, text: `Das Gedächtnis von ${b.name} ist voll; ältere Einträge sieht ${b.name} gerade nicht mehr.`, action: { kind: 'cleanup', label: 'Aufräumen lassen', botId: b.id } })
+  }
+  if (readUserMemory().trim().length > USER_MEMORY_LIMIT)
+    list.push({ id: 'memory-user', text: 'Das gemeinsame Gedächtnis über dich ist voll; die ältesten Einträge sehen die Bots gerade nicht mehr.', action: { kind: 'settings', label: 'Gedächtnis öffnen' } })
+  return list
+}
+
+/** Speicher: Platz pro Bot, Uploads, Datenbank und freie Platte (Einstellungen → Speicher). */
+app.get<{ Querystring: { neu?: string } }>('/api/storage', async (req) => storageInfo(req.query.neu === '1'))
 
 /** Tempo der letzten Antworten (Vorbereitung, erste Ausgabe, Dauer), neueste zuerst. */
 app.get('/api/timings', async () => recentTimings())
@@ -1511,7 +1596,7 @@ app.server.on('upgrade', (req, socket, head) => {
   }
   const m = /^\/api\/bots\/([0-9a-f-]{36})\/screen\/ws(?:\?.*)?$/.exec(req.url ?? '')
   if (!m) return reject('404 Not Found')
-  if (!tokenOk(cookieToken(req.headers.cookie))) return reject('401 Unauthorized')
+  if (!signedIn(cookieToken(req.headers.cookie))) return reject('401 Unauthorized')
   const slot = slotOf(m[1])
   if (!slot) return reject('404 Not Found')
 
@@ -1539,6 +1624,9 @@ app.server.on('upgrade', (req, socket, head) => {
 })
 
 await app.listen({ port: PORT, host: '127.0.0.1' })
+// Antworten, die beim letzten Beenden noch liefen, als unterbrochen markieren (mit „Noch einmal“ im Chat)
+const interrupted = markInterrupted()
+if (interrupted.length) app.log.info(`Durch Neustart unterbrochen: ${interrupted.length} Chat(s)`)
 startScheduler(userName)
 startTriggers()
 startProactive()

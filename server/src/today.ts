@@ -33,7 +33,16 @@ export interface TodayFile {
   at: number
 }
 
+/** Hinweis von My Bot selbst (Backup, Platte, Gedächtnis), oben unter „Heute“. */
+export interface TodayNotice {
+  id: string
+  text: string
+  /** cleanup: Bot bittet ums Aufräumen seines Gedächtnisses; settings: Einstellungen öffnen */
+  action?: { kind: 'cleanup'; label: string; botId: string } | { kind: 'settings'; label: string }
+}
+
 export interface Today {
+  notices?: TodayNotice[]
   waiting: TodayWaiting[]
   routines: TodayRoutine[]
   pages: { id: string; title: string; botId: string | null; updatedAt: number; updatedBy: string }[]

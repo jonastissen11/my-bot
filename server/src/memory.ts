@@ -16,6 +16,28 @@ export function workspaceDir(botId: string): string {
   return dir
 }
 
+/**
+ * Obergrenze fürs Gedächtnis im Auftrag (Zeichen). Das Gedächtnis geht in jeden Auftrag; ohne Grenze würde jede Antwort
+ * mit der Zeit langsamer und teurer. Darüber bekommt der Bot nur die neuesten Einträge, und unter „Heute“ steht ein Hinweis
+ * mit „Aufräumen lassen“.
+ */
+export const MEMORY_LIMIT = 8000
+export const USER_MEMORY_LIMIT = 8000
+
+/** Gedächtnis für den Auftrag: bei Überlänge nur die neuesten Zeilen, mit einem ehrlichen Hinweis davor. */
+export function memoryForPrompt(text: string, limit: number): string {
+  const trimmed = text.trim()
+  if (trimmed.length <= limit) return trimmed
+  const lines = trimmed.split('\n')
+  const kept: string[] = []
+  let size = 0
+  for (let i = lines.length - 1; i >= 0 && size + lines[i].length + 1 <= limit; i--) {
+    kept.unshift(lines[i])
+    size += lines[i].length + 1
+  }
+  return `(Gedächtnis ist voll: ${lines.length - kept.length} ältere Zeilen sind ausgeblendet. Räum es bei Gelegenheit auf: Ähnliches mit vergessen und merken zusammenfassen, Veraltetes streichen.)\n${kept.join('\n')}`
+}
+
 const memoryFile = (botId: string) => join(botDir(botId), 'memory.md')
 
 export function readMemory(botId: string): string {

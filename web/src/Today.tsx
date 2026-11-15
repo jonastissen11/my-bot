@@ -49,6 +49,19 @@ export function TodayView(props: {
   }, [props.revision])
 
   const bot = (id: string | null) => props.bots.find((b) => b.id === id)
+
+  /** Knopf an einem Hinweis: Gedächtnis vom Bot aufräumen lassen oder Einstellungen öffnen */
+  const notice = async (action: NonNullable<NonNullable<Today['notices']>[number]['action']>) => {
+    if (action.kind === 'settings') return void window.dispatchEvent(new CustomEvent('mybot:settings'))
+    const chat = props.conversations.find((c) => c.kind === 'dm' && c.botIds.length === 1 && c.botIds[0] === action.botId)
+    if (!chat) return
+    try {
+      await api.send(chat.id, 'Dein Gedächtnis ist voll. Räum es bitte auf: Fass ähnliche oder alte Einträge zusammen (vergessen und neu merken), streich Veraltetes und Doppeltes. Sag mir danach kurz, was du geändert hast.')
+      props.onOpenChat(chat.id)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
   const running = props.conversations.filter((c) => c.running && !c.hidden)
   const greeting = (() => {
     const h = new Date().getHours()
@@ -83,6 +96,20 @@ export function TodayView(props: {
           <p className="muted">{date}</p>
         </div>
       </header>
+
+      {!!data.notices?.length && (
+        <section className="today-notices">
+          {data.notices.map((n) => (
+            <div key={n.id} className="today-notice">
+              <Icon name="alert" size={16} />
+              <span className="grow">{n.text}</span>
+              {n.action && (
+                <button className="pill-btn small" onClick={() => notice(n.action!)}>{n.action.label}</button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <section>
         <h3>Wartet auf dich</h3>

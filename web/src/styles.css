@@ -263,6 +263,7 @@ textarea { resize: vertical; }
 .connection { display: flex; align-items: center; gap: 12px; padding: 8px 4px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ok { background: var(--ok); }
+.dot.warn { background: #f5a524; }
 .dot.bad { background: var(--danger); }
 
 
@@ -1393,3 +1394,17 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .device-folders { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .device-folders li { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
 .device-folders code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Hinweise von My Bot unter „Heute“ (Backup, Platte, Gedächtnis) */
+.today-notices { margin-bottom: 8px; }
+.today-notice { display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin-bottom: 8px; border-radius: 16px; background: color-mix(in srgb, #f5a524 12%, var(--surface)); border: 1px solid color-mix(in srgb, #f5a524 35%, transparent); font-size: 14px; line-height: 1.4; }
+.today-notice .ico { color: #f5a524; flex: none; }
+
+/* Speicher (Einstellungen) */
+.storage-bars { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.storage-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 13px; }
+.storage-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.storage-bar span { display: block; height: 100%; background: var(--accent); }
+.storage-bar.warn span { background: #e5484d; }
+.session-list { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.session-list li { display: flex; align-items: center; gap: 6px; }

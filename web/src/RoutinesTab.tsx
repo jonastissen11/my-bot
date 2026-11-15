@@ -259,7 +259,7 @@ export function RoutineDialog(props: {
           <p className="muted">Läuft vor jedem Termin mit Uhrzeit aus deinem Google Kalender; der Teammate bekommt Titel, Zeit und Ort.</p>
         </>
       )}
-      {mode === 'webhook' && <p className="muted">Nach dem Speichern bekommst du einen Link. Wer ihn aufruft (z. B. ein iPhone-Kurzbefehl), startet die Routine; mitgeschickter Text geht an den Teammate.</p>}
+      {mode === 'webhook' && <p className="muted">Nach dem Speichern bekommst du einen Link. Wer ihn aufruft (z. B. ein iPhone-Kurzbefehl), startet die Routine; mitgeschickter Text geht an den Teammate. Am sichersten mit Methode POST; die Vorschau in Messengern startet ihn nicht.</p>}
 
       {mode === 'daily' ? (
         <>
