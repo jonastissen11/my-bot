@@ -1416,3 +1416,12 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Hauptbot groß oben in der Seitenleiste (ein Bot für alles, wie ChatGPT Dots und Claude Duet) */
+.main-bot { width: 100%; display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; margin: 4px 0 10px; text-align: left; color: var(--text); }
+.main-bot:hover { background: var(--surface-2); }
+.main-bot.active { background: var(--surface-2); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.main-bot .conv-text { flex: 1; min-width: 0; }
+.main-bot .conv-title strong { font-size: 16px; }
+.app.mobile .main-bot { padding: 14px 16px; margin: 8px 0 14px; border-radius: 22px; }
+.app.mobile .main-bot .conv-title strong { font-size: 18px; }

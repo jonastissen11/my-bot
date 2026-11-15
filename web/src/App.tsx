@@ -265,6 +265,17 @@ export function App() {
   }, [])
 
   const active = conversations.find((c) => c.id === activeId)
+
+  // Ein Hauptbot für alles: Die App startet direkt in seinem Chat (am Handy auch, „Zurück“ führt zur Übersicht).
+  // Nicht, wenn sie über einen Hinweis mit ?chat=… geöffnet wurde.
+  const started = useRef(new URL(location.href).searchParams.has('chat'))
+  useEffect(() => {
+    if (started.current || conversations.length === 0 || bots.length === 0) return
+    started.current = true
+    const main = bots.find((b) => b.primary)
+    const chat = main && conversations.find((c) => c.kind === 'dm' && c.botIds[0] === main.id)
+    if (chat) select(chat.id)
+  }, [conversations, bots])
   // Beim ersten Laden eine gemerkte, inzwischen gelöschte Unterhaltung nicht anzeigen.
   useEffect(() => {
     if (activeId && conversations.length > 0 && !active) select(null)
