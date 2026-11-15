@@ -19,7 +19,7 @@ import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { TodayView, dayRange } from './Today'
 import { RoutinePlan } from './RoutinePlan'
-import { FocusHeadButtons, FocusSide, FocusTabBar, MadeView, type FocusTab } from './Focus'
+import { FocusTabs, FocusTop, MadeView, TasksView, type FocusTab } from './Focus'
 import { flushOutbox } from './outbox'
 
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
@@ -283,6 +283,23 @@ export function App() {
     started.current = true
     if (mainChat) select(mainChat.id)
   }, [conversations, bots])
+  /** Kopfzeile mit Menü, Hauptbot und Konto; mit Zurück, wenn ein anderer Chat oder der Wochenplan offen ist */
+  const focusTop = (title?: React.ReactNode) =>
+    mainBot && (
+      <FocusTop
+        bot={mainBot}
+        running={!!mainChat?.running}
+        userName={userName}
+        title={title ?? (tab === 'tasks' && allRoutines ? <strong className="focus-title-small">Routinen</strong> : undefined)}
+        onBack={focusBack ?? undefined}
+        onBot={tab === 'chat' ? toggleRight : () => openTab('chat')}
+        onSearch={() => setDialog({ type: 'search' })}
+        onRoutines={() => { setTab('tasks'); setAllRoutines(true) }}
+        onOpenConnections={() => setDialog({ type: 'connections' })}
+        onSettings={() => setDialog({ type: 'settings' })}
+        onLogout={() => api.logout().finally(() => location.reload())}
+      />
+    )
   const openTab = (t: FocusTab) => {
     setTab(t)
     setAllRoutines(false)
@@ -356,20 +373,7 @@ export function App() {
         error && <div className="banner top-banner">{error}</div>
       )}
       {mobile && palette}
-      {mainChat && mainBot ? (
-        !mobile && (
-          <FocusSide
-            bot={mainBot}
-            tab={tab}
-            onTab={openTab}
-            waiting={todayCount}
-            running={!!mainChat.running}
-            onSearch={() => setDialog({ type: 'search' })}
-            onOpenConnections={() => setDialog({ type: 'connections' })}
-            onSettings={() => setDialog({ type: 'settings' })}
-          />
-        )
-      ) : (
+      {mainChat && mainBot ? null : (
       <Sidebar
         bots={bots}
         conversations={conversations}
@@ -413,37 +417,37 @@ export function App() {
             {pair ? (
               <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
             ) : tab === 'chat' && focusActive ? (
-              <ChatView key={focusActive.id} chatId={focusActive.id} focus={focus?.chatId === focusActive.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={focusBack ?? undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={focusActive.botIds.join(',')} live />
-            ) : tab === 'tasks' && allRoutines ? (
-              <RoutinePlan
-                bots={bots}
-                revision={revision}
-                chatOf={(botId) => conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id}
-                onOpenChat={select}
-                onBack={() => setAllRoutines(false)}
-              />
-            ) : tab === 'tasks' ? (
-              <TodayView
-                bots={bots}
-                conversations={conversations}
-                revision={revision}
-                userName={userName}
-                onOpenChat={(chatId, messageId) => {
-                  select(chatId)
-                  setFocus(messageId ? { chatId, messageId, at: Date.now() } : null)
-                }}
-                onOpenFile={(file) => setDialog({ type: 'file', file })}
-                tasks={{ onAllRoutines: () => setAllRoutines(true), head: mobile && <FocusHeadButtons onSearch={() => setDialog({ type: 'search' })} onSettings={() => setDialog({ type: 'settings' })} /> }}
+              <ChatView key={focusActive.id} chatId={focusActive.id} focus={focus?.chatId === focusActive.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={focusActive.botIds.join(',')} live
+                top={focusTop(focusActive.id === mainChat.id ? undefined : <strong className="focus-title-small">{focusActive.title}</strong>)}
               />
             ) : (
-              <MadeView
-                bots={bots}
-                revision={revision}
-                onOpenFile={(file) => setDialog({ type: 'file', file })}
-                head={mobile && <FocusHeadButtons onSearch={() => setDialog({ type: 'search' })} onSettings={() => setDialog({ type: 'settings' })} />}
-              />
+              <div className="focus-scroll">
+                <div className="topbar focus-topbar">{focusTop()}</div>
+                {tab === 'tasks' && allRoutines ? (
+                  <RoutinePlan
+                    bots={bots}
+                    revision={revision}
+                    chatOf={(botId) => conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id}
+                    onOpenChat={select}
+                  />
+                ) : tab === 'tasks' ? (
+                  <TasksView
+                    bots={bots}
+                    conversations={conversations}
+                    mainBotId={mainBot.id}
+                    revision={revision}
+                    onOpenChat={(chatId, messageId) => {
+                      select(chatId)
+                      setFocus(messageId ? { chatId, messageId, at: Date.now() } : null)
+                    }}
+                    onAllRoutines={() => setAllRoutines(true)}
+                  />
+                ) : (
+                  <MadeView bots={bots} revision={revision} onOpenFile={(file) => setDialog({ type: 'file', file })} />
+                )}
+              </div>
             )}
-            {mobile && !focusBack && !pair && !(rightOpen && tab === 'chat') && <FocusTabBar tab={tab} onTab={openTab} waiting={todayCount} />}
+            {!pair && !(mobile && rightOpen) && <FocusTabs tab={tab} onTab={openTab} waiting={todayCount} />}
           </>
         ) : pair ? (
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />

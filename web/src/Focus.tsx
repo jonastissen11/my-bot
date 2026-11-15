@@ -1,79 +1,113 @@
 import { useEffect, useState } from 'react'
-import { api, fileUrl, formatBytes, type Bot, type LibraryFile, type PageMeta } from './api'
-import { Avatar, SettingsIcon } from './Avatar'
+import { api, fileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type PageMeta, type Today } from './api'
+import { Avatar } from './Avatar'
+import { ContextMenu, type MenuItem } from './ContextMenu'
 import { FileIcon, type FileRef, groupByDate } from './Files'
 import { Icon } from './icons'
 import { PageView } from './PageView'
+import { RoutineIcon } from './RoutinesTab'
+import { dayRange } from './Today'
 
-// Ein Hauptbot für alles, aufgebaut wie ChatGPT Dots und Claude Duet: drei Bereiche statt einer Chatliste.
-// Chat (ein durchgehendes Gespräch mit dem Hauptbot), Aufgaben (was wartet, läuft, geplant und fertig ist)
-// und Erstellt (Seiten und Dateien aller Bots). Am Computer links als Leiste, am Handy als Reiter unten.
+// Ein Hauptbot für alles, nach dem Vorbild von Claude Duet (claude.com/duet) und ChatGPT Dots:
+// keine Seitenleiste, eine ruhige Spalte. Oben Menü, der Bot in der Mitte und dein Konto; unten über allem
+// eine schwebende Leiste mit Chat, Aufgaben und Erstellt. Am Computer und am Handy gleich.
 
 export type FocusTab = 'chat' | 'tasks' | 'made'
 
-const TABS: { id: FocusTab; label: string; icon: 'chat' | 'check' | 'page' }[] = [
-  { id: 'chat', label: 'Chat', icon: 'chat' },
-  { id: 'tasks', label: 'Aufgaben', icon: 'check' },
-  { id: 'made', label: 'Erstellt', icon: 'page' },
+/** Symbole der drei Bereiche, im Stil der übrigen Strich-Symbole */
+const TabIcon = ({ tab }: { tab: FocusTab }) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    {tab === 'chat' && <><path d="M12 3.5a8.5 8.5 0 0 0-7.4 12.7L3.5 20.5l4.4-1.1A8.5 8.5 0 1 0 12 3.5z" /><path d="M8.5 12.5c1-1.2 2-1.2 3 0s2 1.2 3 0" /></>}
+    {tab === 'tasks' && <><path d="m4 6.5 1.5 1.5L8.5 5" /><path d="M11.5 6.5h8.5" /><path d="m4 13 1.5 1.5L8.5 11.5" /><path d="M11.5 13h8.5" /><path d="M4.5 19.5h4M11.5 19.5h8.5" /></>}
+    {tab === 'made' && <><path d="M13.5 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h4" /><path d="M8 4v0M15 4v5M12.5 6.5h5" /><path d="m13.5 20 1-3.5 5-5a1.8 1.8 0 0 1 2.5 2.5l-5 5z" /></>}
+  </svg>
+)
+
+const TABS: { id: FocusTab; label: string }[] = [
+  { id: 'chat', label: 'Chat' },
+  { id: 'tasks', label: 'Aufgaben' },
+  { id: 'made', label: 'Erstellt' },
 ]
 
-/** Linke Leiste am Computer: der Hauptbot oben, darunter die drei Bereiche, unten Suche, Apps und Einstellungen. */
-export function FocusSide(props: {
+const MenuIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+    <path d="M4 7h16M4 12h12M4 17h8" />
+  </svg>
+)
+
+/** Kopfzeile: links das Menü, in der Mitte der Hauptbot (antippen = Details), rechts dein Anfangsbuchstabe. */
+export function FocusTop(props: {
   bot: Bot
-  tab: FocusTab
-  onTab: (tab: FocusTab) => void
-  waiting: number
   running: boolean
+  userName: string
+  onBot?: () => void
   onSearch: () => void
+  onRoutines: () => void
   onOpenConnections: () => void
   onSettings: () => void
+  onLogout: () => void
+  onBack?: () => void
+  /** Titel statt des Bots, z. B. ein Chat eines anderen Bots */
+  title?: React.ReactNode
 }) {
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const open = (e: React.MouseEvent<HTMLElement>, items: MenuItem[], right = false) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setMenu({ x: right ? r.right - 220 : r.left, y: r.bottom + 8, items })
+  }
   return (
-    <aside className="sidebar focus-side">
-      <div className="focus-bot">
-        <span className={`conv-avatar ${props.running ? 'working' : ''}`}>
-          <Avatar bot={props.bot} size={44} />
-        </span>
-        <span className="focus-bot-text">
-          <strong>{props.bot.name}</strong>
-          <span className="muted">{props.running ? 'arbeitet gerade …' : 'Dein Assistent'}</span>
-        </span>
-      </div>
-      <nav className="focus-nav">
-        {TABS.map((t) => (
-          <button key={t.id} className={`today-link ${props.tab === t.id ? 'active' : ''}`} onClick={() => props.onTab(t.id)}>
-            <Icon name={t.icon} size={18} />
-            <span className="grow">{t.label}</span>
-            {t.id === 'tasks' && props.waiting > 0 && <span className="today-count" title="Wartet auf dich">{props.waiting}</span>}
-          </button>
-        ))}
-        <button className="today-link" onClick={props.onSearch}>
-          <Icon name="search" size={18} />
-          <span className="grow">Suchen</span>
+    <div className="focus-top">
+      {props.onBack ? (
+        <button className="focus-circle" aria-label="Zurück" title="Zurück" onClick={props.onBack}><Icon name="back" size={20} /></button>
+      ) : (
+        <button
+          className="focus-circle"
+          aria-label="Menü"
+          title="Menü"
+          onClick={(e) =>
+            open(e, [
+              { label: 'Suchen', icon: <Icon name="search" />, onClick: props.onSearch },
+              { label: 'Routinen', icon: <RoutineIcon size={16} />, onClick: props.onRoutines },
+              { label: 'Apps verbinden', icon: <Icon name="link" />, onClick: props.onOpenConnections },
+              { label: 'Einstellungen', icon: <Icon name="gear" />, divider: true, onClick: props.onSettings },
+            ])
+          }
+        >
+          <MenuIcon />
         </button>
-      </nav>
-      <span className="grow" />
-      <footer className="side-foot">
-        <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={props.onSettings}>
-          <SettingsIcon size={38} />
+      )}
+      {props.title ?? (
+        <button className={`focus-bot ${props.running ? 'working' : ''}`} onClick={props.onBot} title={props.onBot ? `${props.bot.name}: Details` : props.bot.name} aria-label={props.bot.name}>
+          <Avatar bot={props.bot} size={46} />
         </button>
-        <button className="connect" onClick={props.onOpenConnections}>
-          Apps verbinden
-        </button>
-      </footer>
-    </aside>
+      )}
+      <button
+        className="focus-circle focus-me"
+        aria-label="Konto"
+        title="Konto"
+        onClick={(e) =>
+          open(e, [
+            { label: 'Einstellungen', icon: <Icon name="gear" />, onClick: props.onSettings },
+            { label: 'Abmelden', icon: <Icon name="logout" />, divider: true, onClick: props.onLogout },
+          ], true)
+        }
+      >
+        {props.userName.trim().charAt(0).toUpperCase() || <Icon name="user" size={18} />}
+      </button>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+    </div>
   )
 }
 
-/** Reiter unten am Handy. */
-export function FocusTabBar(props: { tab: FocusTab; onTab: (tab: FocusTab) => void; waiting: number }) {
+/** Schwebende Leiste unten: Chat, Aufgaben, Erstellt. */
+export function FocusTabs(props: { tab: FocusTab; onTab: (tab: FocusTab) => void; waiting: number }) {
   return (
-    <nav className="focus-tabbar">
+    <nav className="focus-tabs" aria-label="Bereiche">
       {TABS.map((t) => (
-        <button key={t.id} className={props.tab === t.id ? 'active' : ''} onClick={() => props.onTab(t.id)}>
+        <button key={t.id} className={props.tab === t.id ? 'active' : ''} onClick={() => props.onTab(t.id)} aria-current={props.tab === t.id ? 'page' : undefined}>
           <span className="focus-tab-icon">
-            <Icon name={t.icon} size={22} />
-            {t.id === 'tasks' && props.waiting > 0 && <span className="focus-tab-badge">{props.waiting}</span>}
+            <TabIcon tab={t.id} />
+            {t.id === 'tasks' && props.waiting > 0 && <span className="focus-tab-dot" title={`${props.waiting} wartet auf dich`} />}
           </span>
           <span>{t.label}</span>
         </button>
@@ -82,20 +116,130 @@ export function FocusTabBar(props: { tab: FocusTab; onTab: (tab: FocusTab) => vo
   )
 }
 
-/** Kopfzeile der Bereiche am Handy: Suche und Einstellungen oben rechts. */
-export function FocusHeadButtons(props: { onSearch: () => void; onSettings: () => void }) {
+const time = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+const when = (ms: number) => {
+  const d = new Date(ms)
+  const today = new Date()
+  if (d.toDateString() === today.toDateString()) return time(ms)
+  const yesterday = new Date(today.getTime() - 86_400_000)
+  if (d.toDateString() === yesterday.toDateString()) return `Gestern, ${time(ms)}`
+  return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })
+}
+
+const KIND = { approval: 'Freigabe', question: 'Frage', login: 'Anmeldung' } as const
+
+/** Status-Zeichen vor einer Aufgabe: wartet auf dich (Hand), läuft (Kreis), geplant (Uhr), erledigt (Haken). */
+function Status({ kind }: { kind: 'you' | 'running' | 'planned' | 'done' | 'failed' }) {
   return (
-    <span className="focus-head-buttons">
-      <button className="circle" aria-label="Suchen" title="Suchen" onClick={props.onSearch}><Icon name="search" size={18} /></button>
-      <button className="circle" aria-label="Einstellungen" title="Einstellungen" onClick={props.onSettings}><Icon name="gear" size={18} /></button>
+    <span className={`task-status ${kind}`} aria-hidden>
+      {kind === 'you' ? (
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12M11 11V5a1.5 1.5 0 0 1 3 0v6M14 11V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a5 5 0 0 1-4-2l-2.8-3.7a1.5 1.5 0 0 1 2.3-1.9L8 14" /></svg>
+      ) : kind === 'running' ? (
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M19 12a7 7 0 1 1-4-6.3" /></svg>
+      ) : kind === 'planned' ? (
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="7.5" /><path d="M12 8v4l2.5 2" /></svg>
+      ) : kind === 'failed' ? (
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 7v6M12 16.5v.01" /></svg>
+      ) : (
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 12.5 4 4 8-9" /></svg>
+      )}
     </span>
+  )
+}
+
+/** „Aufgaben“ wie bei Claude Duet: was du entscheiden musst, was läuft, was geplant und was fertig ist. Ruhige Zeilen statt Karten. */
+export function TasksView(props: {
+  bots: Bot[]
+  conversations: Conversation[]
+  mainBotId: string
+  revision: number
+  onOpenChat: (chatId: string, messageId?: string) => void
+  onAllRoutines: () => void
+}) {
+  const [data, setData] = useState<Today | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const { start, end } = dayRange()
+    api.today(start, end).then(setData).catch((e: Error) => setError(e.message))
+  }, [props.revision])
+
+  const bot = (id: string | null) => props.bots.find((b) => b.id === id)
+  const who = (id: string | null) => (id && id !== props.mainBotId ? bot(id)?.name : undefined)
+  if (!data) return <div className="focus-page"><p className="focus-empty">{error || 'Lade …'}</p></div>
+
+  const running = props.conversations.filter((c) => c.running)
+  const planned = data.routines.filter((r) => !r.last || r.status === 'läuft')
+  const doneRoutines = data.routines.filter((r) => r.last && r.status !== 'läuft')
+  const nothing = !data.waiting.length && !running.length && !data.routines.length
+
+  const row = (key: string, kind: Parameters<typeof Status>[0]['kind'], title: React.ReactNode, meta: string, onClick?: () => void) => (
+    <button key={key} className="task-row" onClick={onClick} disabled={!onClick}>
+      <Status kind={kind} />
+      <span className="task-text">
+        <span className="task-title">{title}</span>
+        <span className="task-meta">{meta}</span>
+      </span>
+    </button>
+  )
+  const chatOf = (botId: string) => props.conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id
+
+  return (
+    <div className="focus-page">
+      <h1 className="focus-title">Aufgaben</h1>
+      {data.notices?.map((n) => (
+        <p key={n.id} className="focus-notice">{n.text}</p>
+      ))}
+      {nothing && <p className="focus-empty">Gerade ist nichts offen. Gib deinem Bot im Chat einfach eine Aufgabe, sie erscheint dann hier.</p>}
+
+      {data.waiting.length > 0 && (
+        <section className="task-group">
+          <h2>Braucht dich</h2>
+          {data.waiting.map((w) =>
+            row(w.messageId, 'you', w.kind === 'login' ? `Bei ${w.text} anmelden` : w.text, [KIND[w.kind], who(w.botId), when(w.at)].filter(Boolean).join(' · '), () => props.onOpenChat(w.chatId, w.messageId)),
+          )}
+        </section>
+      )}
+
+      {running.length > 0 && (
+        <section className="task-group">
+          <h2>Läuft gerade</h2>
+          {running.map((c) => {
+            const id = c.botIds[0]
+            return row(c.id, 'running', c.preview.replace(/\s+/g, ' ').slice(0, 120) || 'Arbeitet daran', id === props.mainBotId ? bot(id)?.name ?? '' : `${bot(id)?.name ?? c.title} hilft`, () => props.onOpenChat(c.id))
+          })}
+        </section>
+      )}
+
+      <section className="task-group">
+        <h2 className="task-group-head">
+          <span>Geplant</span>
+          <button className="focus-link" onClick={props.onAllRoutines}>Alle Routinen</button>
+        </h2>
+        {planned.length === 0 && <p className="focus-empty small">Heute steht nichts mehr an.</p>}
+        {planned.map((r) => {
+          const chat = chatOf(r.botId)
+          return row(r.id, r.status === 'läuft' ? 'running' : 'planned', r.name, [r.status === 'läuft' ? 'läuft' : `heute ${time(r.next ?? 0)}`, who(r.botId)].filter(Boolean).join(' · '), chat ? () => props.onOpenChat(chat) : undefined)
+        })}
+      </section>
+
+      {doneRoutines.length > 0 && (
+        <section className="task-group">
+          <h2>Erledigt</h2>
+          {doneRoutines.map((r) => {
+            const failed = r.status.startsWith('Fehler')
+            const chat = chatOf(r.botId)
+            return row(r.id, failed ? 'failed' : 'done', r.name, [failed ? 'Fehler' : `heute ${time(r.last ?? 0)}`, who(r.botId)].filter(Boolean).join(' · '), chat ? () => props.onOpenChat(chat) : undefined)
+          })}
+        </section>
+      )}
+    </div>
   )
 }
 
 type Made = { key: string; at: number; page?: PageMeta; file?: LibraryFile }
 
-/** „Erstellt“ wie bei Claude Duet: alle Seiten und Dateien, die deine Bots gemacht haben, neueste zuerst. */
-export function MadeView(props: { bots: Bot[]; revision: number; onOpenFile: (file: FileRef) => void; head?: React.ReactNode }) {
+/** „Erstellt“ wie „Make“ bei Claude Duet: Berichte, Seiten und Dateien aller Bots als ruhiges Raster, neueste zuerst. */
+export function MadeView(props: { bots: Bot[]; revision: number; onOpenFile: (file: FileRef) => void }) {
   const [items, setItems] = useState<Made[] | null>(null)
   const [page, setPage] = useState<string | null>(null)
 
@@ -114,46 +258,34 @@ export function MadeView(props: { bots: Bot[]; revision: number; onOpenFile: (fi
   }
   useEffect(load, [props.revision, props.bots.map((b) => b.id).join()])
 
-  const bot = (id: string | null | undefined) => props.bots.find((b) => b.id === id)
-  const time = (t: number) =>
-    new Date(t).toLocaleString('de-DE', Date.now() - t < 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' })
-
   return (
-    <div className="today">
-      <header className="today-head">
-        <div className="grow">
-          <h1>Erstellt</h1>
-          <p className="muted">Berichte, Seiten und Dateien von deinen Bots</p>
-        </div>
-        {props.head}
-      </header>
+    <div className="focus-page">
+      <h1 className="focus-title">Erstellt</h1>
       {!items ? (
-        <p className="muted">Lade …</p>
+        <p className="focus-empty">Lade …</p>
       ) : items.length === 0 ? (
-        <p className="muted today-none">Noch nichts. Bitte deinen Bot zum Beispiel um einen Bericht oder eine Übersicht, dann erscheint sie hier.</p>
+        <p className="focus-empty">Noch nichts. Bitte deinen Bot um einen Bericht, eine Übersicht oder eine Datei, dann liegt sie hier.</p>
       ) : (
         groupByDate(items, (i) => i.at).map(([label, list]) => (
-          <section key={label}>
-            <h3>{label}</h3>
-            {list.map((i) =>
-              i.page ? (
-                <button key={i.key} className="today-item" onClick={() => setPage(i.page!.id)}>
-                  <span className="today-icon"><Icon name="page" size={18} /></span>
-                  <span className="grow today-text">
+          <section key={label} className="task-group">
+            <h2>{label}</h2>
+            <div className="made-grid">
+              {list.map((i) =>
+                i.page ? (
+                  <button key={i.key} className="made-tile" onClick={() => setPage(i.page!.id)}>
+                    <span className="made-thumb page"><Icon name="page" size={26} /></span>
                     <strong>{i.page.title}</strong>
-                    <span className="muted">Seite · {bot(i.page.bot_id)?.name ?? 'Bot'} · {time(i.at)}</span>
-                  </span>
-                </button>
-              ) : (
-                <button key={i.key} className="today-item" onClick={() => props.onOpenFile({ name: i.file!.name, url: fileUrl(i.file!.id), size: i.file!.size, mime: i.file!.mime })}>
-                  <FileIcon name={i.file!.name} size={34} />
-                  <span className="grow today-text">
+                    <span className="task-meta">Seite · {when(i.at)}</span>
+                  </button>
+                ) : (
+                  <button key={i.key} className="made-tile" onClick={() => props.onOpenFile({ name: i.file!.name, url: fileUrl(i.file!.id), size: i.file!.size, mime: i.file!.mime })}>
+                    <span className="made-thumb"><FileIcon name={i.file!.name} size={40} /></span>
                     <strong>{i.file!.name}</strong>
-                    <span className="muted">{formatBytes(i.file!.size)} · {bot(i.file!.botId)?.name ?? 'Bot'} · {time(i.at)}</span>
-                  </span>
-                </button>
-              ),
-            )}
+                    <span className="task-meta">{formatBytes(i.file!.size)} · {when(i.at)}</span>
+                  </button>
+                ),
+              )}
+            </div>
           </section>
         ))
       )}
