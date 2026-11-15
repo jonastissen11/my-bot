@@ -122,6 +122,10 @@ function lastResponder(chatId: string, bots: Bot[]): Bot | undefined {
   return bots.find((b) => b.id === row?.bot_id)
 }
 
+/** Nachtrag: Deine Nachricht, während der Bot noch arbeitet, steht sofort im Chat; beantwortet wird sie danach. */
+export const saveFollowUp = (chatId: string, content: string, extra: { attachments?: Attachment[]; replyTo?: string } = {}) =>
+  saveMessage(chatId, 'user', null, content, extra)
+
 function saveMessage(
   chatId: string,
   author: 'user' | 'bot',
@@ -179,6 +183,8 @@ export async function runRound(opts: {
   late?: string
   /** „Noch einmal“: Antwort auf das, was schon im Chat steht. */
   retry?: boolean
+  /** Antwort auf Nachträge, die schon im Chat stehen (siehe saveFollowUp). */
+  followUp?: string[]
 }): Promise<void> {
   const { chat, bots, content, userName, signal, emit } = opts
 
@@ -190,6 +196,11 @@ export async function runRound(opts: {
   }
   else emit({ type: 'start', userMessageId: '' })
 
+  // Nachträge: Sie stehen schon im Chat (vor der letzten Antwort), der Bot soll jetzt darauf eingehen
+  const followUpNote = opts.followUp?.length
+    ? `${userName} hat nachgeschoben, während du noch gearbeitet hast (steht im Verlauf vor deiner letzten Antwort):\n${opts.followUp.map((t) => `„${t}“`).join('\n')}\nGeh jetzt darauf ein. Wiederhole nicht, was du gerade schon geschrieben hast.`
+    : ''
+  const firstInstruction = [followUpNote, opts.instruction].filter(Boolean).join('\n\n') || undefined
   const queue: Bot[] = [...first]
   const team = allBots()
   const botNames = new Map(team.map((b) => [b.id, b.name]))
@@ -259,7 +270,7 @@ export async function runRound(opts: {
         apps: apps.labels,
         primary: getSetting('primaryBot') === bot.id,
         // Die Anweisung gilt nur für den Bot, für den die Runde gestartet wurde, und nur einmal
-        instruction: turns === 1 ? opts.instruction : undefined,
+        instruction: turns === 1 ? firstInstruction : undefined,
       }
 
       // Durchgehendes Gespräch (nur im Arbeitsrechner): Sitzung fortsetzen und nur das Neue schicken, sonst neu anfangen
@@ -518,7 +529,7 @@ export async function runRound(opts: {
       const said = markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink || pageLink
       // Kam auf deine Nachricht gar nichts zurück, nicht still bleiben: Zeile „Keine Antwort erhalten“ mit „Noch einmal“
       // (wie ein Fehler nicht Teil des Prompts). Weckrufe und Rundgänge dürfen dagegen leer ausgehen.
-      const expected = turns === 1 && !signal.aborted && (!!content || !!opts.attachments?.length || !!opts.retry) && !opts.source?.startsWith('routine:')
+      const expected = turns === 1 && !signal.aborted && (!!content || !!opts.attachments?.length || !!opts.retry || !!opts.followUp) && !opts.source?.startsWith('routine:')
       const messageId = said
         ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink, page: pageLink })
         : expected

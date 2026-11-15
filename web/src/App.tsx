@@ -17,6 +17,7 @@ import { useUpdateCheck } from './update'
 import { SearchPalette } from './SearchPalette'
 import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
+import { TodayView, dayRange } from './Today'
 
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
 const SettingsDialog = lazy(() => import('./Dialogs').then((m) => ({ default: m.SettingsDialog })))
@@ -86,6 +87,9 @@ export function App() {
   const [pair, setPair] = useState<{ a: string; b: string } | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
   const updatePending = useUpdateCheck()
+  /** Was auf dich wartet (Zahl neben „Heute“) und dein Name für die Begrüßung */
+  const [todayCount, setTodayCount] = useState(0)
+  const [userName, setUserName] = useState('')
   const activeRef = useRef<string | null>(activeId)
   activeRef.current = activeId
 
@@ -118,6 +122,12 @@ export function App() {
     }
   }, [])
 
+  useEffect(() => {
+    if (auth !== 'ok') return
+    const { start, end } = dayRange()
+    api.today(start, end).then((t) => setTodayCount(t.waiting.length)).catch(() => {})
+  }, [auth, revision])
+
   // Zahl am App-Symbol (Handy-App, Windows, Mac): ungelesene Chats
   const unreadCount = conversations.filter((c) => c.unread && !c.hidden).length
   useEffect(() => {
@@ -129,7 +139,10 @@ export function App() {
     if (auth !== 'ok') return
     reload()
     // Akzentfarbe gilt für alle Geräte: Stand vom Server übernehmen
-    api.settings().then((s) => applyAccent(s.accentColor)).catch(() => {})
+    api.settings().then((s) => {
+      applyAccent(s.accentColor)
+      setUserName(s.userName)
+    }).catch(() => {})
     api.providers().then(setProviders).catch((e) => setError(e.message))
     api.providerStatus().then(setStatus).catch(() => {})
   }, [reload, auth])
@@ -296,6 +309,13 @@ export function App() {
         narrow={narrow && !mobile}
         onToggleNarrow={mobile ? undefined : toggleNarrow}
         mobile={mobile}
+        onToday={() => {
+          select(null)
+          setPair(null)
+          if (mobile) setMobileChat(true)
+        }}
+        todayCount={todayCount}
+        todayActive={!active && !pair && (!mobile || mobileChat)}
       />
 
       <main>
@@ -304,10 +324,23 @@ export function App() {
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
         ) : active ? (
           <ChatView key={active.id} chatId={active.id} focus={focus?.chatId === active.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={active.botIds.join(',')} live={!mobile || mobileChat} />
+        ) : conversations.length ? (
+          <TodayView
+            bots={bots}
+            conversations={conversations}
+            revision={revision}
+            userName={userName}
+            onOpenChat={(chatId, messageId) => {
+              select(chatId)
+              setFocus(messageId ? { chatId, messageId, at: Date.now() } : null)
+            }}
+            onOpenFile={(file) => setDialog({ type: 'file', file })}
+            onBack={mobile ? () => setMobileChat(false) : undefined}
+          />
         ) : (
           <div className="empty">
-            <h2>{conversations.length ? 'Wähle einen Teammate' : 'Willkommen'}</h2>
-            <p>{conversations.length ? 'Klicke links auf einen Teammate oder eine Gruppe.' : 'Lege mit ＋ links oben deinen ersten Teammate an.'}</p>
+            <h2>Willkommen</h2>
+            <p>Lege mit ＋ links oben deinen ersten Teammate an.</p>
           </div>
         )}
       </main>

@@ -24,7 +24,10 @@ import { deletePage, getPage, listPages, updatePage } from './pages.js'
 import { deleteVaultEntry, importCsv, listVault, loginsFor, saveVaultEntry, valuesFor, vaultLogin, type VaultInput } from './vault.js'
 import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
 import { chatMessages } from './chatMessages.js'
+import { findMentions, saveFollowUp } from './orchestrator.js'
 import { recentTimings } from './timing.js'
+import { today } from './today.js'
+import { linkPreview } from './linkPreview.js'
 import { desktopUpdates } from './desktopUpdate.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
@@ -742,6 +745,19 @@ app.get('/api/shared/files', async () => {
   return listFiles(SHARED_DIR)
 })
 
+/** Link-Vorschau für Karten im Chat (Titel, Text, Bild); null, wenn die Seite nichts hergibt oder im eigenen Netz liegt. */
+app.get<{ Querystring: { url?: string } }>('/api/link-preview', async (req, reply) => {
+  const preview = req.query.url ? await linkPreview(req.query.url) : null
+  return reply.header('Cache-Control', 'private, max-age=3600').send(preview ?? { url: req.query.url ?? '', title: '' })
+})
+
+/** Startseite „Heute“: `start`/`end` ist der heutige Tag in der Zeitzone des Geräts. */
+app.get<{ Querystring: { start?: string; end?: string } }>('/api/today', async (req) => {
+  const start = Number(req.query.start) || new Date().setHours(0, 0, 0, 0)
+  const end = Number(req.query.end) || start + 24 * 60 * 60 * 1000
+  return today(start, end)
+})
+
 /** Tempo der letzten Antworten (Vorbereitung, erste Ausgabe, Dauer), neueste zuerst. */
 app.get('/api/timings', async () => recentTimings())
 
@@ -914,7 +930,6 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
 
   const bots = botsOfChat(chat.id)
   if (bots.length === 0) return reply.code(400).send({ error: 'Dieser Chat hat keine Bots mehr' })
-  if (isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch' })
 
   // Die Dateien kommen in den Ordner „Eingang“ aller Bots dieses Chats, damit jeder sie öffnen kann.
   const attachments = deliver(bots.map((b) => b.id), uploads as NonNullable<(typeof uploads)[number]>[])
@@ -923,6 +938,13 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
   // „/skillname …“: Der Bot bekommt einmalig die Anweisungen des Skills
   const call = parseSkillCall(content)
   const instruction = call ? skillInstruction(call.skill, call.rest, userName()) : undefined
+  // Arbeitet ein Bot gerade, ist es ein Nachtrag: steht sofort im Chat, die Antwort kommt, sobald er fertig ist
+  if (isRunning(chat.id)) {
+    saveFollowUp(chat.id, content, { attachments, replyTo })
+    const to = findMentions(content, bots)[0]?.id
+    startRound({ chat, bots, userName: userName(), to, instruction, followUp: [content || '(nur Dateien)'] })
+    return { ok: true, followUp: true }
+  }
   startRound({ chat, bots, content, attachments, userName: userName(), replyTo, instruction })
   return { ok: true }
 })
