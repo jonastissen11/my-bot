@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './icons'
 import { createPortal } from 'react-dom'
 import { api, type Bot, type LoginField, type LoginRequest } from './api'
 import { ScreenView } from './ComputerTab'
@@ -114,7 +115,7 @@ function LoginDialog({ messageId, login, onClose }: { messageId: string; login: 
             <strong>Bei {login.service} anmelden</strong>
             <span className="muted">Sicheres Formular</span>
           </span>
-          <button type="button" className="login-close" onClick={onClose} disabled={busy} aria-label="Schließen">✕</button>
+          <button type="button" className="login-close" onClick={onClose} disabled={busy} aria-label="Schließen"><Icon name="close" size={16} /></button>
         </div>
 
         {!form && !error && <div className="login-state">Anmeldeseite wird geprüft…</div>}

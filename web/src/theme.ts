@@ -21,11 +21,42 @@ export function currentTheme(): Theme {
 
 export function applyTheme(theme: Theme = currentTheme()): void {
   document.documentElement.classList.toggle('theme-apple', theme === 'apple')
-  const background = theme === 'apple' ? '#000000' : '#101011'
+  const light = isLight()
+  document.documentElement.classList.toggle('light', light)
+  const background = light ? '#ffffff' : theme === 'apple' ? '#000000' : '#101011'
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background)
   // Desktop-App: Fensterknöpfe oben rechts in derselben Farbe wie die Oberfläche
   window.mybotDesktop?.setTitleBarColor?.(background)
 }
+
+/** Hell oder dunkel (pro Gerät); „auto“ folgt der Einstellung des Geräts. Ohne Wahl: dunkel wie bisher. */
+export type Mode = 'dark' | 'light' | 'auto'
+const MODE_KEY = 'mybot-mode'
+const prefersLight = () => window.matchMedia?.('(prefers-color-scheme: light)').matches ?? false
+
+export function currentMode(): Mode {
+  try {
+    const saved = localStorage.getItem(MODE_KEY)
+    if (saved === 'dark' || saved === 'light' || saved === 'auto') return saved
+  } catch {
+    // nicht lesbar
+  }
+  return 'dark'
+}
+
+export const isLight = (mode: Mode = currentMode()) => mode === 'light' || (mode === 'auto' && prefersLight())
+
+export function setMode(mode: Mode): void {
+  try {
+    localStorage.setItem(MODE_KEY, mode)
+  } catch {
+    // gilt dann nur bis zum Neuladen
+  }
+  applyTheme()
+}
+
+// Wechselt das Gerät zwischen hell und dunkel (z. B. abends), zieht „Automatisch“ sofort mit
+window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', () => currentMode() === 'auto' && applyTheme())
 
 export function setTheme(theme: Theme): void {
   try {
