@@ -2,7 +2,7 @@ import { db, type Bot, type Message } from './db.js'
 import { parseQuestion } from './questions.js'
 import { parseLogin } from './logins.js'
 import type { Step } from './providers/types.js'
-import { readMemory, readUserMemory } from './memory.js'
+import { MEMORY_LIMIT, USER_MEMORY_LIMIT, memoryForPrompt, readMemory, readUserMemory } from './memory.js'
 import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
@@ -282,7 +282,7 @@ function approvalSection(userName: string, sandboxed: boolean): string {
 
 /** Gemeinsames Gedächtnis über den Nutzer (alle Bots) und das eigene des Bots. */
 const memorySection = (botId: string, userName: string) =>
-  `# Was alle Teammates über ${userName} wissen\n${readUserMemory().trim() || '(noch leer)'}\n\n# Dein Gedächtnis\n${readMemory(botId).trim() || '(noch leer)'}`
+  `# Was alle Teammates über ${userName} wissen\n${memoryForPrompt(readUserMemory(), USER_MEMORY_LIMIT) || '(noch leer)'}\n\n# Dein Gedächtnis\n${memoryForPrompt(readMemory(botId), MEMORY_LIMIT) || '(noch leer)'}`
 /** Die eigenen Routinen des Bots, damit er weiß, was er mit routine_aendern ändern kann (steht frisch in jedem Auftrag). */
 function routineList(bot: Bot): string {
   const list = routinesOf(bot.id)

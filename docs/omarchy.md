@@ -179,7 +179,25 @@ systemctl --user enable --now mybot-backup.timer
 systemctl --user start mybot-backup.service     # einmal sofort
 ```
 
-Das Backup liegt auf derselben Platte wie der Server; gegen einen Plattenschaden zusätzlich auf einen anderen Rechner kopieren.
+Dateien, die sich beim Sichern ändern oder dem Bot-Benutzer gehören, sind nur noch Warnungen (früher brach `tar` dann mit Code 2 ab und es gab gar kein Backup). Das Ergebnis steht in `data/backup-status.json`; hat es nicht geklappt oder ist das letzte Backup älter als 3 Tage, zeigt My Bot unter „Heute“ einen Hinweis.
+
+**Kopie auf einen anderen Rechner** (das Backup liegt sonst auf derselben Platte wie der Server): `MYBOT_BACKUP_COPY` auf ein rsync-Ziel setzen, z. B. den Mac über Tailscale. Auf dem Mac einmal „Systemeinstellungen → Allgemein → Teilen → Entfernte Anmeldung“ einschalten, auf dem Heimserver `ssh-copy-id jonas@mac` ausführen und im Service ergänzen:
+
+```ini
+[Service]
+Environment=MYBOT_BACKUP_COPY=jonas@mac:Backups/mybot
+```
+
+Danach `systemctl --user daemon-reload && systemctl --user start mybot-backup.service`. Schlägt die Kopie fehl (Mac aus), steht das ebenfalls unter „Heute“.
+
+**Wiederherstellen** (einmal ausprobieren, damit es im Ernstfall sitzt): Server stoppen, dann
+
+```bash
+mkdir -p ~/restore-test && tar xzf ~/Backups/mybot/mybot-data-JJJJ-MM-TT.tgz -C ~/restore-test
+sqlite3 ~/restore-test/mybot.db 'PRAGMA integrity_check'   # muss „ok“ sagen
+```
+
+Für eine echte Wiederherstellung den Inhalt nach `data/` kopieren und die Volumes zurückspielen: `docker run --rm -i -v mybot-auth:/v --entrypoint tar mybot-computer xzf - -C /v < ~/Backups/mybot/mybot-auth-JJJJ-MM-TT.tgz` (genauso für `mybot-profiles`).
 
 ### Sonstiges
 

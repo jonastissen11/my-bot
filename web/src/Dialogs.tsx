@@ -59,10 +59,12 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <ApprovalRulesRow />
       <VaultSection />
       <UsageSection />
+      <StorageRow />
       <UpdatesRow />
       <ComputerRow />
       {inIosApp ? <IosAppRows /> : <NotificationRow />}
       <PairRow />
+      <SessionsRow />
       <DeviceRow />
       <ShortcutRow />
       <ProvidersSection providers={props.providers} status={props.status} />
@@ -419,6 +421,106 @@ function PairRow() {
           <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={create}>Code erzeugen</button>
         )}
         {error && <span className="muted">{error}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Angemeldete Geräte: jedes einzeln abmelden (z. B. ein verlorenes Handy). */
+function SessionsRow() {
+  const [list, setList] = useState<Awaited<ReturnType<typeof api.sessions>> | null>(null)
+  const [error, setError] = useState('')
+  const load = () => api.sessions().then(setList).catch((e: Error) => setError(e.message))
+  useEffect(() => {
+    load()
+  }, [])
+  const act = (p: Promise<unknown>) => p.then(load).catch((e: Error) => setError(e.message))
+  const seen = (ms: number) => {
+    const minutes = Math.round((Date.now() - ms) / 60_000)
+    if (minutes < 10) return 'gerade aktiv'
+    if (minutes < 24 * 60) return `zuletzt ${new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`
+    return `zuletzt ${new Date(ms).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}`
+  }
+  if (!list) return null
+  const others = list.filter((s) => !s.current)
+  return (
+    <div className="connection">
+      <span className={`dot ${list.length ? 'ok' : ''}`} />
+      <div className="conv-text">
+        <strong>Angemeldete Geräte</strong>
+        <span className="muted">Geht ein Gerät verloren, meldest du es hier ab. Die anderen bleiben angemeldet.</span>
+        <ul className="session-list">
+          {list.map((s) => (
+            <li key={s.id}>
+              <span className="grow">
+                {s.name}
+                <span className="muted"> · {s.current ? 'dieses Gerät' : seen(s.last_seen)}</span>
+              </span>
+              {!s.current && (
+                <button className="link" onClick={() => confirm(`„${s.name}“ abmelden?`) && act(api.removeSession(s.id))}>Abmelden</button>
+              )}
+            </li>
+          ))}
+        </ul>
+        {others.length > 1 && (
+          <button className="pill-btn small" style={{ alignSelf: 'flex-start' }} onClick={() => confirm('Alle anderen Geräte abmelden?') && act(api.logoutOthers())}>Alle anderen abmelden</button>
+        )}
+        {error && <span className="quick-error">{error}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Speicher: Platz pro Bot, Uploads, Datenbank und wie voll die Platte ist. */
+function StorageRow() {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof api.storage>> | null>(null)
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const load = (neu = false) => {
+    setLoading(true)
+    api.storage(neu).then(setInfo).catch(() => {}).finally(() => setLoading(false))
+  }
+  useEffect(() => {
+    if (open && !info) load()
+  }, [open])
+  const size = (n: number) => (n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)
+  const used = info?.disk ? 1 - info.disk.free / info.disk.total : 0
+  const rows = info ? [...info.bots.map((b) => ({ key: b.id, label: b.name, bytes: b.bytes })), { key: 'uploads', label: 'Hochgeladene Dateien', bytes: info.uploads }, { key: 'shared', label: 'Gemeinsamer Ordner', bytes: info.shared }, { key: 'db', label: 'Chats (Datenbank)', bytes: info.database }] : []
+  const max = Math.max(1, ...rows.map((r) => r.bytes))
+  return (
+    <div className="connection">
+      <span className={`dot ${info?.disk && used >= 0.85 ? 'warn' : info ? 'ok' : ''}`} />
+      <div className="conv-text">
+        <strong>Speicher</strong>
+        <span className="muted">
+          {info?.disk ? `Platte zu ${Math.round(used * 100)} % voll, ${size(info.disk.free)} frei.` : 'Wie viel Platz die Dateien der Bots, Uploads und Chats brauchen.'}
+        </span>
+        {!open ? (
+          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => setOpen(true)}>Anzeigen</button>
+        ) : !info ? (
+          <span className="muted">Zähle …</span>
+        ) : (
+          <>
+            <div className="storage-bars">
+              {info.disk && (
+                <div className="storage-row">
+                  <span>Platte</span>
+                  <span className="muted">{size(info.disk.total - info.disk.free)} von {size(info.disk.total)}</span>
+                  <div className={`storage-bar ${used >= 0.85 ? 'warn' : ''}`}><span style={{ width: `${Math.round(used * 100)}%` }} /></div>
+                </div>
+              )}
+              {rows.map((r) => (
+                <div key={r.key} className="storage-row">
+                  <span>{r.label}</span>
+                  <span className="muted">{size(r.bytes)}</span>
+                  <div className="storage-bar"><span style={{ width: `${Math.max(1, Math.round((r.bytes / max) * 100))}%` }} /></div>
+                </div>
+              ))}
+            </div>
+            <span className="muted">Browser-Profile und Anmeldungen der Bots liegen im Arbeitsrechner und sind hier nicht mitgezählt. Stand {new Date(info.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}.</span>
+            <button className="pill-btn small" style={{ alignSelf: 'flex-start' }} disabled={loading} onClick={() => load(true)}>{loading ? 'Zähle …' : 'Neu zählen'}</button>
+          </>
+        )}
       </div>
     </div>
   )

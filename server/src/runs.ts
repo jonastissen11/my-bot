@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { db, type Bot, type Chat } from './db.js'
 import type { Step } from './providers/types.js'
 import { runRound, type RoundEvent } from './orchestrator.js'
 import { changed, notify } from './events.js'
 import { botsOfChat, dmChatOf } from './chats.js'
-import { userName } from './settings.js'
+import { getSetting, setSetting, userName } from './settings.js'
 import type { Attachment } from './uploads.js'
 import { parseLogin } from './logins.js'
 
@@ -28,6 +29,36 @@ interface Run {
 const runs = new Map<string, Run>()
 /** Wer einen Chat gerade live ansieht (offene SSE-Verbindungen), unabhängig davon, ob gerade eine Antwort läuft. */
 const watchers = new Map<string, Set<(e: RoundEvent) => void>>()
+
+// Läuft gerade eine Antwort, steht der Chat zusätzlich in der Datenbank. Startet der Server mitten in der Arbeit neu
+// (Update, Absturz, Stromausfall), weiß My Bot so beim nächsten Start, welche Antworten abgebrochen sind.
+const RUNNING_KEY = 'runningChats'
+const storedRunning = (): string[] => {
+  try {
+    return JSON.parse(getSetting(RUNNING_KEY) ?? '[]') as string[]
+  } catch {
+    return []
+  }
+}
+const storeRunning = () => setSetting(RUNNING_KEY, JSON.stringify([...runs.keys()]))
+
+export const INTERRUPTED_TEXT = 'Durch einen Neustart von My Bot unterbrochen. Tippe „Noch einmal“, dann fange ich neu an.'
+
+/**
+ * Beim Start: Antworten, die beim letzten Beenden noch liefen, bekommen eine Zeile im Chat (mit „Noch einmal“),
+ * statt dass deine Frage still ohne Antwort stehen bleibt. Gibt die betroffenen Chats zurück.
+ */
+export function markInterrupted(now = Date.now()): string[] {
+  const ids = storedRunning().filter((id) => !runs.has(id))
+  for (const id of ids) {
+    const bot = botsOfChat(id)[0]
+    if (!bot) continue
+    db.prepare("INSERT INTO messages (id, chat_id, author, bot_id, content, source, created_at) VALUES (?, ?, 'bot', ?, ?, 'error', ?)").run(randomUUID(), id, bot.id, INTERRUPTED_TEXT, now)
+    db.prepare('UPDATE chats SET unread = 1 WHERE id = ?').run(id)
+  }
+  storeRunning()
+  return ids
+}
 
 export const isRunning = (chatId: string) => runs.has(chatId)
 export const runningChatIds = () => [...runs.keys()]
@@ -142,6 +173,7 @@ export function startRound(opts: {
   }
   const run: Run = { abort: new AbortController(), speaker: null }
   runs.set(chat.id, run)
+  storeRunning()
 
   let botMessages = 0
   let lastBot = ''
@@ -211,6 +243,7 @@ export function startRound(opts: {
     }
     const watched = (watchers.get(chat.id)?.size ?? 0) > 0
     runs.delete(chat.id)
+    storeRunning()
     opts.onFinish?.({ ok: !failure, error: failure })
     if (!watched && visibleMessages > 0) db.prepare('UPDATE chats SET unread = 1 WHERE id = ?').run(chat.id)
     changed()

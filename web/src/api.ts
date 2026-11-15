@@ -37,6 +37,8 @@ export interface LinkPreview {
 
 /** Startseite „Heute“ (GET /api/today) */
 export interface Today {
+  /** Hinweise von My Bot selbst (Backup, Platte, Gedächtnis) */
+  notices?: { id: string; text: string; action?: { kind: 'cleanup'; label: string; botId: string } | { kind: 'settings'; label: string } }[]
   waiting: { kind: 'approval' | 'question' | 'login'; messageId: string; chatId: string; botId: string | null; text: string; at: number }[]
   routines: { id: string; botId: string; name: string; next: number | null; last: number | null; status: string }[]
   pages: { id: string; title: string; botId: string | null; updatedAt: number; updatedBy: string }[]
@@ -575,6 +577,14 @@ export const api = {
   /** Eigene Mail-Adresse des Bots (Gmail-Zusatzadresse); address null = Gmail nicht verbunden */
   mailAddress: (botId: string) => request<{ address: string | null; routineId?: string | null }>(`/bots/${botId}/mail-address`),
   mailRoutine: (botId: string) => request<Routine>(`/bots/${botId}/mail-address/routine`, { method: 'POST' }),
+  /** Angemeldete Geräte (eigene Sitzung pro Gerät) */
+  sessions: () => request<{ id: string; name: string; created_at: number; last_seen: number; current: boolean }[]>('/sessions'),
+  removeSession: (id: string) => request<unknown>(`/sessions/${id}`, { method: 'DELETE' }),
+  renameSession: (id: string, name: string) => request<unknown>(`/sessions/${id}`, json('PATCH', { name })),
+  logoutOthers: () => request<{ removed: number }>('/sessions/others/logout', { method: 'POST' }),
+  /** Platz pro Bot, Uploads, Datenbank, freie Platte; neu = nicht aus dem Zwischenspeicher */
+  storage: (neu = false) =>
+    request<{ bots: { id: string; name: string; bytes: number }[]; uploads: number; shared: number; database: number; disk: { total: number; free: number } | null; at: number }>(`/storage${neu ? '?neu=1' : ''}`),
   /** Rechner, die gerade als Arbeitsrechner verbunden sind (Windows-/Mac-App) */
   devices: () => request<{ id: string; name: string; platform: string; folders: string[] }[]>('/devices'),
   /** Du arbeitest gerade am Computer: Das Handy piepst dann erst später */
