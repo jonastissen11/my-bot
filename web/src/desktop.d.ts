@@ -1,3 +1,9 @@
+interface DeviceConfig {
+  id: string
+  enabled: boolean
+  folders: string[]
+}
+
 /** Wird von der Desktop-App (preload.cjs) bereitgestellt; im normalen Browser nicht vorhanden. */
 interface Window {
   mybotDesktop?: {
@@ -10,6 +16,13 @@ interface Window {
     setBadge?: (count: number) => void
     popOutChat?: (chatId: string, title: string) => void
     setOnTop?: (onTop: boolean) => void
+    /** Ab Desktop-App mit „Dieser Rechner“: Bots dürfen freigegebene Ordner benutzen */
+    device?: {
+      get: () => Promise<DeviceConfig>
+      setEnabled: (enabled: boolean) => Promise<DeviceConfig>
+      addFolder: () => Promise<DeviceConfig>
+      removeFolder: (folder: string) => Promise<DeviceConfig>
+    }
     quick?: {
       takeFiles: () => Promise<{ name: string; mime: string; data: Uint8Array }[]>
       onFiles: (callback: (files: { name: string; mime: string; data: Uint8Array }[]) => void) => () => void

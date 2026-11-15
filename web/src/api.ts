@@ -519,8 +519,9 @@ export const api = {
     if (opts.from) q.set('from', opts.from)
     return request<ChatDetail>(`/chats/${id}${q.size ? `?${q}` : ''}`)
   },
-  send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string) =>
-    request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo })),
+  /** voice: kommt aus einem Sprachanruf, der Bot antwortet dann kurz und zum Vorlesen. */
+  send: (chatId: string, content: string, attachments: string[] = [], replyTo?: string, voice?: boolean) =>
+    request<unknown>(`/chats/${chatId}/messages`, json('POST', { content, attachments, replyTo, voice })),
   answer: (chatId: string, messageId: string, body: { answers?: string[]; custom?: string; dismiss?: boolean }) =>
     request<Question>(`/chats/${chatId}/questions/${messageId}`, json('POST', body)),
   loginForm: (messageId: string) => request<{ host: string; fields: LoginField[]; icon?: string; vault?: { id: string; title: string; username: string }[] }>(`/messages/${messageId}/login`),
@@ -574,6 +575,8 @@ export const api = {
   /** Eigene Mail-Adresse des Bots (Gmail-Zusatzadresse); address null = Gmail nicht verbunden */
   mailAddress: (botId: string) => request<{ address: string | null; routineId?: string | null }>(`/bots/${botId}/mail-address`),
   mailRoutine: (botId: string) => request<Routine>(`/bots/${botId}/mail-address/routine`, { method: 'POST' }),
+  /** Rechner, die gerade als Arbeitsrechner verbunden sind (Windows-/Mac-App) */
+  devices: () => request<{ id: string; name: string; platform: string; folders: string[] }[]>('/devices'),
   /** Du arbeitest gerade am Computer: Das Handy piepst dann erst später */
   activity: () => request<unknown>('/activity', { method: 'POST' }),
 }

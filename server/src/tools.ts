@@ -3,6 +3,7 @@ import type { Markers } from './memory.js'
 import type { McpServer } from './providers/mcp.js'
 import type { ApprovalAction } from './apps/google.js'
 import { makeQuestion, type Question } from './questions.js'
+import { DEVICE_ACTIONS, NEEDS_APPROVAL, type DeviceAction, type DeviceJob } from './device.js'
 import { makeLogin, makeScreenRequest } from './logins.js'
 import type { RoutineEdit } from './routines.js'
 import type { ProfileEdit } from './profile.js'
@@ -38,6 +39,8 @@ export interface ToolOptions {
   skills?: Record<string, string>
   /** Eigene Seiten des Bots (Titel → Inhalt, gekürzt) für seite_lesen */
   pages?: Record<string, string>
+  /** Verbundene Rechner von Jonas (Windows-/Mac-App) mit freigegebenen Ordnern; leer = keiner. */
+  device?: string
   /** Jonas hat Freigabe-Regeln eingetragen: Mail senden und Termin löschen können sich auf eine berufen. */
   rules?: boolean
 }
@@ -306,6 +309,49 @@ export function toolSpecs(team: Bot[], opts: ToolOptions = {}): ToolSpec[] {
             },
             reply: 'Jonas sieht deinen Bildschirm jetzt im Chat. Sag ihm in einem Satz, was zu tun ist, und beende jetzt deine Antwort; du wirst geweckt, sobald er fertig ist.',
           },
+          {
+            name: 'kauf_bestaetigen',
+            description:
+              'Pflicht vor jedem Bezahlen oder verbindlichen Bestellen in deinem Browser. Lege vorher alles in den Warenkorb, trag die Lieferadresse ein (aus dem Tresor oder von Jonas) ' +
+              'und geh bis zur letzten Seite vor „Kaufen“/„Zahlungspflichtig bestellen“. Dann ruf das hier auf: Jonas sieht eine Karte mit Shop, Artikeln und Summe und tippt Genehmigen. ' +
+              'Erst danach wirst du geweckt und klickst auf Kaufen; ohne seine Bestätigung nie bestellen, auch nicht mit einer Freigabe-Regel. ' +
+              'Bezahlt wird mit der im Shop gespeicherten Zahlungsart. Muss eine Karte neu eingegeben werden, nimm bildschirm_anfragen, damit Jonas sie selbst eintippt; frag nie im Chat nach Kartendaten. Danach beende deine Antwort.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: {
+                shop: { type: 'string', description: 'z. B. „Amazon“' },
+                artikel: { type: 'string', description: 'Jeder Artikel in einer Zeile mit Menge und Preis, z. B. „2 × Kaffeebohnen 1 kg, 31,98 €“' },
+                summe: { type: 'string', description: 'Gesamtsumme wie auf der Seite, mit Versand, z. B. „35,97 € inkl. Versand“' },
+                lieferadresse: { type: 'string' },
+                zahlung: { type: 'string', description: 'Zahlungsart wie im Shop angezeigt, z. B. „Visa endet auf 1234“ oder „PayPal“' },
+              },
+              required: ['shop', 'artikel', 'summe'],
+            },
+            reply: 'Der Kauf bei {shop} über {summe} liegt Jonas zur Bestätigung vor. Klick noch nicht auf Kaufen. Sag ihm in einem Satz Bescheid und beende jetzt deine Antwort; du wirst geweckt, sobald er entschieden hat.',
+          },
+        ]
+      : []),
+    ...(opts.device
+      ? [
+          {
+            name: 'rechner',
+            description:
+              `Jonas' eigener Rechner (über seine Windows- oder Mac-App): ${opts.device}. ` +
+              'Nur in den freigegebenen Ordnern. „ordner“ zeigt den Inhalt, „lesen“ liest eine Textdatei, „suchen“ findet Dateien nach Namen (pfad = Suchwörter): ' +
+              'das Ergebnis kommt gleich als Nachricht von My Bot. „schreiben“ speichert inhalt als Datei, „oeffnen“ öffnet eine Datei, einen Link (https://…) oder ein Programm (app:Name, z. B. app:Notepad): ' +
+              'das geht erst nach Jonas\' Freigabe auf einer Karte. Für Arbeit, die keine Dateien von seinem Rechner braucht, nimm deinen eigenen Arbeitsrechner. Nach dem Aufruf beende deine Antwort ohne weiteren Text.',
+            inputSchema: {
+              type: 'object' as const,
+              properties: {
+                aktion: { type: 'string', enum: ['ordner', 'lesen', 'suchen', 'schreiben', 'oeffnen'] },
+                pfad: { type: 'string', description: 'Pfad (absolut oder relativ zum ersten freigegebenen Ordner); bei suchen die Suchwörter; bei oeffnen auch https://… oder app:Name' },
+                inhalt: { type: 'string', description: 'Nur bei schreiben: der vollständige Dateiinhalt (Text)' },
+                geraet: { type: 'string', description: 'Nur wenn mehrere Rechner verbunden sind: Name des Rechners' },
+              },
+              required: ['aktion'],
+            },
+            reply: 'Auftrag „{aktion}“ an Jonas\' Rechner ist unterwegs. Ordner, Lesen und Suchen kommen gleich als Nachricht von My Bot, Schreiben und Öffnen erst nach seiner Freigabe. Beende jetzt deine Antwort ohne weiteren Text.',
+          },
         ]
       : []),
     {
@@ -462,6 +508,8 @@ export interface ToolActions {
   forgets: { text: string; shared: boolean }[]
   /** Suchen im bisherigen Verlauf (verlauf_durchsuchen). */
   lookups: { suche: string; von?: string; bis?: string }[]
+  /** Lesen, Ordner ansehen und Suchen auf Jonas' Rechner (ohne Freigabe, Ergebnis kommt als Nachricht). */
+  deviceReads: { job: DeviceJob; geraet?: string }[]
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -471,7 +519,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : v == null ? '' :
  * damit beide Wege gleich weiterverarbeitet werden. Doppelte Meldungen (gleiche id) zählen einmal.
  */
 export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions {
-  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], pages: [], profiles: [], forgets: [], lookups: [] }
+  const actions: ToolActions = { delegations: [], approvals: [], questions: [], files: [], logins: [], routineEdits: [], skills: [], pages: [], profiles: [], forgets: [], lookups: [], deviceReads: [] }
   const seen = new Set<string>()
   for (const call of calls) {
     if (call.server !== TOOL_SERVER || seen.has(call.id)) continue
@@ -569,6 +617,20 @@ export function applyToolCalls(calls: ToolCall[], markers: Markers): ToolActions
           const mail = { an: str(a.an), text: typeof a.text === 'string' ? a.text.trim() : '', cc: str(a.cc) || undefined, weiterleiten: str(a.id) }
           actions.approvals.push({ type: 'mail', mail, ...(str(a.regel) ? { regel: str(a.regel) } : {}), ...(str(a.ausdruecklich) ? { ausdruecklich: str(a.ausdruecklich) } : {}) })
         }
+        break
+      case 'rechner': {
+        const aktion = str(a.aktion) as DeviceAction
+        if (!DEVICE_ACTIONS.includes(aktion)) break
+        const job: DeviceJob = { aktion, pfad: str(a.pfad), ...(aktion === 'schreiben' ? { inhalt: typeof a.inhalt === 'string' ? a.inhalt : '' } : {}) }
+        if ((aktion === 'schreiben' || aktion === 'oeffnen' || aktion === 'suchen') && !job.pfad) break
+        const geraet = str(a.geraet) || undefined
+        if (NEEDS_APPROVAL.includes(aktion)) actions.approvals.push({ type: 'rechner', job, geraet })
+        else actions.deviceReads.push({ job, geraet })
+        break
+      }
+      case 'kauf_bestaetigen':
+        if (str(a.shop) && str(a.artikel) && str(a.summe))
+          actions.approvals.push({ type: 'kauf', kauf: { shop: str(a.shop), artikel: String(a.artikel).trim(), summe: str(a.summe), lieferadresse: str(a.lieferadresse) || undefined, zahlung: str(a.zahlung) || undefined } })
         break
       case 'verlauf_durchsuchen':
         if (str(a.suche)) actions.lookups.push({ suche: str(a.suche), von: str(a.von) || undefined, bis: str(a.bis) || undefined })

@@ -17,6 +17,13 @@ contextBridge.exposeInMainWorld('mybotDesktop', {
   /** Chat in einem eigenen kleinen Fenster, das im Vordergrund bleibt */
   popOutChat: (chatId, title) => ipcRenderer.send('chat:popout', chatId, title),
   setOnTop: (onTop) => ipcRenderer.send('chat:on-top', onTop),
+  /** Dieser Rechner als Arbeitsrechner der Bots: an/aus und freigegebene Ordner */
+  device: {
+    get: () => ipcRenderer.invoke('device:get'),
+    setEnabled: (enabled) => ipcRenderer.invoke('device:set-enabled', enabled),
+    addFolder: () => ipcRenderer.invoke('device:add-folder'),
+    removeFolder: (folder) => ipcRenderer.invoke('device:remove-folder', folder),
+  },
   /** Schnelleingabe: mitgegebene Dateien (Bildschirmfoto, aufs Symbol gezogen) holen, schließen, Höhe anpassen, Chat öffnen */
   quick: {
     takeFiles: () => ipcRenderer.invoke('quick:take-files'),

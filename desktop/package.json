@@ -1,6 +1,6 @@
 {
   "name": "my-bot-desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "My Bot als Desktop-App (Windows und Mac)",
   "author": "Jonas",
@@ -31,6 +31,7 @@
       "preload.cjs",
       "remote.cjs",
       "extras.cjs",
+      "device.cjs",
       "connect-preload.cjs",
       "connect.html",
       "assets/**",

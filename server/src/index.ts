@@ -52,6 +52,8 @@ import { createPairCode, redeemPairCode } from './pairing.js'
 import { finishGoogleLogin, googleConfig, startGoogleLogin, type LoginMode } from './google.js'
 import { botIconPng } from './botIcon.js'
 import { addSubscription, hasSubscription, parseSubscription, removeSubscription, vapidPublicKey } from './push.js'
+import { voiceInstruction } from './prompt.js'
+import { connectDevice, connectedDevices, finishJob } from './device.js'
 import { addDevice, apnsConfigured, hasDevice, parseDevice, removeDevice } from './apns.js'
 import { cleanupOrphanProfiles, ensureScreen, releaseScreen, sleepIdleScreens, slotOf, watchScreen, wsPortOf } from './screens.js'
 
@@ -976,7 +978,7 @@ app.get<{ Params: { id: string } }>('/api/chats/:id/export', async (req, reply) 
 // ---------- Nachrichten, Live-Stream, Freigaben ----------
 
 /** Startet die Antwort im Hintergrund. Der Fortschritt kommt über GET /api/chats/:id/stream. */
-app.post<{ Params: { id: string }; Body: { content?: string; attachments?: string[]; replyTo?: string } }>('/api/chats/:id/messages', async (req, reply) => {
+app.post<{ Params: { id: string }; Body: { content?: string; attachments?: string[]; replyTo?: string; voice?: boolean } }>('/api/chats/:id/messages', async (req, reply) => {
   const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
   if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
   const content = req.body?.content?.trim() ?? ''
@@ -995,7 +997,7 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
   const replyTo = req.body?.replyTo && one('SELECT id FROM messages WHERE id = ? AND chat_id = ?', req.body.replyTo, chat.id) ? req.body.replyTo : undefined
   // „/skillname …“: Der Bot bekommt einmalig die Anweisungen des Skills
   const call = parseSkillCall(content)
-  const instruction = call ? skillInstruction(call.skill, call.rest, userName()) : undefined
+  const instruction = [call ? skillInstruction(call.skill, call.rest, userName()) : '', req.body?.voice ? voiceInstruction(userName()) : ''].filter(Boolean).join('\n\n') || undefined
   // Arbeitet ein Bot gerade, ist es ein Nachtrag: steht sofort im Chat, die Antwort kommt, sobald er fertig ist
   if (isRunning(chat.id)) {
     saveFollowUp(chat.id, content, { attachments, replyTo })
@@ -1140,6 +1142,34 @@ app.get<{ Params: { id: string } }>('/api/chats/:id/stream', (req, reply) =>
     return subscribe(req.params.id, ({ type, ...data }) => send(type, data))
   }),
 )
+
+// ---------- Dein Rechner (Windows-/Mac-App als Arbeitsrechner, siehe device.ts) ----------
+
+app.get<{ Querystring: { id?: string; name?: string; platform?: string; folders?: string } }>('/api/device/stream', (req, reply) => {
+  const { id, name, platform } = req.query
+  let folders: string[] = []
+  try {
+    folders = (JSON.parse(req.query.folders ?? '[]') as unknown[]).filter((f): f is string => typeof f === 'string').slice(0, 20)
+  } catch {
+    // ohne Ordner
+  }
+  if (!id || !/^[\w-]{8,64}$/.test(id) || !folders.length) return reply.code(400).send({ error: 'Rechner oder Ordner fehlen' })
+  openStream(req, reply, (send) => {
+    const disconnect = connectDevice({ id, name: (name || 'Mein Rechner').slice(0, 60), platform: platform || '', folders }, (job) => send('job', job))
+    changed()
+    return () => {
+      disconnect()
+      changed()
+    }
+  })
+})
+
+app.post<{ Params: { id: string }; Body: { ok?: boolean; text?: string } }>('/api/device/jobs/:id', async (req, reply) => {
+  if (!finishJob(req.params.id, req.body ?? {})) return reply.code(404).send({ error: 'Auftrag nicht (mehr) offen' })
+  return { ok: true }
+})
+
+app.get('/api/devices', async () => connectedDevices())
 
 app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approve' | 'reject' } }>(
   '/api/chats/:id/approvals/:messageId',

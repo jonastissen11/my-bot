@@ -69,7 +69,7 @@ export function formatMessages(messages: Message[], opts: Pick<PromptOptions, 'b
     // Aktion, die My Bot nach einer Freigabe-Regel ohne Nachfrage ausgeführt hat.
     if (m.source?.startsWith('auto:')) return `[My Bot]: ${m.content}`
     // Treffer einer Suche im Verlauf (Werkzeug verlauf_durchsuchen)
-    if (m.source?.startsWith('lookup:')) return `[My Bot, Suche im Verlauf]: ${m.content}`
+    if (m.source?.startsWith('lookup:')) return `[My Bot, ${m.content.startsWith('Suche im Verlauf') ? 'Suche im Verlauf' : 'Ergebnis'}]: ${m.content}`
     // Auftrag eines Teammates (Werkzeug teammate_beauftragen), liegt im Chat des Empfängers.
     const task = /^task:(.+)$/.exec(m.source ?? '')
     if (task) return `[Auftrag von ${nameOf(task[1])} an dich]: ${m.content}`
@@ -328,4 +328,9 @@ export function buildFollowUp(opts: Pick<PromptOptions, 'bot' | 'botNames' | 'us
   ]
     .filter(Boolean)
     .join('\n\n')
+}
+
+/** Hinweis für den Bot, wenn die Nachricht aus einem Sprachanruf kommt: Seine Antwort wird vorgelesen. */
+export function voiceInstruction(userName: string): string {
+  return `${userName} spricht gerade per Sprachanruf mit dir, deine Antwort wird laut vorgelesen. Antworte wie am Telefon: kurz (meist ein bis drei Sätze), natürlich gesprochen, ohne Tabellen, Listen, Überschriften, Links oder Emojis. Zahlen und Uhrzeiten so schreiben, wie man sie sagt. Längeres (Listen, Code, Dokumente) erledigst du trotzdem, legst es in den Chat und sagst nur kurz, dass es dort steht. Die Erkennung kann einzelne Wörter falsch verstanden haben; frag nach, wenn etwas keinen Sinn ergibt.`
 }

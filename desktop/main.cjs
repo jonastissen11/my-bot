@@ -8,6 +8,7 @@ const https = require('node:https')
 const path = require('node:path')
 const remote = require('./remote.cjs')
 const { setupExtras } = require('./extras.cjs')
+const device = require('./device.cjs')
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -469,6 +470,48 @@ async function watchEvents() {
   eventsRequest.on('error', retry)
 }
 
+// ---------- Dein Rechner als Arbeitsrechner (siehe device.cjs) ----------
+// Aus ist Standard. In den Einstellungen der App („Dieser Rechner“) schaltest du es ein und gibst Ordner frei.
+
+let deviceConfig = device.loadConfig(userData)
+let deviceLink = null
+
+function startDevice() {
+  deviceLink = device.connectDevice({
+    baseUrl,
+    cookie: eventsCookie,
+    config: () => deviceConfig,
+    name: require('node:os').hostname().replace(/\.local$/, ''),
+    open: {
+      path: (p) => shell.openPath(p),
+      url: (u) => shell.openExternal(u),
+      app: (name) =>
+        new Promise((resolve, reject) => {
+          const child = isMac ? spawn('open', ['-a', name]) : spawn('cmd.exe', ['/d', '/s', '/c', `start "" "${name}"`], { windowsHide: true, windowsVerbatimArguments: true })
+          child.on('error', reject)
+          child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Programm „${name}“ nicht gefunden`))))
+        }),
+    },
+  })
+  deviceLink.start()
+}
+
+function updateDevice(change) {
+  deviceConfig = { ...deviceConfig, ...change }
+  device.saveConfig(userData, deviceConfig)
+  deviceLink?.restart()
+  return deviceConfig
+}
+
+ipcMain.handle('device:get', () => deviceConfig)
+ipcMain.handle('device:set-enabled', (_event, enabled) => updateDevice({ enabled: !!enabled }))
+ipcMain.handle('device:add-folder', async () => {
+  const result = await dialog.showOpenDialog(win, { title: 'Ordner für die Bots freigeben', properties: ['openDirectory', 'createDirectory'] })
+  if (result.canceled || !result.filePaths[0]) return deviceConfig
+  return updateDevice({ folders: [...new Set([...deviceConfig.folders, result.filePaths[0]])] })
+})
+ipcMain.handle('device:remove-folder', (_event, folder) => updateDevice({ folders: deviceConfig.folders.filter((f) => f !== folder) }))
+
 // ---------- Updates der App (nur Windows) ----------
 // Der Server (meist der Heimserver) reicht den Installer des neuesten Windows-Releases von GitHub weiter (server/src/desktopUpdate.ts).
 // Die App sucht kurz nach dem Start und danach jede Stunde, lädt ein neues Update still im Hintergrund und meldet sich dann.
@@ -748,6 +791,7 @@ app.whenReady().then(async () => {
   createWindow()
   createTray()
   watchEvents()
+  startDevice()
   startUpdates()
   // Schnelleingabe (Strg+Umschalt+Leertaste), Bildschirmfoto (Strg+Umschalt+S), Zahl am Symbol, Chat-Fenster
   extras = setupExtras({ baseUrl, mainWindow: () => (win && !win.isDestroyed() ? win : null), iconPath, ready: () => !needsServer })
