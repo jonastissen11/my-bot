@@ -14,12 +14,13 @@ import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi } from './events.js'
-import { accentColor, applyTimeZone, approvalRules, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
+import { accentColor, addApprovalRule, applyTimeZone, approvalRules, suggestMailRule, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
 import { allSkills, createSkill, deleteSkill, parseSkillCall, skillInstruction, updateSkill } from './skills.js'
 import { usageView } from './usage.js'
+import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
 import { desktopUpdates } from './desktopUpdate.js'
 import { onboardingInstruction, readAvatar, removeAvatar, saveAvatar } from './profile.js'
 import { demoInstruction, demoOf, startDemo, stopDemo } from './demo.js'
@@ -761,7 +762,7 @@ app.delete<{ Params: { id: string } }>('/api/sections/:id', async (req) => {
 
 /** Alle Unterhaltungen für die Seitenleiste, neueste Aktivität zuerst. */
 /** Vorschau in der Seitenleiste; Gespräche zwischen Bots als kurze Zeile statt ihres Inhalts. */
-function previewText(content: string, source: string | null): string {
+function previewText(content: string, source: string | null, author: string | null = null): string {
   // Routinen zeigen im Chat nur einen Hinweis, nicht ihren Auftragstext
   if (source?.startsWith('routine:')) return `Routine „${source.slice(8)}“`
   if (source?.startsWith('answer:')) return `Du: ${content.replace(/^- /gm, '').replace(/\n/g, ', ')}`
@@ -771,16 +772,17 @@ function previewText(content: string, source: string | null): string {
   const call = parseSkillCall(content)
   if (call) return `Skill ${call.skill.name}${call.rest ? `: ${call.rest}` : ''}`
   const m = /^(task|reply|result|from-bot):([^:]+)/.exec(source ?? '')
-  if (!m) return plainText(content)
+  if (!m) return author === 'user' && !source ? `Du: ${plainText(content)}` : plainText(content)
   const name = one<Bot>('SELECT * FROM bots WHERE id = ?', m[2])?.name ?? 'Teammate'
   return m[1] === 'reply' ? `Antwort an ${name}` : m[1] === 'result' ? 'Antwort von Teammate erhalten' : `Nachricht von ${name}`
 }
 
 app.get('/api/conversations', async () => {
-  const rows = all<Chat & { preview: string | null; preview_source: string | null; last_at: number | null }>(`
+  const rows = all<Chat & { preview: string | null; preview_source: string | null; preview_author: string | null; last_at: number | null }>(`
     SELECT c.*,
       (SELECT content FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview,
       (SELECT source FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview_source,
+      (SELECT author FROM messages m WHERE m.chat_id = c.id AND m.content != '' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS preview_author,
       (SELECT created_at FROM messages m WHERE m.chat_id = c.id ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS last_at
     FROM chats c`)
   const running = new Set(runningChatIds())
@@ -795,7 +797,7 @@ app.get('/api/conversations', async () => {
       unread: !!c.unread,
       running: running.has(c.id),
       sectionId: c.section_id,
-      preview: previewText(c.preview ?? '', c.preview_source),
+      preview: previewText(c.preview ?? '', c.preview_source, c.preview_author),
       lastAt: c.last_at ?? c.created_at,
       botIds: botsOfChat(c.id).map((b) => b.id),
     }))
@@ -900,6 +902,45 @@ app.post<{ Params: { id: string }; Body: { content?: string; attachments?: strin
   const call = parseSkillCall(content)
   const instruction = call ? skillInstruction(call.skill, call.rest, userName()) : undefined
   startRound({ chat, bots, content, attachments, userName: userName(), replyTo, instruction })
+  return { ok: true }
+})
+
+/** Eine Nachricht löschen (Menü der Nachricht). */
+app.delete<{ Params: { id: string } }>('/api/messages/:id', async (req, reply) => {
+  const m = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
+  if (!m) return reply.code(404).send({ error: 'Nachricht nicht gefunden' })
+  if (isRunning(m.chat_id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
+  const result = deleteMessage(m.id)
+  if ('error' in result) return reply.code(400).send(result)
+  return { ok: true }
+})
+
+/** „Noch einmal“: Die letzte Antwort eines Bots (oder „Keine Antwort erhalten“) wird neu erzeugt. */
+app.post<{ Params: { id: string }; Body: { messageId?: string } }>('/api/chats/:id/retry', async (req, reply) => {
+  const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
+  if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
+  if (isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
+  const result = prepareRetry(chat.id, req.body?.messageId ?? '')
+  if ('error' in result) return reply.code(400).send(result)
+  const bots = botsOfChat(chat.id)
+  if (!bots.some((b) => b.id === result.botId)) return reply.code(400).send({ error: 'Dieser Bot ist nicht mehr im Chat' })
+  startRound({ chat, bots, userName: userName(), to: result.botId, retry: true })
+  return { ok: true }
+})
+
+/** Deine letzte Nachricht bearbeiten: Antworten darauf verschwinden, der neue Text geht noch einmal an die Bots. */
+app.post<{ Params: { id: string }; Body: { messageId?: string; content?: string } }>('/api/chats/:id/edit', async (req, reply) => {
+  const chat = one<Chat>('SELECT * FROM chats WHERE id = ?', req.params.id)
+  if (!chat) return reply.code(404).send({ error: 'Chat nicht gefunden' })
+  const content = req.body?.content?.trim() ?? ''
+  if (isRunning(chat.id)) return reply.code(409).send({ error: 'Die Bots antworten noch. Bitte kurz warten.' })
+  const before = one<Message>('SELECT * FROM messages WHERE id = ? AND chat_id = ?', req.body?.messageId ?? '', chat.id)
+  if (!content && !before?.attachments) return reply.code(400).send({ error: 'Nachricht ist leer' })
+  const result = prepareEdit(chat.id, req.body?.messageId ?? '')
+  if ('error' in result) return reply.code(400).send(result)
+  const call = parseSkillCall(content)
+  const instruction = call ? skillInstruction(call.skill, call.rest, userName()) : undefined
+  startRound({ chat, bots: botsOfChat(chat.id), content, attachments: result.attachments, userName: userName(), replyTo: result.replyTo, instruction })
   return { ok: true }
 })
 
@@ -1021,7 +1062,12 @@ app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approv
       for (const action of approval.actions) done.push(await runAction(action, appToken))
       results = done.map((r) => r.text).join('\n')
       const result = done.every((r) => r.ok) ? (done.length === 1 ? done[0].text : 'Alles erledigt') : results
-      run('UPDATE messages SET approval = ? WHERE id = ?', JSON.stringify({ ...approval, status: 'approved', result }), message.id)
+      // „Soll ich das künftig immer dürfen?“: nach einer gesendeten Mail eine passende Regel vorschlagen
+      const mails = approval.actions.filter((a) => a.type === 'mail')
+      const suggest = done.every((r) => r.ok) && mails.length === approval.actions.length
+        ? suggestMailRule(mails.flatMap((a) => (a.type === 'mail' ? [a.mail.an, a.mail.cc ?? ''].join(',').split(',') : [])).filter((r) => r.trim()))
+        : null
+      run('UPDATE messages SET approval = ? WHERE id = ?', JSON.stringify({ ...approval, status: 'approved', result, ...(suggest ? { suggest } : {}) }), message.id)
       changed()
     }
     const content =
@@ -1034,6 +1080,24 @@ app.post<{ Params: { id: string; messageId: string }; Body: { decision?: 'approv
     return { ok: true }
   },
 )
+
+/** Regel-Vorschlag an einer Freigabe annehmen („Ja, immer erlauben“) oder ablehnen. */
+app.post<{ Params: { id: string }; Body: { accept?: boolean } }>('/api/messages/:id/rule', async (req, reply) => {
+  const message = one<Message>('SELECT * FROM messages WHERE id = ?', req.params.id)
+  if (!message?.approval) return reply.code(404).send({ error: 'Freigabe nicht gefunden' })
+  const approval = JSON.parse(message.approval) as { suggest?: string; ruleSaved?: string }
+  if (!approval.suggest) return reply.code(409).send({ error: 'Dazu gibt es keinen Vorschlag mehr' })
+  const { suggest, ...rest } = approval
+  if (req.body?.accept) {
+    try {
+      addApprovalRule(suggest)
+    } catch (e) {
+      return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  run('UPDATE messages SET approval = ? WHERE id = ?', JSON.stringify({ ...rest, ...(req.body?.accept ? { ruleSaved: suggest } : {}) }), message.id)
+  return { ok: true }
+})
 
 /** Antwort auf eine Rückfrage (Antwortknöpfe) eines Bots; der Bot macht dann weiter. „dismiss“ schließt die Karte ohne Antwort. */
 app.post<{ Params: { id: string; messageId: string }; Body: { answers?: string[]; custom?: string; dismiss?: boolean } }>(

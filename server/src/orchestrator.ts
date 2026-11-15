@@ -13,7 +13,7 @@ import { INBOX, isImage, shareBotFiles, type Attachment } from './uploads.js'
 import { join } from 'node:path'
 import { allBots, dmChatOf, findBotByName } from './chats.js'
 import { allowWake, wakeBot } from './runs.js'
-import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, rememberModel } from './settings.js'
+import { approvalRules, getSetting, mailFitsRule, matchApprovalRule, matchExplicitRequest, rememberModel } from './settings.js'
 import { appServersFor, appToken } from './apps/store.js'
 import { describeAction, eventTitle, gmailAddress, runAction, type ApprovalAction } from './apps/google.js'
 import type { Question } from './questions.js'
@@ -63,6 +63,12 @@ export type RoundEvent =
   | { type: 'error'; botId?: string; message: string }
 
 /** Fehlermeldungen der CLIs in Alltagssprache. */
+/** So steht eine ausdrücklich verlangte Mail auf der Karte (statt einer Regel). */
+export const EXPLICIT_PREFIX = 'Von dir verlangt: '
+
+/** Text, wenn die KI auf eine Nachricht gar nichts zurückgab. */
+export const EMPTY_ANSWER = 'Keine Antwort erhalten.'
+
 export function friendlyError(message: string): string {
   if (/Code 13[47]|Code 139|ENOMEM|Resource temporarily unavailable/i.test(message))
     return 'Das KI-Programm ist abgestürzt, vermutlich war der Arbeitsrechner überlastet. Bitte gleich noch einmal versuchen.'
@@ -146,6 +152,8 @@ export async function runRound(opts: {
   replyTo?: string
   /** JSON {scheduledAt, reason}, wenn eine Routine verspätet startet. */
   late?: string
+  /** „Noch einmal“: Antwort auf das, was schon im Chat steht. */
+  retry?: boolean
 }): Promise<void> {
   const { chat, bots, content, userName, signal, emit } = opts
 
@@ -417,7 +425,13 @@ export async function runRound(opts: {
       const approvalTexts = [...markers.approvals, ...actions.approvals.map(describeAction)]
       // Freigabe-Regeln: Beruft sich der Bot bei jeder Aktion auf eine Regel, die wirklich so in den Einstellungen steht,
       // führt My Bot sie gleich aus und weckt ihn mit dem Ergebnis, statt Jonas zu fragen.
-      const autoRules = !markers.approvals.length && actions.approvals.length ? actions.approvals.map((a) => (a.regel ? matchApprovalRule(a.regel) : null)) : []
+      // Ausdrücklich verlangt: Eine Mail, die du in deiner Nachricht wörtlich in Auftrag gegeben hast, braucht keine Karte
+      const asked = turns === 1 && content && !opts.source ? content : ''
+      const explicitRule = (a: ApprovalAction) => {
+        const hit = a.type === 'mail' && a.ausdruecklich && asked ? matchExplicitRequest(a.ausdruecklich, asked) : null
+        return hit ? `${EXPLICIT_PREFIX}„${hit}“` : null
+      }
+      const autoRules = !markers.approvals.length && actions.approvals.length ? actions.approvals.map((a) => (a.regel ? matchApprovalRule(a.regel) : null) ?? explicitRule(a)) : []
       // Bei Mails muss die Regel auch zu den Empfängern passen (eigene Adresse oder in der Regel genannt)
       if (autoRules.length && autoRules.every(Boolean) && actions.approvals.some((a) => a.type === 'mail')) {
         const token = await appToken('gmail')
@@ -425,7 +439,7 @@ export async function runRound(opts: {
         actions.approvals.forEach((a, i) => {
           if (a.type !== 'mail') return
           const recipients = [a.mail.an, a.mail.cc ?? ''].join(',').split(',').filter((r) => r.trim())
-          if (!mailFitsRule(recipients, autoRules[i]!, own)) autoRules[i] = null
+          if (!mailFitsRule(recipients, autoRules[i]!.replace(EXPLICIT_PREFIX, ''), own)) autoRules[i] = null
         })
       }
       let autoApproval: { rule: string; result: string; content: string } | null = null
@@ -457,9 +471,14 @@ export async function runRound(opts: {
       }
       // Gestoppt, bevor der Bot etwas geschrieben hat: sagen, warum die Schritte rot sind
       if (signal.aborted && !markers.text && steps.length) markers.text = STOPPED
-      const messageId =
-        markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink
-          ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
+      const said = markers.text || steps.length || approval || autoApproval || question || shared.files.length || login || skillLink
+      // Kam auf deine Nachricht gar nichts zurück, nicht still bleiben: Zeile „Keine Antwort erhalten“ mit „Noch einmal“
+      // (wie ein Fehler nicht Teil des Prompts). Weckrufe und Rundgänge dürfen dagegen leer ausgehen.
+      const expected = turns === 1 && !signal.aborted && (!!content || !!opts.attachments?.length || !!opts.retry) && !opts.source?.startsWith('routine:')
+      const messageId = said
+        ? saveMessage(chat.id, 'bot', bot.id, markers.text, { steps, approval: approval ?? undefined, actions: actions.approvals, question, attachments: shared.files, login, skill: skillLink })
+        : expected
+          ? saveMessage(chat.id, 'bot', bot.id, EMPTY_ANSWER, { source: 'error' })
           : null
       // Automatisch erlaubt: Karte gleich als erledigt zeigen; der Bot erfährt danach das Ergebnis (Nachricht im Chat ausgeblendet).
       if (autoApproval && messageId) {

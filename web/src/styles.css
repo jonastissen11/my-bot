@@ -103,7 +103,7 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 
 /* ---------- Chat ---------- */
 .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; justify-content: center; align-items: center; padding: 14px 16px; pointer-events: none; background: linear-gradient(var(--bg) 40%, transparent); }
+.topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; justify-content: center; align-items: center; padding: 14px 16px; pointer-events: none; background: linear-gradient(var(--bg) 75%, transparent); }
 .topbar > * { pointer-events: auto; }
 .title-pill { display: flex; align-items: center; gap: 10px; background: #151516; border: 1px solid #343438; border-radius: 999px; padding: 6px 16px 6px 8px; }
 .title-pill:hover { background: #1c1c1e; }
@@ -133,7 +133,24 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 /* Breite Inhalte (Codeblöcke, Tabellen) dürfen die Blase nicht über den Rand drücken; sie scrollen in der Blase */
 .msg, .bubble-row, .bubble { min-width: 0; max-width: 100%; }
 .msg > *, .msg.bot.grouped > * { min-width: 0; }
-.bubble table { display: block; max-width: 100%; overflow-x: auto; }
+/* Tabellen aus Bot-Antworten: mit Linien, am Handy seitlich wischbar */
+.table-wrap { max-width: 100%; overflow-x: auto; margin: 8px 0; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 12px; }
+.table-wrap table { border-collapse: collapse; min-width: 100%; font-size: 13.5px; }
+.table-wrap th, .table-wrap td { padding: 7px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.table-wrap td { white-space: normal; min-width: 80px; }
+.table-wrap th { font-weight: 600; background: rgba(255, 255, 255, .04); }
+.table-wrap tr:last-child td { border-bottom: 0; }
+.bubble ul.contains-task-list { list-style: none; padding-left: 4px; }
+.bubble .task-list-item input { display: inline-block; width: auto; padding: 0; margin: 0 8px 0 0; vertical-align: -2px; accent-color: var(--accent); }
+.code-block { margin: 8px 0; border-radius: 12px; overflow: hidden; background: #141415; }
+.code-head { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px 5px 12px; font-size: 12px; color: var(--muted); background: rgba(255, 255, 255, .05); }
+.code-head button { background: none; border: 0; color: var(--muted); font: inherit; padding: 2px 6px; border-radius: 6px; }
+.code-head button:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+.code-block pre { margin: 0; border-radius: 0; }
+.tok-k { color: #c792ea; }
+.tok-s { color: #a5d6a7; }
+.tok-n { color: #f78c6c; }
+.tok-c { color: #7f848e; font-style: italic; }
 .msg.user .bubble { background: var(--chat-color, var(--bubble-user)); color: var(--chat-on, var(--text)); }
 .msg.user .bubble a { color: inherit; text-decoration: underline; }
 .bubble > :first-child { margin-top: 0; }
@@ -735,8 +752,9 @@ html.theme-apple .topbar::before, html.theme-apple .composer-wrap::before {
   content: ''; position: absolute; left: 0; right: 0; z-index: -1; pointer-events: none;
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
-html.theme-apple .topbar::before { top: 0; height: 130%; background: linear-gradient(rgba(0, 0, 0, .55), transparent);
-  -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+/* Name und Bild des Bots müssen lesbar bleiben: oben fast deckend, erst unter dem Namen weich auslaufend */
+html.theme-apple .topbar::before { top: 0; height: 125%; background: linear-gradient(var(--bg) 70%, transparent);
+  -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
 html.theme-apple .composer-wrap { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; }
 html.theme-apple .composer-wrap::before { bottom: 0; top: -24px; background: linear-gradient(transparent, rgba(0, 0, 0, .55));
   -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
@@ -997,3 +1015,32 @@ html.has-accent .unread { background: var(--accent); }
 html.has-accent .msg.bot .bubble a { color: var(--accent); }
 html.has-accent .segmented button.on { background: var(--accent); color: var(--accent-on); }
 .menu-title { padding: 6px 10px 4px; font-size: 12px; color: var(--muted); }
+
+/* Unter jeder Antwort: Kopieren, Vorlesen, Noch einmal, Uhrzeit (dezent, wie bei Grok Bot und ChatGPT) */
+.msg-actions { display: flex; align-items: center; gap: 2px; margin: 2px 0 0 4px; color: var(--muted); }
+.msg-actions button { background: none; border: 0; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.msg-actions button:hover, .msg-actions button.on { color: var(--text); background: var(--surface); }
+.msg-time { font-size: 11.5px; color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.user-time { align-self: flex-end; margin: 2px 6px 0 0; }
+.app:not(.mobile) .msg-actions { opacity: .55; transition: opacity .12s; }
+.app:not(.mobile) .msg:hover .msg-actions { opacity: 1; }
+.hover-actions button { display: inline-grid; place-items: center; }
+.error-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill-btn.small { padding: 4px 10px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+.rule-suggest { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
+
+/* Chatliste: Ungelesenes fett und hell, arbeitende Bots mit pulsierendem Ring um die Figur */
+.conv.is-unread .conv-title strong { font-weight: 700; }
+.conv.is-unread .conv-preview { color: var(--text); }
+.app.mobile .conv .unread { width: 11px; height: 11px; }
+.conv-avatar { position: relative; display: inline-grid; flex: none; border-radius: 50%; }
+.conv-avatar.working::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--accent); animation: working-ring 1.6s ease-in-out infinite; }
+@keyframes working-ring { 0%, 100% { opacity: .25; transform: scale(.96); } 50% { opacity: 1; transform: scale(1.02); } }
+.working-text { color: var(--accent); }
+.working-text i { font-style: normal; animation: working-dot 1.2s infinite; }
+.working-text i:nth-child(2) { animation-delay: .2s; }
+.working-text i:nth-child(3) { animation-delay: .4s; }
+@keyframes working-dot { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .conv-avatar.working::after, .working-text i { animation: none; opacity: 1; }
+}

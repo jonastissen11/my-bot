@@ -61,6 +61,10 @@ self.addEventListener('push', (event) => {
     data = { title: 'My Bot', body: event.data ? event.data.text() : '' }
   }
   const tag = data.approvalMessageId || data.chatId || undefined
+  // Zahl am App-Symbol (ungelesene Chats), wo das Gerät es kann (iPhone ab iOS 16.4 als Web-App)
+  if (typeof data.badge === 'number' && self.navigator.setAppBadge) {
+    ;(data.badge > 0 ? self.navigator.setAppBadge(data.badge) : self.navigator.clearAppBadge()).catch(() => {})
+  }
   event.waitUntil(
     self.registration.showNotification(data.title || 'My Bot', {
       body: data.body || '',

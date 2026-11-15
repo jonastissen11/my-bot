@@ -1,7 +1,7 @@
 import webpush from 'web-push'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DATA_DIR } from './db.js'
+import { DATA_DIR, db } from './db.js'
 import { getSetting, setSetting } from './settings.js'
 import type { Notice } from './events.js'
 
@@ -58,6 +58,9 @@ export function removeSubscription(endpoint: string): void {
 
 export const hasSubscription = (endpoint: string): boolean => read().some((s) => s.endpoint === endpoint)
 
+/** Anzahl ungelesener (nicht ausgeblendeter) Chats für die Zahl am App-Symbol. */
+export const unreadChats = (): number => (db.prepare('SELECT COUNT(*) AS n FROM chats WHERE unread = 1 AND hidden = 0').get() as { n: number }).n
+
 /** Schickt einen Hinweis an alle gekoppelten Geräte außer `skip` (dort ist die App offen); abgemeldete (410/404) werden vergessen. */
 export async function pushNotice(notice: Notice, skip: Set<string> = new Set()): Promise<void> {
   const subs = read().filter((s) => !skip.has(s.endpoint))
@@ -67,6 +70,8 @@ export async function pushNotice(notice: Notice, skip: Set<string> = new Set()):
     body: notice.body,
     chatId: notice.chatId,
     approvalMessageId: notice.approvalMessageId,
+    // Zahl am App-Symbol: ungelesene Chats (das Handy setzt sie auch, wenn die App zu ist)
+    badge: unreadChats(),
   })
   const dead: string[] = []
   await Promise.all(
