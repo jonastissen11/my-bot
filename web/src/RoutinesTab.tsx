@@ -132,7 +132,7 @@ function statusLine(r: Routine): string {
 }
 
 /** Details einer Routine nach dem Antippen in der Liste: Aufgabe, letzter Lauf, Aktionen. */
-function RoutineDetails(props: { routine: Routine; onClose: () => void; onRun: () => void; onEdit: () => void; onDelete: () => void }) {
+export function RoutineDetails(props: { routine: Routine; onClose: () => void; onRun: () => void; onEdit: () => void; onDelete: () => void }) {
   const r = props.routine
   const [started, setStarted] = useState(false)
   return (

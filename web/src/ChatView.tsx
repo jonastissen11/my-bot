@@ -14,7 +14,7 @@ import { PageView } from './PageView'
 import { ModelPicker } from './ModelPicker'
 import { RoutineDialog, RoutineIcon } from './RoutinesTab'
 import { useLongPress } from './mobile'
-import { MAX_SECONDS, canDictate, startRecording, type Recording } from './dictation'
+import { MAX_SECONDS, canDictate, isAudioFile, startRecording, transcribeFile, type Recording } from './dictation'
 import { Icon } from './icons'
 import { canSpeak, stopSpeaking, toggleSpeak } from './speak'
 
@@ -272,6 +272,10 @@ interface Pending {
   status: 'uploading' | 'ready' | 'error'
   id?: string
   error?: string
+  /** Sprachmemo oder Meeting-Aufnahme: daraus lässt sich eine Mitschrift machen */
+  audio?: File
+  /** Stand der Mitschrift, z. B. „Teil 2 von 5“ */
+  transcribing?: string
 }
 
 /** Dateien einer Nachricht: Bilder als Vorschau, alles andere als Dateikarte. Antippen öffnet die große Vorschau. */
@@ -397,6 +401,18 @@ export function activityText(step: Step): string {
       return 'arbeitet'
   }
 }
+
+/** Was bei einem Fehler des Bots weiterhilft: ein passender Knopf statt nur rotem Text. */
+export function errorHelp(text: string): { action?: 'settings' | 'details'; label?: string; retry: boolean } {
+  if (/nicht angemeldet|not logged in|authentication|401/i.test(text)) return { action: 'settings', label: 'Anmeldung prüfen', retry: true }
+  if (/Nutzungslimit|usage limit|rate limit|quota|429/i.test(text)) return { action: 'details', label: 'Anderes Modell wählen', retry: true }
+  if (/Arbeitsrechner|docker|container/i.test(text)) return { action: 'details', label: 'Arbeitsrechner ansehen', retry: true }
+  if (/existiert nicht mehr|Anbieter/i.test(text)) return { action: 'details', label: 'Modell wählen', retry: false }
+  return { retry: true }
+}
+
+/** Öffnet die Einstellungen (App.tsx hört darauf). */
+const openSettings = () => window.dispatchEvent(new CustomEvent('mybot:settings'))
 
 export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onToggleRight, onChanged, focus, memberKey, live = true, solo = false }: Props) {
   const [chat, setChat] = useState<ChatDetail | null>(null)
@@ -752,11 +768,29 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     for (const file of list) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`
       const previewUrl = file.type.startsWith('image/') && file.type !== 'image/svg+xml' ? URL.createObjectURL(file) : undefined
-      setFiles((fs) => [...fs, { key, name: file.name || 'Bild', size: file.size, previewUrl, status: 'uploading' }])
+      setFiles((fs) => [...fs, { key, name: file.name || 'Bild', size: file.size, previewUrl, status: 'uploading', ...(isAudioFile(file) ? { audio: file } : {}) }])
       api
         .upload(file)
         .then((a) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, status: 'ready', id: a.id, name: a.name } : f))))
         .catch((e: Error) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, status: 'error', error: e.message } : f))))
+    }
+  }
+
+  /** Aufnahme zu Mitschrift: Text erkennen, als .txt anhängen (statt der Aufnahme) und den Auftrag vorschlagen. */
+  const makeTranscript = async (p: Pending) => {
+    if (!p.audio || p.transcribing) return
+    const set = (patch: Partial<Pending>) => setFiles((fs) => fs.map((f) => (f.key === p.key ? { ...f, ...patch } : f)))
+    set({ transcribing: 'wird gelesen …' })
+    try {
+      const text = await transcribeFile(p.audio, (done, total) => set({ transcribing: total > 1 ? `Mitschrift: Teil ${Math.min(done + 1, total)} von ${total}` : 'Mitschrift läuft …' }))
+      const base = p.name.replace(/\.[^.]+$/, '')
+      const txt = new File([`Mitschrift: ${p.name}\n\n${text}\n`], `${base} – Mitschrift.txt`, { type: 'text/plain' })
+      removeFile(p)
+      addFiles([txt])
+      setInput((cur) => cur.trim() ? cur : `Hier die Mitschrift meiner Aufnahme „${p.name}“. Fass sie bitte zusammen: die wichtigsten Punkte, Entscheidungen und Aufgaben (wer macht was bis wann).`)
+    } catch (e) {
+      set({ transcribing: undefined })
+      setError(`Mitschrift nicht möglich: ${(e as Error).message}`)
     }
   }
 
@@ -910,10 +944,10 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   }
   const addTalk = (item: TalkItem) => talk.push(item)
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
-  const messages = chat.messages.filter((m) => !/^(answer|login|auto):/.test(m.source ?? ''))
+  const messages = chat.messages.filter((m) => !/^(answer|login|auto|lookup):/.test(m.source ?? ''))
   const byId = new Map([...(chat.quoted ?? []), ...chat.messages].map((m) => [m.id, m]))
   // „Noch einmal“ gibt es an der letzten Antwort, „Bearbeiten“ an deiner letzten eigenen Nachricht
-  const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|decision):/.test(m.source ?? '')
+  const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|lookup|decision):/.test(m.source ?? '')
   const lastMsg = chat.messages[chat.messages.length - 1]
   const retryId = !busy && lastMsg?.author === 'bot' && lastMsg.bot_id && (!lastMsg.source || lastMsg.source === 'error') && !parseApproval(lastMsg) && !parseQuestion(lastMsg) && !parseLogin(lastMsg) ? lastMsg.id : null
   const lastOwn = [...chat.messages].reverse().find(isOwn)
@@ -937,12 +971,25 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       push(
         <div key={m.id} className="error-line" id={`msg-${m.id}`}>
           <Icon name="alert" size={14} />
-          <span>{m.content === EMPTY_ANSWER ? `${who}: Keine Antwort erhalten.` : `${who} konnte nicht antworten: ${m.content}`}</span>
-          {retryId === m.id && (
-            <button className="pill-btn small" onClick={() => retry(m)}>
-              <Icon name="retry" size={14} /> Noch einmal
-            </button>
-          )}
+          <span className="grow">{m.content === EMPTY_ANSWER ? `${who}: Keine Antwort erhalten.` : `${who} konnte nicht antworten: ${m.content}`}</span>
+          {(() => {
+            const help = errorHelp(m.content)
+            return (
+              <>
+                {help.action === 'settings' && (
+                  <button className="pill-btn small" onClick={openSettings}>{help.label}</button>
+                )}
+                {help.action === 'details' && !rightOpen && !solo && (
+                  <button className="pill-btn small" onClick={onToggleRight}>{help.label}</button>
+                )}
+                {retryId === m.id && help.retry && (
+                  <button className="pill-btn small" onClick={() => retry(m)}>
+                    <Icon name="retry" size={14} /> Noch einmal
+                  </button>
+                )}
+              </>
+            )
+          })()}
         </div>,
       )
       return
@@ -1253,7 +1300,15 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
               </>,
             )}
           {notes.map((n, i) => <div key={i} className="status-line">{n}</div>)}
-          {error && <div className="banner">{error}</div>}
+          {error && (
+            <div className="banner banner-action">
+              <span className="grow">{error}</span>
+              {/fetch|network|netzwerk|verbindung|timeout|502|503|504/i.test(error) && (
+                <button className="pill-btn small" onClick={() => { setError(''); load() }}><Icon name="retry" size={14} /> Noch einmal</button>
+              )}
+              <button className="icon" aria-label="Schließen" onClick={() => setError('')}><Icon name="close" size={14} /></button>
+            </div>
+          )}
           <div ref={bottom} />
         </div>
       </div>
@@ -1316,10 +1371,14 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
           <div className="pending-files">
             {files.map((f) => (
               <div key={f.key} className={`pending ${f.status}`} title={f.error ?? f.name}>
-                {f.previewUrl ? <img src={f.previewUrl} alt="" /> : <span className="att-icon"><Icon name="file" size={18} /></span>}
+                {f.previewUrl ? <img src={f.previewUrl} alt="" /> : <span className="att-icon"><Icon name={f.audio ? 'speaker' : 'file'} size={18} /></span>}
                 <span className="att-name">{f.name}</span>
-                <span className="muted">{f.status === 'uploading' ? 'lädt …' : f.status === 'error' ? f.error : formatBytes(f.size)}</span>
-                <button className="icon" onClick={() => removeFile(f)} title="Entfernen"><Icon name="close" size={14} /></button>
+                <span className="muted">{f.transcribing ?? (f.status === 'uploading' ? 'lädt …' : f.status === 'error' ? f.error : formatBytes(f.size))}</span>
+                {f.audio && !f.transcribing && (
+                  <button type="button" className="pill-btn small" onClick={() => makeTranscript(f)} title="Mitschrift und Zusammenfassung vom Bot">Mitschrift</button>
+                )}
+                {f.transcribing && <span className="spinner" />}
+                <button className="icon" onClick={() => removeFile(f)} title="Entfernen" disabled={!!f.transcribing}><Icon name="close" size={14} /></button>
               </div>
             ))}
           </div>

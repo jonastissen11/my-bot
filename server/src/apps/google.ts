@@ -14,6 +14,8 @@ const script = readFileSync(SCRIPT_PATH, 'utf8')
 const lib = createRequire(import.meta.url)('./google-mcp.cjs') as {
   buildMime: (mail: Mail) => string
   sendMail: (token: string, mail: Mail, base?: string) => Promise<string>
+  forwardMail: (token: string, mail: Mail, base?: string) => Promise<string>
+  buildForward: (raw: Buffer, mail: Mail) => Buffer
   googleApi: (token: string, base?: string) => (method: string, url: string, opts?: { query?: Record<string, unknown> }) => Promise<any>
 }
 
@@ -73,6 +75,10 @@ export interface Mail {
   cc?: string
   /** id der Mail, auf die geantwortet wird (gleicher Verlauf) */
   antwort_auf?: string
+  /** id der Mail, die weitergeleitet wird (mit Formatierung, Bildern und Anhängen) */
+  weiterleiten?: string
+  /** Für die Karte: von wem und wann die weitergeleitete Mail ist (holt My Bot selbst) */
+  original?: string
 }
 
 export type ApprovalAction = ({ type: 'mail'; mail: Mail } | { type: 'termin_loeschen'; id: string; kalender?: string; titel: string }) & {
@@ -84,6 +90,16 @@ export type ApprovalAction = ({ type: 'mail'; mail: Mail } | { type: 'termin_loe
 
 /** So erscheint eine Aktion auf der Freigabe-Karte: genau das, was passieren wird. */
 export function describeAction(a: ApprovalAction): string {
+  if (a.type === 'mail' && a.mail.weiterleiten) {
+    const m = a.mail
+    return [
+      `Mail weiterleiten an ${m.an}`,
+      ...(m.cc ? [`Cc: ${m.cc}`] : []),
+      `Betreff: ${m.betreff || 'Fwd: (Originalmail)'}`,
+      `Weitergeleitet: ${m.original || `Mail ${m.weiterleiten}`}, mit Formatierung und Anhängen`,
+      ...(m.text ? ['', m.text] : []),
+    ].join('\n')
+  }
   if (a.type === 'mail') {
     const m = a.mail
     return [
@@ -109,6 +125,22 @@ export async function eventTitle(token: string, id: string, kalender?: string): 
   }
 }
 
+/** Betreff und Absender der Mail, die weitergeleitet werden soll (für die Freigabe-Karte). */
+export async function forwardInfo(token: string, id: string): Promise<{ subject: string; original: string } | null> {
+  try {
+    const msg = await lib.googleApi(token, apiBase())('GET', `/gmail/v1/users/me/messages/${encodeURIComponent(id)}`, { query: { format: 'metadata', metadataHeaders: ['From', 'Subject', 'Date'] } })
+    const h = (name: string) => ((msg.payload?.headers ?? []) as { name: string; value: string }[]).find((x) => x.name.toLowerCase() === name.toLowerCase())?.value ?? ''
+    const date = h('Date') ? new Date(h('Date')) : null
+    const subject = h('Subject')
+    return {
+      subject: /^(fwd?|wg):/i.test(subject) ? subject : `Fwd: ${subject}`,
+      original: `Mail von ${h('From') || 'unbekannt'}${date && !Number.isNaN(date.getTime()) ? ` vom ${date.toLocaleDateString('de-DE')}` : ''} („${subject || 'ohne Betreff'}“)`,
+    }
+  } catch {
+    return null
+  }
+}
+
 /** Führt eine freigegebene Aktion aus und liefert eine kurze Rückmeldung für den Bot. */
 /** Adresse des verbundenen Gmail-Kontos (für Freigabe-Regeln wie „Mails an mich selbst“); null, wenn unbekannt. */
 export async function gmailAddress(token: string): Promise<string | null> {
@@ -126,6 +158,10 @@ export async function runAction(a: ApprovalAction, token: (appId: string) => Pro
   if (!t) return { ok: false, text: `Nicht möglich: ${appId === 'gmail' ? 'Gmail' : 'Google Kalender'} ist nicht (mehr) verbunden.` }
   try {
     if (a.type === 'mail') {
+      if (a.mail.weiterleiten) {
+        await lib.forwardMail(t, a.mail, apiBase())
+        return { ok: true, text: `Mail ist an ${a.mail.an} weitergeleitet.` }
+      }
       await lib.sendMail(t, a.mail, apiBase())
       return { ok: true, text: `Mail an ${a.mail.an} ist gesendet.` }
     }
@@ -138,6 +174,7 @@ export async function runAction(a: ApprovalAction, token: (appId: string) => Pro
 }
 
 export const buildMime = (mail: Mail) => lib.buildMime(mail)
+export const buildForward = (raw: Buffer, mail: Mail) => lib.buildForward(raw, mail)
 
 /** Google-API mit einem Zugangstoken (für die Wächter in triggers.ts). */
 export const googleApiFor = (token: string) => lib.googleApi(token, apiBase())

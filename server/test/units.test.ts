@@ -471,7 +471,7 @@ describe('My-Bot-Werkzeuge', async () => {
       { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merken', arguments: {} } },
     ])
     assert.equal(init.result.serverInfo.name, 'mybot')
-    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'vergessen', 'routine_anlegen', 'seite_speichern', 'skill_speichern', 'profil_speichern', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
+    assert.deepEqual(list.result.tools.map((t: any) => t.name), ['teammate_beauftragen', 'teammate_informieren', 'merken', 'vergessen', 'routine_anlegen', 'verlauf_durchsuchen', 'seite_speichern', 'skill_speichern', 'profil_speichern', 'frage_stellen', 'datei_zeigen', 'freigabe_anfragen'])
     assert.match(ok.result.content[0].text, /Auftrag an Mila ist unterwegs/)
     assert.equal(bad.result.isError, true)
     assert.match(bad.result.content[0].text, /Möglich: Mila/)

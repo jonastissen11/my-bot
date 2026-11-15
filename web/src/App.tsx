@@ -18,6 +18,7 @@ import { SearchPalette } from './SearchPalette'
 import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { TodayView, dayRange } from './Today'
+import { RoutinePlan } from './RoutinePlan'
 
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
 const SettingsDialog = lazy(() => import('./Dialogs').then((m) => ({ default: m.SettingsDialog })))
@@ -42,6 +43,8 @@ export function App() {
   const mobile = useIsMobile()
   // Am Handy ist immer nur eine Spalte zu sehen: die Liste oder der Chat
   const [mobileChat, setMobileChat] = useState(false)
+  /** Was ohne offenen Chat zu sehen ist: Startseite „Heute“ oder der Wochenplan der Routinen */
+  const [home, setHome] = useState<'today' | 'routines'>('today')
   const [bots, setBots] = useState<Bot[]>([])
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [sections, setSections] = useState<Section[]>([])
@@ -229,6 +232,30 @@ export function App() {
       return !open
     })
 
+  // Arbeitest du am Computer, piepst das Handy erst später (Server: events.ts). Höchstens alle 30 Sekunden melden.
+  useEffect(() => {
+    if (mobile || auth !== 'ok') return
+    let last = 0
+    const ping = () => {
+      if (Date.now() - last < 30_000) return
+      last = Date.now()
+      api.activity().catch(() => {})
+    }
+    window.addEventListener('keydown', ping)
+    window.addEventListener('pointerdown', ping)
+    return () => {
+      window.removeEventListener('keydown', ping)
+      window.removeEventListener('pointerdown', ping)
+    }
+  }, [mobile, auth])
+
+  // Ein Knopf im Chat (z. B. „Anmeldung prüfen“ bei einem Fehler) öffnet die Einstellungen
+  useEffect(() => {
+    const open = () => setDialog({ type: 'settings' })
+    window.addEventListener('mybot:settings', open)
+    return () => window.removeEventListener('mybot:settings', open)
+  }, [])
+
   const active = conversations.find((c) => c.id === activeId)
   // Beim ersten Laden eine gemerkte, inzwischen gelöschte Unterhaltung nicht anzeigen.
   useEffect(() => {
@@ -312,10 +339,18 @@ export function App() {
         onToday={() => {
           select(null)
           setPair(null)
+          setHome('today')
           if (mobile) setMobileChat(true)
         }}
         todayCount={todayCount}
-        todayActive={!active && !pair && (!mobile || mobileChat)}
+        todayActive={home === 'today' && !active && !pair && (!mobile || mobileChat)}
+        onRoutines={() => {
+          select(null)
+          setPair(null)
+          setHome('routines')
+          if (mobile) setMobileChat(true)
+        }}
+        routinesActive={home === 'routines' && !active && !pair && (!mobile || mobileChat)}
       />
 
       <main>
@@ -324,6 +359,14 @@ export function App() {
           <PairView a={pair.a} b={pair.b} bots={bots} revision={revision} onClose={() => setPair(null)} />
         ) : active ? (
           <ChatView key={active.id} chatId={active.id} focus={focus?.chatId === active.id ? focus : undefined} allBots={bots} onOpenPair={(x, y) => setPair({ a: x, b: y })} onBack={mobile ? () => setMobileChat(false) : undefined} rightOpen={rightOpen} onToggleRight={toggleRight} onChanged={reload} memberKey={active.botIds.join(',')} live={!mobile || mobileChat} />
+        ) : conversations.length && home === 'routines' ? (
+          <RoutinePlan
+            bots={bots}
+            revision={revision}
+            chatOf={(botId) => conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id}
+            onOpenChat={select}
+            onBack={mobile ? () => setMobileChat(false) : undefined}
+          />
         ) : conversations.length ? (
           <TodayView
             bots={bots}

@@ -316,3 +316,70 @@ async function toWav(samples: Samples, rate: number): Promise<Blob> {
   pcm.forEach((v, i) => out.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 0x7fff, true))
   return new Blob([out], { type: 'audio/wav' })
 }
+
+// ---------- Aufnahme zu Mitschrift ----------
+
+/** Sprachmemos und Meeting-Aufnahmen, die der Browser selbst lesen kann. */
+export const isAudioFile = (f: { name: string; type: string }) => f.type.startsWith('audio/') || /\.(m4a|mp3|wav|aac|ogg|oga|opus|flac|caf|webm)$/i.test(f.name)
+/** Längere Aufnahmen passen am Handy oft nicht in den Speicher. */
+export const MAX_FILE_MINUTES = 90
+/** So lang wird ein Stück, das am Stück an die Spracherkennung geht (der Server nimmt höchstens 5 Minuten). */
+const FILE_CHUNK_SECONDS = 4.5 * 60
+
+/**
+ * Macht aus einer Audiodatei eine Mitschrift: Der Browser wandelt sie in 16 kHz mono um (kein ffmpeg nötig), teilt sie an
+ * Sprechpausen in Stücke von gut 4 Minuten und schickt sie nacheinander an dieselbe Spracherkennung wie das Diktat.
+ * Jedes Stück wird ein Absatz. `onProgress(fertig, gesamt)` meldet den Stand.
+ */
+export async function transcribeFile(file: File, onProgress: (done: number, total: number) => void, signal?: AbortSignal): Promise<string> {
+  const data = await file.arrayBuffer()
+  // decodeAudioData rechnet gleich auf die Abtastrate des Kontexts um (hier 16 kHz)
+  const decoder = new OfflineAudioContext(1, 1, RATE)
+  let audio: AudioBuffer
+  try {
+    audio = await decoder.decodeAudioData(data)
+  } catch {
+    throw new Error('Dieses Audioformat kann der Browser nicht lesen. Versuch es mit m4a, mp3 oder wav.')
+  }
+  if (audio.duration > MAX_FILE_MINUTES * 60) throw new Error(`Die Aufnahme ist länger als ${MAX_FILE_MINUTES} Minuten. Teile sie bitte auf.`)
+  const mono = new Float32Array(audio.length)
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const ch = audio.getChannelData(c)
+    for (let i = 0; i < ch.length; i++) mono[i] += ch[i] / audio.numberOfChannels
+  }
+
+  // An Sprechpausen schneiden, dann zu Stücken von gut 4 Minuten zusammenfassen
+  const segmenter = new Segmenter(RATE)
+  const pieces: Samples[] = []
+  for (let at = 0; at < mono.length; at += 4096) {
+    const piece = segmenter.push(mono.subarray(at, Math.min(at + 4096, mono.length)))
+    if (piece) pieces.push(piece)
+  }
+  const rest = segmenter.finish(pieces.length === 0)
+  if (rest) pieces.push(rest)
+  if (!pieces.length) throw new Error('In der Aufnahme ist keine Sprache zu hören.')
+  const chunks: Samples[][] = [[]]
+  let length = 0
+  for (const p of pieces) {
+    if (length + p.length > FILE_CHUNK_SECONDS * RATE && chunks[chunks.length - 1].length) {
+      chunks.push([])
+      length = 0
+    }
+    chunks[chunks.length - 1].push(p)
+    length += p.length
+  }
+
+  const gap = new Float32Array(Math.round(0.4 * RATE))
+  const texts: string[] = []
+  onProgress(0, chunks.length)
+  for (const [i, chunk] of chunks.entries()) {
+    if (signal?.aborted) throw new Error('abgebrochen')
+    const samples = concat(chunk.flatMap((p, j) => (j ? [gap, p] : [p])) as Samples[])
+    const wav = await toWav(samples, RATE)
+    const before = texts.join(' ')
+    const text = await api.dictate(wav, before.length > 200 ? before.slice(-200).replace(/^\S*\s/, '') : before)
+    if (text) texts.push(text)
+    onProgress(i + 1, chunks.length)
+  }
+  return texts.join('\n\n')
+}

@@ -31,6 +31,25 @@ export function trackUi(delta: 1 | -1, pushEndpoint?: string): void {
 /** Geräte, deren App gerade offen ist: Sie zeigen den Hinweis selbst und bekommen keinen Push. */
 export const openPushEndpoints = (): Set<string> => new Set(openPushClients.keys())
 
+// Hinweis nur am benutzten Gerät: Arbeitest du gerade am Computer (getippt oder geklickt in den letzten zwei Minuten),
+// piepst das Handy erst nach einer Minute, und gar nicht, wenn du den Chat inzwischen am Computer geöffnet hast.
+export const DESKTOP_ACTIVE_MS = 2 * 60_000
+export const PHONE_DELAY_MS = 60_000
+let desktopActiveAt = 0
+export const noteDesktopActivity = (now = Date.now()) => void (desktopActiveAt = now)
+export const desktopActive = (now = Date.now()) => now - desktopActiveAt < DESKTOP_ACTIVE_MS
+
+/** Ist der Chat inzwischen gelesen (am Computer geöffnet)? Dann braucht das Handy keinen Hinweis mehr. */
+async function stillUnread(chatId: string): Promise<boolean> {
+  try {
+    const { db } = await import('./db.js')
+    const row = db.prepare('SELECT unread FROM chats WHERE id = ?').get(chatId) as { unread: number } | undefined
+    return !row || row.unread === 1
+  } catch {
+    return true
+  }
+}
+
 /** Windows-Toast über PowerShell, nur wenn gerade keine Oberfläche offen ist. Text geht über Umgebungsvariablen, nie in den Skripttext. */
 function desktopToast(title: string, body: string): void {
   if (process.platform !== 'win32') return
@@ -55,7 +74,10 @@ export function notify(notice: Notice): void {
   // Push aufs Handy an jedes Gerät, dessen App gerade nicht offen ist, auch wenn z. B. am PC die Oberfläche läuft
   // (früher kam dann gar kein Push). push.ts wird erst hier geladen, damit Tests ohne Datenbank/Schlüssel auskommen.
   const skip = openPushEndpoints()
-  void import('./push.js').then((m) => m.pushNotice(notice, skip)).catch(() => {})
+  const push = () => void import('./push.js').then((m) => m.pushNotice(notice, skip)).catch(() => {})
+  if (desktopActive() && uiConnected()) {
+    setTimeout(() => void stillUnread(notice.chatId).then((unread) => unread && push()), PHONE_DELAY_MS).unref?.()
+  } else push()
   if (!uiConnected()) {
     desktopToast(notice.title, notice.body)
     // und an die native iPhone-App (Apple Push, nur wenn ein Schlüssel eingerichtet ist)
