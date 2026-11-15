@@ -66,16 +66,40 @@ export const discoveredClaudeModels = (): string[] => {
   }
 }
 
+/** „claude-sonnet-5-5“ → { family: 'sonnet', version: 505 } zum Vergleichen. */
+const parts = (id: string) => {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?/.exec(id)
+  return m ? { family: m[1], version: Number(m[2]) * 100 + Number(m[3] ?? 0) } : null
+}
+
+/**
+ * Veraltetes ausblenden: Pro Familie (Sonnet, Opus, Haiku, Fable) nur die neueste Version zeigen.
+ * Ältere bleiben, solange ein Bot sie noch benutzt, damit seine Auswahl nicht leer aussieht.
+ */
+export function currentClaudeModels(ids: string[], inUse: string[] = []): string[] {
+  const newest = new Map<string, number>()
+  for (const id of ids) {
+    const p = parts(id)
+    if (p && p.version > (newest.get(p.family) ?? -1)) newest.set(p.family, p.version)
+  }
+  return [...new Set(ids)].filter((id) => {
+    const p = parts(id)
+    return !p || p.version === newest.get(p.family) || inUse.includes(id)
+  })
+}
+
 export const claudeProvider: Provider = {
   id: 'claude',
   label: 'Claude',
   async models() {
-    return [
-      // Neu entdeckte zuerst: sie sind die neuesten
-      ...discoveredClaudeModels().filter((id) => !CLAUDE_MODELS.includes(id)).map((id) => ({ id, label: `${claudeModelName(id)} (neu)` })),
-      ...CLAUDE_MODELS.map((id) => ({ id, label: claudeModelName(id) })),
-      { id: CLAUDE_EXTRA_PAID, label: 'Claude Fable 5.1 (nur mit Zusatz-Guthaben)' },
-    ]
+    const { db } = await import('../db.js')
+    const inUse = (db.prepare("SELECT DISTINCT model FROM bots WHERE provider = 'claude'").all() as { model: string }[]).map((r) => r.model)
+    const discovered = discoveredClaudeModels().filter((id) => !CLAUDE_MODELS.includes(id))
+    const shown = currentClaudeModels([...discovered, ...CLAUDE_MODELS, CLAUDE_EXTRA_PAID], inUse)
+    return shown.map((id) => ({
+      id,
+      label: `${claudeModelName(id)}${discovered.includes(id) ? ' (neu)' : ''}${id === CLAUDE_EXTRA_PAID ? ' (nur mit Zusatz-Guthaben)' : ''}`,
+    }))
   },
 
   resumable: true,

@@ -31,13 +31,4 @@ interface Window {
       openChat: (chatId: string) => void
     }
   }
-  /** Wird von der nativen iPhone-App (ios/) vor dem Laden angelegt, siehe iosApp.ts. */
-  mybotIos?: {
-    version: string
-    /** Apple Push geht nur, wenn die App mit bezahltem Apple-Entwicklerkonto gebaut wurde. */
-    pushAvailable?: boolean
-    /** Geräte-Kennzeichen für Apple Push, sobald Hinweise erlaubt sind. */
-    push?: { token: string; environment: 'production' | 'sandbox' }
-  }
-  webkit?: { messageHandlers?: { mybot?: { postMessage: (message: unknown) => void } } }
 }

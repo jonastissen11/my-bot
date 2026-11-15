@@ -4,6 +4,12 @@ import { spawn } from 'node:child_process'
 /** Server-weite Ereignisse für die Oberfläche (Seitenleiste neu laden, Benachrichtigungen). */
 export const bus = new EventEmitter()
 bus.setMaxListeners(50)
+// Woher kommt eine „MaxListenersExceeded“-Warnung? Ins Protokoll schreiben, welche Zuhörer sich gerade sammeln.
+process.on('warning', (w) => {
+  if (w.name !== 'MaxListenersExceededWarning') return
+  const counts = bus.eventNames().map((e) => `${String(e)}=${bus.listenerCount(e)}`).join(', ')
+  console.warn(`[My Bot] ${w.message} | Ereignis-Bus: ${counts}\n${w.stack?.split('\n').slice(1, 6).join('\n') ?? ''}`)
+})
 
 export interface Notice {
   title: string
@@ -81,6 +87,5 @@ export function notify(notice: Notice): void {
   if (!uiConnected()) {
     desktopToast(notice.title, notice.body)
     // und an die native iPhone-App (Apple Push, nur wenn ein Schlüssel eingerichtet ist)
-    void import('./apns.js').then((m) => m.apnsNotice(notice)).catch(() => {})
   }
 }

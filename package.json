@@ -13,9 +13,13 @@
     "test": "node --import tsx --test server/test/*.test.ts",
     "smoke": "node scripts/smoke.mjs",
     "desktop": "npm run build -w web && npm run start -w desktop",
-    "desktop:dist": "npm run build -w web && npm run dist -w desktop"
+    "desktop:dist": "npm run build -w web && npm run dist -w desktop",
+    "lint": "biome lint",
+    "test:ui": "node scripts/ui-test.mjs"
   },
   "devDependencies": {
-    "concurrently": "^10.0.5"
+    "@biomejs/biome": "^2.6.7",
+    "concurrently": "^10.0.5",
+    "playwright": "^1.63.0"
   }
 }

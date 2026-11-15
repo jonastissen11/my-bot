@@ -1408,3 +1408,11 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .storage-bar.warn span { background: #e5484d; }
 .session-list { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .session-list li { display: flex; align-items: center; gap: 6px; }
+.limits-row { flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 8px; }
+.limits-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+
+/* Bedienung mit Tastatur: sichtbarer Fokus überall; Bewegung aus, wenn das Gerät „Bewegung reduzieren“ verlangt */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

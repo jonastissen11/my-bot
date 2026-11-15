@@ -273,8 +273,8 @@ export function Sidebar(p: Props) {
             {p.todayCount > 0 && <span className="unread rail-badge" />}
           </button>
           <button className={`rail-btn ${p.routinesActive ? 'active' : ''}`} title="Routinen" onClick={p.onRoutines}><RoutineIcon size={18} /></button>
-          <button className="rail-btn" title="Suchen (Strg+K)" onClick={p.onSearch}><Icon name="search" size={18} /></button>
-          <button className="rail-btn" title="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
+          <button className="rail-btn" title="Suchen (Strg+K)" aria-label="Suchen" onClick={p.onSearch}><Icon name="search" size={18} /></button>
+          <button className="rail-btn" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
           <button className="rail-btn" title="Apps verbinden" onClick={p.onOpenConnections}><StoreIcon /></button>
           <button className="me" title="Einstellungen" aria-label="Einstellungen" onClick={accountMenu}>
             <SettingsIcon size={38} />
@@ -389,8 +389,8 @@ export function Sidebar(p: Props) {
           {p.onToggleNarrow && (
             <button className="circle" title="Seitenleiste einklappen (Strg+B)" onClick={p.onToggleNarrow}><SidebarIcon /></button>
           )}
-          <button className="circle" title="Suchen (Strg+K)" onClick={p.onSearch}><Icon name="search" size={18} /></button>
-          <button className="circle" title="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
+          <button className="circle" title="Suchen (Strg+K)" aria-label="Suchen" onClick={p.onSearch}><Icon name="search" size={18} /></button>
+          <button className="circle" title="Neuer Chat" aria-label="Neuer Chat" onClick={p.onNewChat}><Icon name="plus" size={18} /></button>
         </div>
       )}
 

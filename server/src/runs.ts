@@ -175,7 +175,6 @@ export function startRound(opts: {
   runs.set(chat.id, run)
   storeRunning()
 
-  let botMessages = 0
   let lastBot = ''
   let lastBotId = ''
   let approvalMessageId = ''
@@ -208,7 +207,6 @@ export function startRound(opts: {
       case 'turn_done':
         run.speaker = null
         if (e.messageId) {
-          botMessages++
           lastMessageId = e.messageId
           const row = db.prepare('SELECT content FROM messages WHERE id = ?').get(e.messageId) as { content: string } | undefined
           if (row?.content.trim()) visibleMessages++

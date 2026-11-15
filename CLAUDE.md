@@ -11,16 +11,15 @@
 ## Arbeitsweise im Repo
 
 - Nicht direkt auf `main` arbeiten: neuer Branch pro Thema, dann Pull Request, den Jonas mergt.
-- Vor jedem Push: `npm test` und `npm run build` (baut die Oberfläche und prüft die Server-Typen).
+- Vor jedem Push: `npm test`, `npm run build` (baut die Oberfläche und prüft die Server-Typen) und `npm run lint` (Stil-Prüfer). GitHub prüft dasselbe bei jedem Pull Request automatisch.
 - Commit-Nachrichten, Code-Kommentare und Doku auf Deutsch, im Stil des vorhandenen Codes.
-- Offene Wünsche und Pläne stehen in der **Roadmap** in `README.md`; nach einem fertigen Feature dort abhaken.
+- Offene Wünsche und Pläne stehen in der **Roadmap** in `README.md`; nach einem fertigen Feature dort abhaken (Zahl erhöhen) und die Details in `docs/verlauf.md` eintragen.
 
 ## Projekt in Kürze
 
 - `server/` – Fastify-API (TypeScript), SQLite, steuert die CLIs `claude` und `codex` (Jonas' Abos, keine API-Keys)
 - `web/` – React-Oberfläche (Vite), auch als Handy-App (PWA)
 - `desktop/` – Windows-App (Electron), optional als Client eines entfernten Servers
-- `ios/` – native iPhone-App (Swift, Hülle um die Web-App), Anleitung in `docs/ios.md`; gebaut wird bei GitHub, nicht hier. Jonas zahlt nicht für ein Apple-Entwicklerkonto: Installation per AltStore, keine Hinweise aus der App
 - `computer/` – Docker-Arbeitsrechner der Bots
 - `docs/omarchy.md` – Betrieb auf Jonas' Heimserver (Omarchy/Arch Linux, Tailscale)
 

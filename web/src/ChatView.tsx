@@ -1404,7 +1404,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             <span className="grow">
               <Icon name="pen" size={14} /> Nachricht bearbeiten <span className="muted">· Senden schickt sie neu, die Antworten darauf werden ersetzt</span>
             </span>
-            <button className="icon" title="Nicht bearbeiten" onClick={cancelEdit}><Icon name="close" size={14} /></button>
+            <button className="icon" title="Nicht bearbeiten" aria-label="Nicht bearbeiten" onClick={cancelEdit}><Icon name="close" size={14} /></button>
           </div>
         )}
         {replyTo && (
@@ -1512,9 +1512,9 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
             </button>
           )}
           {busy && !input.trim() && readyIds.length === 0 ? (
-            <button type="button" className="send stop" title="Stoppen" onClick={() => api.stop(chatId)}><Icon name="stop" size={15} /></button>
+            <button type="button" className="send stop" title="Stoppen" aria-label="Stoppen" onClick={() => api.stop(chatId)}><Icon name="stop" size={15} /></button>
           ) : (
-            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : busy ? 'Als Nachtrag senden' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}><Icon name="send" size={18} /></button>
+            <button type="submit" className="send" title={uploading ? 'Dateien werden noch hochgeladen' : busy ? 'Als Nachtrag senden' : 'Senden'} aria-label={busy ? 'Als Nachtrag senden' : 'Senden'} disabled={(!input.trim() && readyIds.length === 0) || uploading}><Icon name="send" size={18} /></button>
           )}
         </form>
       </div>

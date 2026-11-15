@@ -58,7 +58,7 @@ export function LoginScreen({ onLogin }: { onLogin: (credentials: Credentials) =
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const google = useGoogleEnabled()
-  const desktop = !!window.mybotDesktop || !!window.mybotIos
+  const desktop = !!window.mybotDesktop
 
   // Im Browser geht es direkt zu Google und zurück. Die Desktop- und die iPhone-App können Google nicht im eigenen Fenster zeigen: Sie öffnen den
   // normalen Browser, der nach der Anmeldung einen 6-stelligen Code anzeigt, den man hier eingibt.

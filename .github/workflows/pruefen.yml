@@ -1,0 +1,42 @@
+# Prüft jeden Pull Request automatisch: Tests (npm test), Bau der Oberfläche und Typen des Servers (npm run build),
+# den Stil-Prüfer (npm run lint) und klickt die Oberfläche im Browser durch (npm run test:ui). Kostenlos bei GitHub; das Ergebnis steht im Pull Request als grüner Haken oder rotes Kreuz.
+name: Prüfen
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Pakete installieren
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Stil-Prüfer
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Bauen
+        run: npm run build
+
+      - name: Browser für die Klick-Tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Klick-Tests der Oberfläche
+        run: npm run test:ui

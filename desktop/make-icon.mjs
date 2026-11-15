@@ -3,7 +3,6 @@
 //   web/public/icon-192.png, icon-512.png   Web-App (transparent)
 //   web/public/icon-maskable-512.png   für runde/abgerundete Ausschnitte (Android), mit Rand und dunklem Grund
 //   web/public/apple-touch-icon.png    iPhone-Home-Bildschirm (180, dunkler Grund, iOS rundet selbst ab)
-//   ios/MyBot/Assets.xcassets/AppIcon.appiconset/icon-1024.png   iPhone-App (1024, dunkler Grund, ohne Alphakanal, sonst lehnt Apple es ab)
 // Aufruf: node make-icon.mjs
 import { deflateSync } from 'node:zlib'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -104,7 +103,6 @@ const icons = [
   ['web/public/icon-512.png', 512, {}],
   ['web/public/icon-maskable-512.png', 512, { scale: 0.68, background: DARK }],
   ['web/public/apple-touch-icon.png', 180, { scale: 0.86, background: DARK }],
-  ['ios/MyBot/Assets.xcassets/AppIcon.appiconset/icon-1024.png', 1024, { scale: 0.86, background: DARK, opaque: true }],
 ]
 for (const [file, size, options] of icons) {
   const target = join(root, file)

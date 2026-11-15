@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** Datenordner; für Tests per MYBOT_DATA_DIR umleitbar. */
@@ -100,6 +100,62 @@ UPDATE bots SET model = 'claude-sonnet-5-5' WHERE provider = 'claude' AND model 
 UPDATE bots SET model = 'claude-opus-5-5' WHERE provider = 'claude' AND model = 'opus';
 UPDATE bots SET model = 'claude-haiku-4-5' WHERE provider = 'claude' AND model = 'haiku';
 `)
+
+// ---------- Nummerierte Datenbank-Schritte ----------
+// Neue Spalten oben (addColumn) sind harmlos und dürfen bleiben. Größere Umbauten (Daten umschreiben, Tabellen ersetzen)
+// kommen ab jetzt als nummerierter Schritt hierher: Jeder läuft genau einmal (Stand in PRAGMA user_version), in einer
+// Transaktion, und vorher legt My Bot eine Kopie der Datenbank an (data/db-backups/vor-schritt-N.db).
+
+export interface Migration {
+  /** Fortlaufende Nummer ab 1, nie ändern oder wiederverwenden */
+  version: number
+  /** Kurz, was der Schritt tut (fürs Protokoll) */
+  name: string
+  run: (database: DatabaseSync) => void
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'Index für Nachrichten mit Herkunft (Suche, Heute, Verlauf)',
+    run: (d) => d.exec('CREATE INDEX IF NOT EXISTS messages_source ON messages(source) WHERE source IS NOT NULL'),
+  },
+]
+
+export const schemaVersion = (database: DatabaseSync = db): number => (database.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+
+/** Führt alle noch fehlenden Schritte aus; gibt die ausgeführten Nummern zurück. backupDir leer = keine Kopie (Tests). */
+export function migrate(database: DatabaseSync = db, steps: Migration[] = MIGRATIONS, backupDir: string | null = join(DATA_DIR, 'db-backups')): number[] {
+  const done: number[] = []
+  for (const step of [...steps].sort((a, b) => a.version - b.version)) {
+    if (step.version <= schemaVersion(database)) continue
+    if (backupDir) {
+      mkdirSync(backupDir, { recursive: true })
+      const file = join(backupDir, `vor-schritt-${step.version}.db`)
+      // Eine neue, leere Datenbank braucht keine Kopie
+      let empty = true
+      try {
+        empty = !database.prepare('SELECT 1 FROM messages LIMIT 1').get()
+      } catch {
+        // andere Datenbank ohne Nachrichten (Tests)
+      }
+      if (!empty && !existsSync(file)) database.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`)
+    }
+    database.exec('BEGIN')
+    try {
+      step.run(database)
+      database.exec(`PRAGMA user_version = ${step.version}`)
+      database.exec('COMMIT')
+    } catch (e) {
+      database.exec('ROLLBACK')
+      throw new Error(`Datenbank-Schritt ${step.version} („${step.name}“) fehlgeschlagen: ${e instanceof Error ? e.message : e}`)
+    }
+    done.push(step.version)
+  }
+  return done
+}
+
+migrate()
 
 export interface Bot {
   id: string

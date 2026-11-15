@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
+import { availableParallelism, totalmem } from 'node:os'
+import { getSetting, setSetting } from './settings.js'
 import { runCli } from './providers/cli.js'
 import type { CliResult, CliSpec, Executor } from './providers/types.js'
 import { SHARED_DIR, WORKSPACES_DIR } from './memory.js'
@@ -73,6 +75,48 @@ async function imageVersion(): Promise<string> {
   } catch {
     return ''
   }
+}
+
+// ---------- Grenzen: Arbeitsspeicher und Prozessorkerne ----------
+// Früher fest 6 GB und 4 Kerne. Jetzt in den Einstellungen wählbar, passend zum Heimserver; gilt sofort (docker update).
+
+export interface ComputerLimits {
+  memoryGb: number
+  cpus: number
+}
+
+export const DEFAULT_LIMITS: ComputerLimits = { memoryGb: 6, cpus: 4 }
+
+/** Was der Rechner hergibt (dem System bleibt mindestens 1 GB und ein halber Kern). */
+export function hostLimits(): ComputerLimits {
+  return { memoryGb: Math.max(1, Math.floor(totalmem() / 1024 ** 3) - 1), cpus: Math.max(1, availableParallelism()) }
+}
+
+export function computerLimits(): ComputerLimits {
+  const host = hostLimits()
+  const memoryGb = Number(getSetting('computerMemoryGb')) || DEFAULT_LIMITS.memoryGb
+  const cpus = Number(getSetting('computerCpus')) || DEFAULT_LIMITS.cpus
+  return { memoryGb: Math.min(memoryGb, host.memoryGb), cpus: Math.min(cpus, host.cpus) }
+}
+
+// Auslagerung wie bisher (Docker-Standard: doppelt so viel wie der Arbeitsspeicher)
+const limitArgs = (l: ComputerLimits) => ['--memory', `${l.memoryGb}g`, '--memory-swap', `${l.memoryGb * 2}g`, '--cpus', String(l.cpus)]
+
+/** Neue Grenzen speichern und gleich auf den laufenden Arbeitsrechner anwenden. */
+export async function setComputerLimits(input: Partial<ComputerLimits>): Promise<ComputerLimits> {
+  const host = hostLimits()
+  const memoryGb = Math.round(Number(input.memoryGb))
+  const cpus = Math.round(Number(input.cpus) * 2) / 2
+  if (!(memoryGb >= 2 && memoryGb <= host.memoryGb)) throw new Error(`Arbeitsspeicher: 2 bis ${host.memoryGb} GB`)
+  if (!(cpus >= 1 && cpus <= host.cpus)) throw new Error(`Prozessorkerne: 1 bis ${host.cpus}`)
+  setSetting('computerMemoryGb', String(memoryGb))
+  setSetting('computerCpus', String(cpus))
+  const limits = { memoryGb, cpus }
+  if ((await dockerUp()) && (await containerState()) !== 'missing') {
+    const code = await dockerLogged(['update', ...limitArgs(limits), CONTAINER])
+    if (code !== 0) throw new Error('Gespeichert, aber der laufende Arbeitsrechner hat die Grenzen nicht übernommen; gilt nach „Neu starten“.')
+  }
+  return limits
 }
 
 export async function computerStatus(): Promise<ComputerStatus> {
@@ -147,7 +191,7 @@ async function startContainer(): Promise<void> {
   mkdirSync(SHARED_DIR, { recursive: true })
   const code = await dockerLogged([
     'run', '-d', '--name', CONTAINER, '--restart', 'unless-stopped',
-    '--memory', '6g', '--cpus', '4', '--pids-limit', '4096',
+    ...limitArgs(computerLimits()), '--pids-limit', '4096',
     // Erlaubt Regeln, die die Bildschirm-Ports jedes Bots nur für ihn öffnen (nur innerhalb des Containers wirksam)
     '--cap-add', 'NET_ADMIN',
     // host.docker.internal zeigt sonst auf deinen PC; so landet der Name im Container selbst.
