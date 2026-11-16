@@ -40,6 +40,7 @@ export const CATALOG: AppDef[] = [
   { id: 'todoist', label: 'Todoist', description: 'Aufgaben und Projekte anlegen, erledigen und planen', url: 'https://ai.todoist.net/mcp', domain: 'todoist.com', category: 'produktivitaet' },
   { id: 'granola', label: 'Granola', description: 'Deine Meeting-Notizen durchsuchen und zusammenfassen', url: 'https://mcp.granola.ai/mcp', domain: 'granola.ai', category: 'produktivitaet' },
   { id: 'miro', label: 'Miro', description: 'Boards lesen und Diagramme, Notizen und Karten anlegen', url: 'https://mcp.miro.com/', domain: 'miro.com', category: 'produktivitaet' },
+  { id: 'composio', label: 'Composio', description: 'Über 1000 Apps (z. B. HubSpot, Strava, Reddit) mit einer Anmeldung steuern', url: 'https://connect.composio.dev/mcp', domain: 'composio.dev', category: 'produktivitaet', featured: true },
   { id: 'zapier', label: 'Zapier', description: 'Tausende Apps über deine Zapier-Aktionen steuern', url: 'https://mcp.zapier.com/api/mcp/mcp', domain: 'zapier.com', category: 'produktivitaet' },
   { id: 'airtable', label: 'Airtable', description: 'Tabellen und Einträge suchen, anlegen und ändern', url: 'https://mcp.airtable.com/mcp', domain: 'airtable.com', category: 'produktivitaet' },
   { id: 'box', label: 'Box', description: 'Dateien und Ordner suchen und lesen', url: 'https://mcp.box.com', domain: 'box.com', category: 'produktivitaet' },
