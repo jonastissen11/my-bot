@@ -1476,6 +1476,10 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .desktop .focus-topbar { height: auto; padding-top: 14px; }
 .desktop .focus-topbar > .focus-top { -webkit-app-region: drag; }
 .desktop .focus-topbar > .focus-top > button { -webkit-app-region: no-drag; }
+/* Menüs und Dialoge über dem Ziehbereich müssen klickbar bleiben: Electron gibt Klicks im Ziehbereich sonst ans Fenster.
+   Solange ein Menü oder Dialog offen ist, ist die Kopfzeile deshalb kein Griff. */
+.desktop .menu, .desktop .overlay, .desktop .dialog { -webkit-app-region: no-drag; }
+html.desktop:has(.menu, .overlay) .focus-topbar > .focus-top { -webkit-app-region: no-drag; }
 /* Mac: Platz für die drei Fensterpunkte oben links */
 .desktop.mac .focus-topbar { padding-left: 88px; padding-right: 88px; }
 html:not(.light) .app.focus .focus-tabs button.active { background: var(--surface-2); }
