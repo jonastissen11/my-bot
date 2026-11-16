@@ -13,7 +13,7 @@ import type { BotAccount } from './isolation.js'
 export const CONTAINER = process.env.MYBOT_CONTAINER || 'mybot-computer' // anderer Name nur für Tests
 export const IMAGE = 'mybot-computer:latest'
 /** Muss zu `LABEL mybot.computer.version` im Dockerfile passen. Erhöhen, wenn der Arbeitsrechner neu gebaut werden muss. */
-export const IMAGE_VERSION = '6'
+export const IMAGE_VERSION = '7'
 const BUILD_CONTEXT = process.env.MYBOT_COMPUTER_DIR || join(import.meta.dirname, '..', '..', 'computer')
 
 export type ContainerState = 'running' | 'stopped' | 'missing'
@@ -192,6 +192,8 @@ async function startContainer(): Promise<void> {
   const code = await dockerLogged([
     'run', '-d', '--name', CONTAINER, '--restart', 'unless-stopped',
     ...limitArgs(computerLimits()), '--pids-limit', '4096',
+    // Sonst erbt der Container eine fast unbegrenzte Zahl offener Dateien, und x11vnc hängt mit 100 % CPU
+    '--ulimit', 'nofile=65536:65536',
     // Erlaubt Regeln, die die Bildschirm-Ports jedes Bots nur für ihn öffnen (nur innerhalb des Containers wirksam)
     '--cap-add', 'NET_ADMIN',
     // host.docker.internal zeigt sonst auf deinen PC; so landet der Name im Container selbst.

@@ -43,6 +43,9 @@ const starting = new Map<number, Promise<void>>() // Slot → Start, der gerade 
  * Stellt sicher, dass der Bildschirm des Bots läuft (idempotent, nach einem Neustart des Containers startet er neu).
  * Er läuft unter dem eigenen Benutzer des Bots (siehe isolation.ts), sonst als „node“.
  */
+/** Höchstzahl offener Dateien für Bildschirm, VNC und Browser eines Bots */
+export const SCREEN_NOFILE = 65536
+
 export async function ensureScreen(botId: string, opts: { quick?: boolean } = {}): Promise<{ slot: number; display: string; account: BotAccount | null }> {
   const slot = assignSlot(botId)
   if (!(await computerReady())) throw new Error('Der Arbeitsrechner läuft nicht')
@@ -52,7 +55,9 @@ export async function ensureScreen(botId: string, opts: { quick?: boolean } = {}
     let start = starting.get(slot)
     if (!start) {
       // Das VNC-Passwort über die Umgebung, nicht in der Befehlszeile (die sieht im Container jeder)
-      start = runInContainer(['mybot-screen', String(slot), botId], {
+      // Begrenzte Zahl offener Dateien: Erbt der Container „unendlich“ (containerd LimitNOFILE=infinity), dreht x11vnc
+      // bei jeder neuen Verbindung durch (100 % CPU, der Bildschirm lädt ewig). Gefunden am 16.11.2026 auf dem Heimserver.
+      start = runInContainer(['sh', '-c', `ulimit -n ${SCREEN_NOFILE} 2>/dev/null; exec mybot-screen "$@"`, 'sh', String(slot), botId], {
         env: { MYBOT_VNC_PASS: vncPassword(botId), ...(account ? { HOME: account.home, USER: account.user } : {}) },
         user: account ? `${account.uid}:${BOTS_GID}` : undefined,
       })
