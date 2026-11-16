@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, fileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type PageMeta, type Today } from './api'
+import { api, fileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type NotionTasks, type PageMeta, type Today } from './api'
 import { Avatar } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { FileIcon, type FileRef, groupByDate } from './Files'
@@ -147,6 +147,24 @@ function Status({ kind }: { kind: 'you' | 'running' | 'planned' | 'done' | 'fail
   )
 }
 
+/** Status eines Notion-Tickets als Zeichen: in Arbeit = läuft, wartet = braucht dich, sonst geplant */
+const STATUS_KIND: Record<string, 'running' | 'you' | 'planned'> = { 'in arbeit': 'running', wartet: 'you' }
+
+/** Gruppen in der Reihenfolge ihres ersten Vorkommens (die Tickets kommen schon sortiert vom Server) */
+function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item])
+  return [...groups]
+}
+
+/** „2026-10-17“ → „17.10.“, mit „heute“/„morgen“ */
+const dueText = (date: string) => {
+  const d = new Date(`${date}T12:00:00`)
+  const day = (x: Date) => Math.round(new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime() / 86_400_000)
+  const diff = day(d) - day(new Date())
+  return diff === 0 ? 'heute' : diff === 1 ? 'morgen' : d.toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })
+}
+
 /** „Aufgaben“ wie bei Claude Duet: was du entscheiden musst, was läuft, was geplant und was fertig ist. Ruhige Zeilen statt Karten. */
 export function TasksView(props: {
   bots: Bot[]
@@ -156,10 +174,12 @@ export function TasksView(props: {
   onOpenChat: (chatId: string, messageId?: string) => void
 }) {
   const [data, setData] = useState<Today | null>(null)
+  const [notion, setNotion] = useState<NotionTasks | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     const { start, end } = dayRange()
     api.today(start, end).then(setData).catch((e: Error) => setError(e.message))
+    api.notionTasks().then(setNotion).catch(() => setNotion(null))
   }, [props.revision])
 
   const bot = (id: string | null) => props.bots.find((b) => b.id === id)
@@ -167,7 +187,8 @@ export function TasksView(props: {
   if (!data) return <div className="focus-page"><p className="focus-empty">{error || 'Lade …'}</p></div>
 
   const running = props.conversations.filter((c) => c.running)
-  const nothing = !data.waiting.length && !running.length
+  const tickets = notion?.tasks ?? []
+  const nothing = !data.waiting.length && !running.length && !tickets.length && !notion?.error
 
   const row = (key: string, kind: Parameters<typeof Status>[0]['kind'], title: React.ReactNode, meta: string, onClick?: () => void) => (
     <button key={key} className="task-row" onClick={onClick} disabled={!onClick}>
@@ -185,7 +206,7 @@ export function TasksView(props: {
       {data.notices?.map((n) => (
         <p key={n.id} className="focus-notice">{n.text}</p>
       ))}
-      {nothing && <p className="focus-empty">Gerade ist nichts offen. Gib deinem Bot im Chat einfach eine Aufgabe, sie erscheint dann hier.</p>}
+      {nothing && <p className="focus-empty">{notion?.configured ? 'In Notion ist gerade nichts offen.' : 'Gerade ist nichts offen.'} Gib deinem Bot im Chat einfach eine Aufgabe, sie erscheint dann hier.</p>}
 
       {data.waiting.length > 0 && (
         <section className="task-group">
@@ -206,6 +227,19 @@ export function TasksView(props: {
         </section>
       )}
 
+      {/* Tickets aus Notion, gruppiert nach Status (In Arbeit, Wartet, Offen …); antippen öffnet das Ticket in Notion */}
+      {groupBy(tickets, (t) => t.status || 'Ohne Status').map(([status, list]) => (
+        <section key={status} className="task-group">
+          <h2>{status}</h2>
+          {list.map((t) =>
+            row(t.id, STATUS_KIND[t.status.toLowerCase()] ?? 'planned', t.title, [t.number, t.owner, t.priority && `Priorität ${t.priority}`, t.due && `fällig ${dueText(t.due)}`].filter(Boolean).join(' · '), t.url ? () => window.open(t.url, '_blank', 'noopener') : undefined),
+          )}
+        </section>
+      ))}
+      {notion?.error && <p className="focus-notice">{notion.error}</p>}
+      {notion && !notion.configured && (
+        <p className="focus-empty small">{notion.connected ? 'Deine Notion-Tickets kannst du hier anzeigen: Einstellungen → Aufgaben aus Notion.' : 'Deine Notion-Tickets erscheinen hier, sobald Notion verbunden ist (Menü → Apps verbinden).'}</p>
+      )}
     </div>
   )
 }

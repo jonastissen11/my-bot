@@ -36,6 +36,30 @@ export interface LinkPreview {
 }
 
 /** Startseite „Heute“ (GET /api/today) */
+/** Offenes Ticket aus Notion (Seite „Aufgaben“) */
+export interface NotionTask {
+  id: string
+  number: string
+  title: string
+  status: string
+  priority: string
+  area: string
+  owner: string
+  due: string
+  next: string
+  url: string
+  updated: string
+}
+
+export interface NotionTasks {
+  configured: boolean
+  connected: boolean
+  name: string
+  link: string
+  tasks: NotionTask[]
+  error?: string
+}
+
 export interface Today {
   /** Hinweise von My Bot selbst (Backup, Platte, Gedächtnis) */
   notices?: { id: string; text: string; action?: { kind: 'cleanup'; label: string; botId: string } | { kind: 'settings'; label: string } }[]
@@ -511,6 +535,8 @@ export const api = {
   replaceGroupBot: (chatId: string, botId: string, newBotId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, json('PUT', { botId: newBotId })),
   linkPreview: (url: string) => request<LinkPreview>(`/link-preview?url=${encodeURIComponent(url)}`),
   today: (start: number, end: number) => request<Today>(`/today?start=${start}&end=${end}`),
+  notionTasks: (fresh = false) => request<NotionTasks>(`/notion/tasks${fresh ? '?fresh=1' : ''}`),
+  setNotionTasks: (link: string) => request<NotionTasks>('/notion/tasks', json('PUT', { link })),
   /** Die letzten `limit` Nachrichten; mit `from` reicht der Ausschnitt bis zu dieser Nachricht zurück. */
   chat: (id: string, opts: { limit?: number; from?: string } = {}) => {
     const q = new URLSearchParams()

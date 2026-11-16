@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './Modals'
 import { ACCENTS, applyAccent, currentMode, setMode, type Mode } from './theme'
-import { api, type Bot, type ComputerStatus, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
+import { api, type Bot, type ComputerStatus, type NotionTasks, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
 import { VaultSection } from './Vault'
@@ -53,6 +53,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
       <ThemeRow />
       <GeneralRows />
       <PrimaryBotRow />
+      <NotionTasksRow />
       <UserMemoryRow />
       <ApprovalRulesRow />
       <VaultSection />
@@ -122,6 +123,51 @@ function PrimaryBotRow() {
         <div className="row">
           <span className="muted grow">Zwischen 7 und 22 Uhr.</span>
           <button className="pill-btn" onClick={tryNow}>Jetzt mitdenken</button>
+        </div>
+      )}
+      {note && <p className="muted">{note}</p>}
+    </>
+  )
+}
+
+/** Welche Notion-Datenbank die Seite „Aufgaben“ zeigt (Link zu einer Seite mit der Datenbank oder zur Datenbank). */
+function NotionTasksRow() {
+  const [info, setInfo] = useState<NotionTasks | null>(null)
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    api.notionTasks().then((n) => {
+      setInfo(n)
+      setLink(n.link)
+    }).catch(() => {})
+  }, [])
+  if (!info) return null
+  const save = (value: string) => {
+    setBusy(true)
+    setNote('')
+    api
+      .setNotionTasks(value)
+      .then((n) => {
+        setInfo(n)
+        setLink(n.link)
+        setNote(n.configured ? `Verbunden mit „${n.name || 'Notion'}“: ${n.tasks.length} offene Aufgaben.` : 'Aufgaben aus Notion ausgeschaltet.')
+      })
+      .catch((e: Error) => setNote(e.message))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <>
+      <h3 className="dialog-section">Aufgaben aus Notion</h3>
+      <p className="muted">
+        {info.connected
+          ? 'Die Seite „Aufgaben“ zeigt die offenen Tickets dieser Notion-Datenbank. Füge den Link zur Seite mit der Datenbank ein.'
+          : 'Verbinde zuerst Notion (Menü → Apps verbinden), dann kann die Seite „Aufgaben“ deine Tickets zeigen.'}
+      </p>
+      {info.connected && (
+        <div className="row">
+          <input className="grow" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.notion.so/…" disabled={busy} />
+          <button className="pill-btn" disabled={busy || link.trim() === info.link} onClick={() => save(link)}>{busy ? 'Prüfe …' : 'Übernehmen'}</button>
         </div>
       )}
       {note && <p className="muted">{note}</p>}
