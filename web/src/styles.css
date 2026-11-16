@@ -1437,7 +1437,9 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .app.focus.mobile .focus-page { padding: 0 20px 24px; }
 .app.focus.mobile .focus-title { font-size: 30px; }
 .app.focus.mobile .made-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-.app.focus.mobile .focus-tabs button { width: 92px; }
+.app.focus.mobile .focus-tabs button { width: 82px; }
+/* Computer als eigene Seite: Bildschirm so breit wie möglich */
+.focus-page.focus-computer { max-width: 1100px; }
 /* Chat im Hauptbot-Look: schmalere Spalte, Eingabe weiß mit Rand, Senden-Knopf in Tinte (wie bei Duet) */
 .app.focus .messages-inner, .app.focus .composer { max-width: 760px; }
 .app.focus .composer { background: var(--card); border: 1px solid var(--border); padding: 9px 10px; box-shadow: 0 2px 10px rgba(0, 0, 0, .04); }

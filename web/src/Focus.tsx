@@ -12,7 +12,7 @@ import { dayRange } from './Today'
 // keine Seitenleiste, eine ruhige Spalte. Oben Menü, der Bot in der Mitte und dein Konto; unten über allem
 // eine schwebende Leiste mit Chat, Aufgaben und Erstellt. Am Computer und am Handy gleich.
 
-export type FocusTab = 'chat' | 'tasks' | 'made'
+export type FocusTab = 'chat' | 'tasks' | 'made' | 'computer'
 
 /** Symbole der drei Bereiche, im Stil der übrigen Strich-Symbole */
 const TabIcon = ({ tab }: { tab: FocusTab }) => (
@@ -20,6 +20,7 @@ const TabIcon = ({ tab }: { tab: FocusTab }) => (
     {tab === 'chat' && <><path d="M12 3.5a8.5 8.5 0 0 0-7.4 12.7L3.5 20.5l4.4-1.1A8.5 8.5 0 1 0 12 3.5z" /><path d="M8.5 12.5c1-1.2 2-1.2 3 0s2 1.2 3 0" /></>}
     {tab === 'tasks' && <><path d="m4 6.5 1.5 1.5L8.5 5" /><path d="M11.5 6.5h8.5" /><path d="m4 13 1.5 1.5L8.5 11.5" /><path d="M11.5 13h8.5" /><path d="M4.5 19.5h4M11.5 19.5h8.5" /></>}
     {tab === 'made' && <><path d="M13.5 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h4" /><path d="M8 4v0M15 4v5M12.5 6.5h5" /><path d="m13.5 20 1-3.5 5-5a1.8 1.8 0 0 1 2.5 2.5l-5 5z" /></>}
+    {tab === 'computer' && <><rect x="3" y="4.5" width="18" height="12" rx="2" /><path d="M9 20h6M12 16.5V20" /></>}
   </svg>
 )
 
@@ -27,6 +28,7 @@ const TABS: { id: FocusTab; label: string }[] = [
   { id: 'chat', label: 'Chat' },
   { id: 'tasks', label: 'Aufgaben' },
   { id: 'made', label: 'Erstellt' },
+  { id: 'computer', label: 'Computer' },
 ]
 
 const MenuIcon = () => (

@@ -59,7 +59,7 @@ WORKDIR /workspaces
 
 # Version des Arbeitsrechners; muss zu IMAGE_VERSION in server/src/computer.ts passen. Ist sie älter, bietet die App ein Update an.
 # Steht am Ende, damit ein Versionswechsel nicht alle Schichten neu baut.
-LABEL mybot.computer.version="6"
+LABEL mybot.computer.version="7"
 
 # Ein schon vorhandenes Volume /auth bekommt neue Unterordner nicht aus dem Image, deshalb beim Start anlegen.
 CMD ["sh", "-c", "mkdir -p /auth/gemini && exec sleep infinity"]

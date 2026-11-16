@@ -181,7 +181,8 @@ start desktop pcmanfm --desktop --profile default
 start panel tint2 -c "$CONF/tint2/tint2rc"
 x11vnc -storepasswd "$PASS" "$DIR/vncpass" >/dev/null 2>&1
 unset MYBOT_VNC_PASS
-start vnc x11vnc -display ":$D" -rfbport "$RFB" -rfbauth "$DIR/vncpass" -localhost -forever -shared -noxdamage -quiet
+# x11vnc hängt bei einer riesigen Grenze für offene Dateien (100 % CPU, keine Verbindung): eigene, kleine Grenze
+start vnc sh -c 'ulimit -n 4096 2>/dev/null; exec "$@"' sh x11vnc -display ":$D" -rfbport "$RFB" -rfbauth "$DIR/vncpass" -localhost -forever -shared -noxdamage -quiet
 start ws websockify --web /usr/share/novnc "$WS" "localhost:$RFB"
 
 # Der Browser laeuft dauerhaft, damit Anmeldungen und offene Seiten zwischen den Auftraegen erhalten bleiben.
