@@ -12,6 +12,7 @@ import { maintenanceRunning, underMaintenance } from './maintenance.js'
 import { createRoutine, publicUrl, rescheduleClockRoutines, routineView, updateRoutine } from './routines.js'
 import { runRoutine, startScheduler, triggerRoutine } from './scheduler.js'
 import { startTriggers } from './triggers.js'
+import { notionTasks, setNotionTasksLink } from './notionTasks.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi, noteDesktopActivity } from './events.js'
 import { accentColor, addApprovalRule, applyTimeZone, approvalRules, suggestMailRule, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
@@ -287,6 +288,20 @@ app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinu
   if (name !== undefined) setSetting('userName', name)
   if (primary !== undefined) setPrimaryBot(primary || null)
   return settingsView()
+})
+
+// ---------- Aufgaben aus Notion (Seite „Aufgaben“) ----------
+
+app.get<{ Querystring: { fresh?: string } }>('/api/notion/tasks', async (req) => notionTasks(req.query.fresh === '1'))
+
+app.put<{ Body: { link?: string } }>('/api/notion/tasks', async (req, reply) => {
+  const link = req.body?.link
+  if (typeof link !== 'string' || link.length > 500) return reply.code(400).send({ error: 'Ungültiger Link' })
+  try {
+    return await setNotionTasksLink(link)
+  } catch (e) {
+    return reply.code(400).send({ error: e instanceof Error ? e.message : String(e) })
+  }
 })
 
 /** Rundgang des Hauptbots sofort starten (zum Ausprobieren). */

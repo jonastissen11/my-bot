@@ -67,8 +67,8 @@ function googleTools(appId: string): AppTool[] {
 
 // ---------- Andere Apps: Werkzeugliste über MCP (Streamable HTTP) vom Server der App ----------
 
-/** Kleiner MCP-Client: initialize, dann tools/list (seitenweise). */
-export async function fetchMcpTools(url: string, token: string): Promise<AppTool[]> {
+/** Kleiner MCP-Client (Streamable HTTP): meldet sich an und gibt eine Funktion für weitere Anfragen zurück. */
+export async function mcpClient(url: string, token: string): Promise<(method: string, params?: Record<string, unknown>) => Promise<any>> {
   let session: string | null = null
   let id = 0
   const post = async (body: Record<string, unknown>) => {
@@ -96,10 +96,25 @@ export async function fetchMcpTools(url: string, token: string): Promise<AppTool
   }
   await post({ id: ++id, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mybot', version: '1' } } })
   await post({ method: 'notifications/initialized' })
+  return (method, params) => post({ id: ++id, method, ...(params ? { params } : {}) })
+}
+
+/** Ruft ein Werkzeug auf und gibt den Text der Antwort zurück (Fehler des Werkzeugs als Ausnahme). */
+export async function callMcpTool(url: string, token: string, name: string, args: Record<string, unknown>): Promise<string> {
+  const request = await mcpClient(url, token)
+  const result = await request('tools/call', { name, arguments: args })
+  const text = ((result?.content ?? []) as { type: string; text?: string }[]).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n')
+  if (result?.isError) throw new Error(text.slice(0, 300) || 'Fehler')
+  return text
+}
+
+/** Werkzeugliste einer App: tools/list (seitenweise). */
+export async function fetchMcpTools(url: string, token: string): Promise<AppTool[]> {
+  const post = await mcpClient(url, token)
   const tools: AppTool[] = []
   let cursor: string | undefined
   for (let page = 0; page < 10; page++) {
-    const result = await post({ id: ++id, method: 'tools/list', ...(cursor ? { params: { cursor } } : {}) })
+    const result = await post('tools/list', cursor ? { cursor } : undefined)
     for (const t of (result?.tools ?? []) as { name: string; title?: string; description?: string; annotations?: { title?: string; readOnlyHint?: boolean } }[]) {
       tools.push({ name: t.name, title: t.title || t.annotations?.title || t.name, description: (t.description ?? '').slice(0, 300), readOnly: !!t.annotations?.readOnlyHint })
     }
