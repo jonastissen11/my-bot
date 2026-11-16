@@ -754,11 +754,16 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
     const el = scroller.current
     const content = inner.current
     if (!el || !content) return
+    // Höhe des Verlaufs beim letzten Blick: Ändert sie sich (Tastatur auf/zu), kommt erst ein Scroll-Ereignis und dann
+    // der ResizeObserver. Das Scroll-Ereignis darf dann nicht „hochgescrollt“ melden, sonst springt der Chat nicht mit.
+    let height = el.clientHeight
     const onScroll = () => {
+      if (el.clientHeight !== height) return
       atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
       if (el.scrollTop < 400) loadOlder()
     }
     const observer = new ResizeObserver(() => {
+      height = el.clientHeight
       if (atBottom.current) el.scrollTop = el.scrollHeight
     })
     el.addEventListener('scroll', onScroll, { passive: true })

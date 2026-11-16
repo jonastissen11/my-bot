@@ -76,12 +76,32 @@ export function trackVisualViewport(): void {
     const full = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)
     const keyboard = vv.height < full - 150
     root.classList.toggle('keyboard', keyboard)
-    if (keyboard) root.style.setProperty('--vvh', `${vv.height}px`)
-    else root.style.removeProperty('--vvh')
+    if (keyboard) {
+      root.style.setProperty('--vvh', `${vv.height}px`)
+      // iOS 27 schiebt den sichtbaren Bereich beim Öffnen der Tastatur nach unten und lässt sich davon nicht mehr
+      // abbringen (scrollTo wirkt nicht). Die App folgt deshalb dem sichtbaren Bereich (siehe styles.css).
+      root.style.setProperty('--vvt', `${Math.max(0, vv.offsetTop)}px`)
+    } else {
+      root.style.removeProperty('--vvh')
+      root.style.removeProperty('--vvt')
+    }
     if (vv.offsetTop > 0) window.scrollTo(0, 0)
+    unshift()
+  }
+  // iOS schiebt beim Öffnen der Tastatur auch Bereiche, die gar nicht scrollen sollen (overflow: hidden), nach oben,
+  // damit das Eingabefeld über der Tastatur liegt. Wird die App danach auf die sichtbare Höhe verkleinert, bleibt
+  // diese Verschiebung stehen: Das Eingabefeld klebt oben und darunter ist alles schwarz. Darum hier zurücksetzen.
+  const unshift = () => {
+    for (const el of document.querySelectorAll<HTMLElement>('html, body, #root, .app, .app main, .chat')) {
+      if (el.scrollTop) el.scrollTop = 0
+    }
   }
   vv.addEventListener('resize', apply)
   vv.addEventListener('scroll', apply)
+  // Auch kurz nach dem Antippen eines Eingabefelds, während die Tastatur noch hochfährt
+  document.addEventListener('focusin', () => {
+    for (const ms of [0, 100, 300, 600]) setTimeout(unshift, ms)
+  })
   apply()
 }
 
