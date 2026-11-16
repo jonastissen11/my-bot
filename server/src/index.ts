@@ -148,7 +148,7 @@ const oauthCookie = (req: FastifyRequest, value: string, maxAge: number) =>
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 const infoPage = (title: string, body: string) =>
   `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Bot</title>` +
-  `<style>body{font:16px system-ui,sans-serif;background:#101011;color:#e6e6e8;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;text-align:center}` +
+  `<style>body{font:16px system-ui,sans-serif;background:#161614;color:#ecebe6;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px;text-align:center}` +
   `h1{font-size:20px}.code{font:700 40px ui-monospace,monospace;letter-spacing:.2em;margin:16px 0}p{color:#a0a0a8;max-width:34ch}a{color:#8ab4ff}</style></head>` +
   `<body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`
 

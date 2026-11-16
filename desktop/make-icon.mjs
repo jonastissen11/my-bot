@@ -1,4 +1,4 @@
-// Erzeugt die App-Symbole: ein blauer „Blob“ mit zwei Augen, wie die Avatare der Teammates (eigene Zeichnung, keine Fremdgrafiken).
+// Erzeugt die App-Symbole: ein „Blob“ in der Akzentfarbe des Designs (Terrakotta) mit zwei Augen, wie die Avatare der Teammates (eigene Zeichnung, keine Fremdgrafiken).
 //   desktop/assets/icon.png            Desktop-App (512, transparent)
 //   web/public/icon-192.png, icon-512.png   Web-App (transparent)
 //   web/public/icon-maskable-512.png   für runde/abgerundete Ausschnitte (Android), mit Rand und dunklem Grund
@@ -41,8 +41,8 @@ function draw(size, { scale = 1, background = null } = {}) {
       }
       const coverage = blob / (SS * SS)
       const e = blob ? eye / blob : 0
-      // Blobfarbe (#1a73e8) und Augenfarbe (#0b1220)
-      const color = [Math.round(0x1a * (1 - e) + 0x0b * e), Math.round(0x73 * (1 - e) + 0x12 * e), Math.round(0xe8 * (1 - e) + 0x20 * e)]
+      // Blobfarbe (#d97757, Akzent aus styles.css) und Augenfarbe (#1f1e1b, Tinte)
+      const color = [Math.round(0xd9 * (1 - e) + 0x1f * e), Math.round(0x77 * (1 - e) + 0x1e * e), Math.round(0x57 * (1 - e) + 0x1b * e)]
       const o = (py * size + px) * 4
       if (bg) {
         for (let k = 0; k < 3; k++) pixels[o + k] = Math.round(bg[k] * (1 - coverage) + color[k] * coverage)
@@ -96,7 +96,7 @@ function encodePng(size, pixels, { opaque = false } = {}) {
 }
 
 const root = join(import.meta.dirname, '..')
-const DARK = '#101011'
+const DARK = '#161614' // Hintergrund dunkel aus styles.css
 const icons = [
   ['desktop/assets/icon.png', 512, {}],
   ['web/public/icon-192.png', 192, {}],

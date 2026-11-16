@@ -90,7 +90,7 @@ export function BotForm(props: {
       {!bot && <label>Label<input value={role} onChange={(e) => setRole(e.target.value)} maxLength={40} placeholder="z. B. Recherche, Trainer, Sekretärin" /></label>}
       <label>
         Anweisungen
-        <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={4} placeholder="Wie soll sich dieser Teammate verhalten?" />
+        <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} rows={4} placeholder="Wie soll sich dieser Bot verhalten?" />
       </label>
 
       {bot && (
@@ -100,7 +100,7 @@ export function BotForm(props: {
           title="Der Hauptbot ist deine erste Anlaufstelle und denkt mit (Einstellungen → Hauptbot)"
           onClick={() => api.saveSettings({ primaryBotId: bot.primary ? null : bot.id }).then(() => props.onSaved(bot)).catch((e: Error) => setError(e.message))}
         >
-          {bot.primary ? '★ Hauptbot' : '☆ Als Hauptbot festlegen'}
+          {bot.primary ? 'Hauptbot' : 'Als Hauptbot festlegen'}
         </button>
       )}
 

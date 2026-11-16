@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Bot } from './api'
 import { Avatar, PALETTE, SHAPES, botColor } from './Avatar'
+import { Icon } from './icons'
 
 type Look = { id: string; color: string; shape: string; avatar?: string }
 
@@ -118,7 +119,7 @@ export function BotHeader({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
         onClick={() => setLookOpen(!lookOpen)}
       >
         <Avatar bot={preview} size={72} />
-        <span className="avatar-pen" aria-hidden>✎</span>
+        <span className="avatar-pen" aria-hidden><Icon name="pen" size={13} /></span>
       </button>
 
       <input

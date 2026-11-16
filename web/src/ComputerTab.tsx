@@ -272,7 +272,7 @@ export function ScreenView({ bot, onDone, inline, demo }: {
               <button className="pill-btn" title="Tastatur" onClick={() => keyInput.current?.focus()}><Icon name="keyboard" /> Tastatur</button>
             )}
             {big ? (
-              <button className="pill-btn" title="Verkleinern" onClick={giveBack}>{touch ? '✕' : 'Verkleinern'}</button>
+              <button className="pill-btn" title="Verkleinern" onClick={giveBack}>{touch ? <Icon name="close" size={14} /> : 'Verkleinern'}</button>
             ) : (
               <button className="pill-btn" title="Groß ansehen" onClick={() => setBig(true)}>⤢</button>
             )}

@@ -170,7 +170,7 @@ function setupExtras(ctx) {
       minHeight: 400,
       title: typeof title === 'string' ? title.slice(0, 80) : 'My Bot',
       alwaysOnTop: true,
-      backgroundColor: '#101011',
+      backgroundColor: '#161614',
       icon: ctx.iconPath,
       autoHideMenuBar: true,
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true },

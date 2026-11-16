@@ -98,7 +98,7 @@ export function ModelPicker(props: { bots: Bot[]; onClose: () => void; onChanged
               {(i === 0 || options[i - 1].provider.id !== o.provider.id) && <div className="model-group">{o.provider.label}</div>}
               <button className={`model-option ${i === active ? 'active' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => choose(o)}>
                 <span className="grow">{o.label}</span>
-                {isCurrent(o) && <span className="model-check">✓</span>}
+                {isCurrent(o) && <span className="model-check"><Icon name="check" size={16} /></span>}
               </button>
             </div>
           ))}

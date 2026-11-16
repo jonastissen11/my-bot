@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Modal } from './Modals'
-import { ACCENTS, applyAccent, currentMode, currentTheme, setMode, setTheme, type Mode, type Theme } from './theme'
+import { ACCENTS, applyAccent, currentMode, setMode, type Mode } from './theme'
 import { api, type Bot, type ComputerStatus, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
@@ -40,7 +40,7 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
     }
   }
   const close = () => {
-    if (unsaved.size && !confirm('Gedächtnis oder Freigabe-Regeln sind noch nicht gespeichert. Trotzdem schließen?')) return
+    if (unsaved.size && !confirm('Änderungen an Gedächtnis oder Freigabe-Regeln sind noch nicht gespeichert. Trotzdem schließen?')) return
     props.onClose()
   }
   return (
@@ -49,23 +49,24 @@ export function SettingsDialog(props: { providers: ProviderInfo[]; status: Provi
         Dein Name
         <input value={name} disabled={!loaded} onChange={(e) => setName(e.target.value)} maxLength={40} />
       </label>
-      <p className="muted">So sprechen dich deine Teammates an.</p>
+      <p className="muted">So sprechen dich deine Bots an.</p>
       <ThemeRow />
       <GeneralRows />
       <PrimaryBotRow />
       <UserMemoryRow />
       <ApprovalRulesRow />
       <VaultSection />
-      <UsageSection />
-      <StorageRow />
-      <UpdatesRow />
-      <ComputerRow />
+      <h3 className="dialog-section">Geräte</h3>
       <NotificationRow />
       <PairRow />
       <SessionsRow />
       <DeviceRow />
       <ShortcutRow />
       <ProvidersSection providers={props.providers} status={props.status} />
+      <UpdatesRow />
+      <ComputerRow />
+      <UsageSection />
+      <StorageRow />
       <p className="muted">Deine Daten (Chats, Gedächtnis, Dateien) liegen im Ordner <code>data</code> neben der App.</p>
       {error && <div className="banner">{error}</div>}
       <div className="actions">
@@ -96,7 +97,7 @@ function PrimaryBotRow() {
   return (
     <>
       <h3 className="dialog-section">Hauptbot</h3>
-      <p className="muted">Deine erste Anlaufstelle (★). Er denkt mit: Schaut regelmäßig nach neuen Mails, Terminen und Ergebnissen der Teammates und meldet sich, wenn er dir etwas abnehmen kann.</p>
+      <p className="muted">Deine erste Anlaufstelle. Er denkt mit: Schaut regelmäßig nach neuen Mails und Terminen und meldet sich, wenn er dir etwas abnehmen kann.</p>
       <div className="two">
         <label className="field">
           Hauptbot
@@ -145,12 +146,9 @@ function UserMemoryRow() {
   return (
     <>
       <h3 className="dialog-section">Gedächtnis über dich</h3>
-      <p className="muted">Das wissen alle deine Teammates. Sie ergänzen es selbst, wenn sie etwas über dich erfahren. Hier kannst du es korrigieren.</p>
+      <p className="muted">Das wissen alle deine Bots. Sie ergänzen es selbst, wenn sie etwas über dich erfahren. Hier kannst du es korrigieren.</p>
       <textarea className="user-memory" value={content} onChange={(e) => setContent(e.target.value)} rows={6} placeholder="Noch leer. Sag einem Bot zum Beispiel: „Merk dir, dass ich Kaffee ohne Zucker trinke.“" />
-      <div className="row">
-        <span className="muted grow">{note}</span>
-        <button className="pill-btn" disabled={content === saved} onClick={() => save().catch((e: Error) => setNote(e.message))}>{content === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
-      </div>
+      {note && <p className="muted">{note}</p>}
     </>
   )
 }
@@ -180,10 +178,7 @@ function ApprovalRulesRow() {
       <h3 className="dialog-section">Freigabe-Regeln</h3>
       <p className="muted">Eine Regel pro Zeile, in deinen Worten. Passt eine Regel, erledigt der Bot die Aktion ohne zu fragen; sonst fragt er wie gewohnt. Auf der Karte im Chat siehst du, welche Regel gegriffen hat.</p>
       <textarea className="user-memory" value={rules} onChange={(e) => setRules(e.target.value)} rows={5} placeholder={'Zum Beispiel:\nMails an mich selbst immer erlauben\nTermine löschen immer erst fragen'} />
-      <div className="row">
-        <span className="muted grow">{note}</span>
-        <button className="pill-btn" disabled={rules === saved} onClick={() => save().catch((e: Error) => setNote(e.message))}>{rules === saved && saved ? 'Gespeichert ✓' : 'Speichern'}</button>
-      </div>
+      {note && <p className="muted">{note}</p>}
     </>
   )
 }
@@ -215,7 +210,6 @@ function UpdatesRow() {
   }
   return (
     <>
-      <h3 className="dialog-section">KI-Programme</h3>
       <p className="muted">My Bot aktualisiert Claude Code und Codex jede Nacht selbst, wenn gerade kein Bot arbeitet, und nimmt neue Claude-Modelle in die Auswahl auf.</p>
       {status && status.packages.length > 0 && (
         <ul className="update-list">
@@ -247,14 +241,9 @@ function UpdatesRow() {
   )
 }
 
-/** Aussehen umschalten (gilt sofort und nur auf diesem Gerät). */
+/** Hell oder dunkel (gilt sofort und nur auf diesem Gerät). */
 function ThemeRow() {
-  const [theme, setThemeState] = useState<Theme>(currentTheme())
   const [mode, setModeState] = useState<Mode>(currentMode())
-  const choose = (t: Theme) => {
-    setTheme(t)
-    setThemeState(t)
-  }
   const chooseMode = (m: Mode) => {
     setMode(m)
     setModeState(m)
@@ -263,12 +252,8 @@ function ThemeRow() {
     <div className="field">
       Aussehen
       <div className="segmented">
-        <button className={theme === 'standard' ? 'on' : ''} onClick={() => choose('standard')}>Standard</button>
-        <button className={theme === 'apple' ? 'on' : ''} onClick={() => choose('apple')}>Apple (iMessage)</button>
-      </div>
-      <div className="segmented">
-        <button className={mode === 'dark' ? 'on' : ''} onClick={() => chooseMode('dark')}>Dunkel</button>
         <button className={mode === 'light' ? 'on' : ''} onClick={() => chooseMode('light')}>Hell</button>
+        <button className={mode === 'dark' ? 'on' : ''} onClick={() => chooseMode('dark')}>Dunkel</button>
         <button className={mode === 'auto' ? 'on' : ''} onClick={() => chooseMode('auto')}>Wie das Gerät</button>
       </div>
       <span className="muted">Gilt nur auf diesem Gerät.</span>
@@ -293,7 +278,7 @@ function ComputerRow() {
   if (!status || !status.docker) return null
   const act = (what: 'restart' | 'reset' | 'update') => {
     const question = {
-      restart: 'Arbeitsrechner neu starten? Laufende Aufträge der Teammates werden abgebrochen.',
+      restart: 'Arbeitsrechner neu starten? Laufende Aufträge der Bots werden abgebrochen.',
       reset: 'Arbeitsrechner auf einen sauberen Stand zurücksetzen? Was Bots am System verändert oder nachinstalliert haben, ist danach weg. Dateien, Logins der KI-Programme und Anmeldungen im Browser bleiben. Dauert etwa eine Minute.',
       update: 'Arbeitsrechner komplett neu bauen, mit dem neuesten Grundsystem? Dateien und Logins bleiben. Das dauert 10 bis 20 Minuten und braucht rund 5 GB freien Speicher; die Bots warten so lange.',
     }[what]
@@ -309,7 +294,7 @@ function ComputerRow() {
   return (
     <>
       <h3 className="dialog-section">Arbeitsrechner</h3>
-      <p className="muted">Der gemeinsame Computer deiner Teammates. Zurücksetzen räumt ihn auf, Aktualisieren baut ihn mit dem neuesten Stand neu. Die KI-Programme holt My Bot danach von selbst wieder auf den neuesten Stand.</p>
+      <p className="muted">Der gemeinsame Computer deiner Bots. Zurücksetzen räumt ihn auf, Aktualisieren baut ihn mit dem neuesten Stand neu. Die KI-Programme holt My Bot danach von selbst wieder auf den neuesten Stand.</p>
       {status.busy && <pre className="build-log">{status.log.slice(-6).join('\n')}</pre>}
       {status.error && !status.busy && <p className="muted">Zuletzt fehlgeschlagen: {status.error}</p>}
       <div className="row">
@@ -455,7 +440,7 @@ function PairRow() {
             <span className="muted">Gilt noch {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} Minuten und nur einmal.</span>
           </>
         ) : (
-          <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={create}>Code erzeugen</button>
+          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={create}>Code erzeugen</button>
         )}
         {error && <span className="muted">{error}</span>}
       </div>
@@ -704,7 +689,7 @@ function NotificationRow() {
         ? 'Aktiv, auch wenn die App geschlossen ist.'
         : permission === 'denied'
           ? 'Im Browser blockiert. Erlaube Benachrichtigungen in den Einstellungen des Geräts oder der Website.'
-          : 'Wenn ein Teammate fertig ist oder eine Freigabe braucht, während du woanders bist.'
+          : 'Wenn ein Bot fertig ist oder eine Freigabe braucht, während du woanders bist.'
 
   return (
     <div className="connection">
@@ -713,12 +698,12 @@ function NotificationRow() {
         <strong>Benachrichtigungen</strong>
         <span className="muted">{body}</span>
         {!needsInstall && pushSupported && permission !== 'denied' && (
-          <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={pushOn ? disablePush : enablePush}>
+          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={pushOn ? disablePush : enablePush}>
             {pushOn ? 'Ausschalten' : 'Aktivieren'}
           </button>
         )}
         {!needsInstall && !pushSupported && supported && permission === 'default' && (
-          <button className="pill-btn on" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => Notification.requestPermission().then(setPermission)}>
+          <button className="pill-btn" style={{ alignSelf: 'flex-start', marginTop: 6 }} onClick={() => Notification.requestPermission().then(setPermission)}>
             Aktivieren
           </button>
         )}
@@ -734,7 +719,7 @@ function ProvidersSection(props: { providers: ProviderInfo[]; status: ProviderSt
   const loginHint: Record<string, string> = inComputer ? LOGIN_COMMANDS : { claude: 'claude auth login', codex: 'codex login' }
   return (
     <>
-      <h3 className="dialog-section">KI-Abos</h3>
+      <h3 className="dialog-section">KI-Programme</h3>
       <p className="muted">
         {inComputer
           ? 'Deine KI-Abos laufen über die offiziellen Programme im Arbeitsrechner (Docker). Jeder Login dort ist getrennt von deinem PC.'

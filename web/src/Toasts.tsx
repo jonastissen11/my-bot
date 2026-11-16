@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Bot, Notice } from './api'
 import { Avatar } from './Avatar'
+import { Icon } from './icons'
 
 export interface Toast extends Notice {
   id: number
@@ -65,7 +66,7 @@ export function Toasts(props: {
                 </div>
               )}
             </div>
-            <button className="icon" onClick={(e) => { e.stopPropagation(); props.onDismiss(t.id) }} title="Schließen">✕</button>
+            <button className="icon" onClick={(e) => { e.stopPropagation(); props.onDismiss(t.id) }} title="Schließen" aria-label="Schließen"><Icon name="close" size={14} /></button>
           </div>
         )
       })}

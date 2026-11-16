@@ -177,7 +177,7 @@ function GroupMembers({ conversation, members, bots, onChanged }: { conversation
             ...(others.length
               ? others.map((b) => ({ label: b.name, icon: <Avatar bot={b} size={18} />, onClick: () => replace(menu.bot, b) }))
               : [{ label: 'Alle Bots sind schon in der Gruppe', icon: '' }]),
-            ...(members.length > 2 ? [{ label: 'Aus der Gruppe entfernen', icon: '✕', danger: true, divider: true, onClick: () => change(menu.bot, false) }] : []),
+            ...(members.length > 2 ? [{ label: 'Aus der Gruppe entfernen', icon: <Icon name="close" />, danger: true, divider: true, onClick: () => change(menu.bot, false) }] : []),
           ]}
         />
       )}

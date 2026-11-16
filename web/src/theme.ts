@@ -1,29 +1,18 @@
-// Aussehen der App: „Standard“ (wie Grok Bot) oder „Apple“ (wie iMessage, mit Glas-Effekt).
-// Die Wahl gilt pro Gerät (localStorage); ohne Wahl bekommt das iPhone/iPad den Apple-Look.
-// Die Akzentfarbe gilt für alle Geräte (Einstellung auf dem Server) und wird hier nur für den schnellen Start gemerkt.
+// Aussehen der App: ein einheitliches Design (Farben und Schriften in styles.css, „Designsystem“), hell oder dunkel.
+// Hell/dunkel gilt pro Gerät (localStorage). Die Akzentfarbe gilt für alle Geräte (Einstellung auf dem Server) und wird hier nur für den schnellen Start gemerkt.
 
 import { textOn } from './Avatar'
 
-export type Theme = 'standard' | 'apple'
-const KEY = 'mybot-theme'
+/** Hintergrundfarben aus styles.css (:root und html.light), für Statusleiste und Fensterrahmen */
+const BACKGROUND = { dark: '#161614', light: '#faf9f5' }
 
-const isAppleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-
-export function currentTheme(): Theme {
-  try {
-    const saved = localStorage.getItem(KEY)
-    if (saved === 'standard' || saved === 'apple') return saved
-  } catch {
-    // privater Modus o. ä.: Standard je nach Gerät
-  }
-  return isAppleMobile() ? 'apple' : 'standard'
-}
-
-export function applyTheme(theme: Theme = currentTheme()): void {
-  document.documentElement.classList.toggle('theme-apple', theme === 'apple')
+export function applyTheme(): void {
   const light = isLight()
-  document.documentElement.classList.toggle('light', light)
-  const background = light ? '#ffffff' : theme === 'apple' ? '#000000' : '#101011'
+  const root = document.documentElement
+  root.classList.toggle('light', light)
+  // Früher gab es zusätzlich einen „Apple-Look“; der ist im einheitlichen Design aufgegangen
+  root.classList.remove('theme-apple')
+  const background = light ? BACKGROUND.light : BACKGROUND.dark
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background)
   // Desktop-App: Fensterknöpfe oben rechts in derselben Farbe wie die Oberfläche
   window.mybotDesktop?.setTitleBarColor?.(background)
@@ -57,15 +46,6 @@ export function setMode(mode: Mode): void {
 
 // Wechselt das Gerät zwischen hell und dunkel (z. B. abends), zieht „Automatisch“ sofort mit
 window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', () => currentMode() === 'auto' && applyTheme())
-
-export function setTheme(theme: Theme): void {
-  try {
-    localStorage.setItem(KEY, theme)
-  } catch {
-    // nicht speicherbar: gilt dann nur bis zum Neuladen
-  }
-  applyTheme(theme)
-}
 
 /** Akzentfarben wie bei Grok Bot (Einstellungen → Allgemein); leer = Standard der jeweiligen Optik. */
 export const ACCENTS: { label: string; color: string }[] = [
