@@ -76,10 +76,18 @@ export function trackVisualViewport(): void {
     const full = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)
     const keyboard = vv.height < full - 150
     root.classList.toggle('keyboard', keyboard)
-    if (keyboard) root.style.setProperty('--vvh', `${vv.height}px`)
-    else root.style.removeProperty('--vvh')
+    if (keyboard) {
+      root.style.setProperty('--vvh', `${vv.height}px`)
+      // iOS 27 schiebt den sichtbaren Bereich beim Öffnen der Tastatur nach unten und lässt sich davon nicht mehr
+      // abbringen (scrollTo wirkt nicht). Die App folgt deshalb dem sichtbaren Bereich (siehe styles.css).
+      root.style.setProperty('--vvt', `${Math.max(0, vv.offsetTop)}px`)
+    } else {
+      root.style.removeProperty('--vvh')
+      root.style.removeProperty('--vvt')
+    }
     if (vv.offsetTop > 0) window.scrollTo(0, 0)
     unshift()
+    debug()
   }
   // iOS schiebt beim Öffnen der Tastatur auch Bereiche, die gar nicht scrollen sollen (overflow: hidden), nach oben,
   // damit das Eingabefeld über der Tastatur liegt. Wird die App danach auf die sichtbare Höhe verkleinert, bleibt
@@ -110,7 +118,7 @@ function debug(): void {
     box = document.createElement('div')
     box.id = 'kb-debug'
     box.style.cssText =
-      'position:fixed;z-index:9999;left:4px;right:4px;top:calc(env(safe-area-inset-top) + 70px);background:#ff0;color:#000;font:11px/1.3 monospace;padding:4px;pointer-events:none;white-space:pre-wrap'
+      'position:fixed;z-index:9999;left:4px;right:4px;top:calc(var(--vvt, 0px) + 50px);background:#ff0;color:#000;font:11px/1.3 monospace;padding:4px;pointer-events:none;white-space:pre-wrap'
     document.body.appendChild(box)
   }
   const r = (sel: string) => {
@@ -121,7 +129,7 @@ function debug(): void {
   }
   box.textContent = [
     `vv h${Math.round(vv.height)} top${Math.round(vv.offsetTop)} pt${Math.round(vv.pageTop)} sc${Math.round(vv.scale * 100)}`,
-    `win ih${innerHeight} sy${Math.round(scrollY)} scr${screen.height} kb${document.documentElement.classList.contains('keyboard') ? 1 : 0} vvh=${document.documentElement.style.getPropertyValue('--vvh')} sa${document.documentElement.classList.contains('standalone') ? 1 : 0}`,
+    `win ih${innerHeight} sy${Math.round(scrollY)} scr${screen.height} kb${document.documentElement.classList.contains('keyboard') ? 1 : 0} vvh=${document.documentElement.style.getPropertyValue('--vvh')} vvt=${document.documentElement.style.getPropertyValue('--vvt')} sa${document.documentElement.classList.contains('standalone') ? 1 : 0}`,
     r('html'),
     r('body'),
     r('#root'),

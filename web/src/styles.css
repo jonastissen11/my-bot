@@ -578,7 +578,7 @@ html.desktop.screen-big :is(.side-top, .side-top .grow, .topbar, .right-top, .pa
 .preview-markdown th, .preview-markdown td { border: 1px solid var(--border); padding: 4px 8px; }
 @keyframes fade-in { from { opacity: 0; } }
 @media (max-width: 700px) {
-  .preview-layer { padding: 0; height: var(--vvh, 100%); bottom: auto; }
+  .preview-layer { padding: 0; top: var(--vvt, 0px); height: var(--vvh, 100%); bottom: auto; }
   .preview { border-radius: 0; border: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 }
 
@@ -614,7 +614,9 @@ html.desktop.screen-big :is(.side-top, .side-top .grow, .topbar, .right-top, .pa
 html.standalone { --app-h: 100lvh; }
 html { height: var(--vvh, var(--app-h)); overflow: hidden; }
 /* Bildschirmfüllende Ebenen ebenso hoch, nicht nur so hoch wie der (bei iOS zu kleine) sichtbare Bereich */
-.overlay, .lightbox, .screen-frame.big, .app.mobile .right, .app.mobile .palette-layer { bottom: auto; height: var(--vvh, var(--app-h)); }
+.overlay, .lightbox, .screen-frame.big, .app.mobile .right, .app.mobile .palette-layer { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, var(--app-h)); }
+/* Mit offener Tastatur liegt die ganze App genau im sichtbaren Bereich, auch wenn iOS ihn nach unten geschoben hat (--vvt) */
+html.keyboard body { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh); }
 body, #root { height: 100%; }
 body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, a, .conv, .tile { touch-action: manipulation; }
