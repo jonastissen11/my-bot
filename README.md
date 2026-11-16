@@ -192,7 +192,7 @@ schreibt ihn in `data/bots/<id>/memory.md`. Die Datei fließt bei jeder Antwort 
 7. **Bots als echte Teammates** (2026-10-07, nach gründlichem Verhaltenstest):
    - ✅ 15 erledigte Punkte, Details in [docs/verlauf.md](docs/verlauf.md)
 8. Apps und Nachrichten:
-   - ✅ 8 erledigte Punkte, Details in [docs/verlauf.md](docs/verlauf.md)
+   - ✅ 9 erledigte Punkte, Details in [docs/verlauf.md](docs/verlauf.md)
    - Offen: weitere Apps
 9. **Auf allen Geräten nutzbar, wie bei Grok Bot** (von Jonas am 2026-10-04 notiert):
    - ✅ 9 erledigte Punkte, Details in [docs/verlauf.md](docs/verlauf.md)

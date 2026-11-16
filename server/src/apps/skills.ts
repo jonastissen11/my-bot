@@ -140,6 +140,23 @@ Schritte:
 4. Jonas den Eintrag mit Link bestätigen.`,
     },
   ],
+  composio: [
+    {
+      slug: 'composio-app-benutzen',
+      name: 'App über Composio benutzen',
+      description: 'Eine App, die My Bot nicht direkt kennt, über Composio finden, verbinden und benutzen.',
+      instructions: `# App über Composio benutzen
+Zweck: Jonas' Wunsch mit einer App erledigen, die es nur über Composio gibt.
+
+Angaben: Welche App und was dort passieren soll.
+
+Schritte:
+1. Mit COMPOSIO_SEARCH_TOOLS das passende Werkzeug suchen (Anwendungsfall in einem Satz beschreiben).
+2. Ist die App bei Composio noch nicht verbunden, mit COMPOSIO_MANAGE_CONNECTIONS den Anmelde-Link holen und ihn Jonas schicken, mit einem Satz, wofür. Danach mit COMPOSIO_WAIT_FOR_CONNECTIONS warten oder ihn bitten, kurz Bescheid zu geben.
+3. Das Werkzeug mit COMPOSIO_MULTI_EXECUTE_TOOL ausführen. Bei Nachrichten, Zahlungen oder Löschen vorher mit frage_stellen nachfragen.
+4. Jonas nur das Ergebnis berichten, keine Werkzeugnamen.`,
+    },
+  ],
   linear: [
     {
       slug: 'linear-ticket-anlegen',
