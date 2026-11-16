@@ -530,6 +530,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   const fileInput = useRef<HTMLInputElement>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const composerWrap = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   /** Ist der Verlauf schon einmal (sofort) nach unten gesprungen? */
   const opened = useRef(false)
@@ -774,6 +775,20 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
       el.removeEventListener('scroll', onScroll)
       observer.disconnect()
     }
+  }, [!!chat])
+
+  // Im Hauptbot-Look schwebt das Eingabefeld über dem Verlauf: seine Höhe als --composer-h, damit unten genug Platz ist
+  useEffect(() => {
+    const wrap = composerWrap.current
+    const chatEl = wrap?.parentElement
+    if (!wrap || !chatEl) return
+    const observer = new ResizeObserver(() => {
+      chatEl.style.setProperty('--composer-h', `${wrap.offsetHeight}px`)
+      const el = scroller.current
+      if (el && atBottom.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(wrap)
+    return () => observer.disconnect()
   }, [!!chat])
 
   if (!chat) return <div className="empty">{error || 'Lade …'}</div>
@@ -1371,7 +1386,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
         </div>
       </div>
 
-      <div className="composer-wrap">
+      <div className="composer-wrap" ref={composerWrap}>
         {picker && (
           <ModelPicker
             bots={bots}
