@@ -7,7 +7,6 @@ import { BotForm } from './BotForm'
 import { BotHeader } from './BotHeader'
 import { ComputerTab } from './ComputerTab'
 import { FileIcon, FilePreview, groupByDate, type FileRef } from './Files'
-import { RoutinesTab } from './RoutinesTab'
 import { ChatExport } from './Export'
 import { MailAddress } from './MailAddress'
 import { ContextMenu } from './ContextMenu'
@@ -38,7 +37,7 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
   return (
     <aside className="right">
       <div className="right-top">
-        <button className="circle" title="Details ausblenden" onClick={onClose}>▥</button>
+        <button className="circle" title="Details ausblenden" aria-label="Details ausblenden" onClick={onClose}><Icon name="close" size={18} /></button>
       </div>
 
       {bot ? (
@@ -60,10 +59,6 @@ export function RightPanel({ conversation, bots, providers, onClose, onChanged, 
       <div className="right-body">
         {bot && tab === 'details' && (
           <div className="details">
-            <section>
-              <h4>Routinen</h4>
-              <RoutinesTab botId={bot.id} revision={revision} />
-            </section>
             <MailAddress bot={bot} />
             <section>
               <h4>Chat exportieren</h4>
