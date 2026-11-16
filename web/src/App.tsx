@@ -19,7 +19,7 @@ import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { TodayView, dayRange } from './Today'
 import { RoutinePlan } from './RoutinePlan'
-import { FocusTabs, FocusTop, MadeView, TasksView, type FocusTab } from './Focus'
+import { FocusTabs, FocusTop, MadeView, RoutinesView, TasksView, type FocusTab } from './Focus'
 import { flushOutbox } from './outbox'
 
 // Einstellungen und Verbindungen laden erst beim Öffnen: Die App startet so schneller
@@ -283,14 +283,14 @@ export function App() {
     started.current = true
     if (mainChat) select(mainChat.id)
   }, [conversations, bots])
-  /** Kopfzeile mit Menü, Hauptbot und Konto; mit Zurück, wenn ein anderer Chat oder der Wochenplan offen ist */
+  /** Kopfzeile mit Menü, Hauptbot und Konto; mit Zurück, wenn ein anderer Chat oder die Routinen offen sind */
   const focusTop = (title?: React.ReactNode) =>
     mainBot && (
       <FocusTop
         bot={mainBot}
         running={!!mainChat?.running}
         userName={userName}
-        title={title ?? (tab === 'tasks' && allRoutines ? <strong className="focus-title-small">Routinen</strong> : undefined)}
+        title={title}
         onBack={focusBack ?? undefined}
         onBot={tab === 'chat' ? toggleRight : () => openTab('chat')}
         onSearch={() => setDialog({ type: 'search' })}
@@ -424,12 +424,7 @@ export function App() {
               <div className="focus-scroll">
                 <div className="topbar focus-topbar">{focusTop()}</div>
                 {tab === 'tasks' && allRoutines ? (
-                  <RoutinePlan
-                    bots={bots}
-                    revision={revision}
-                    chatOf={(botId) => conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id}
-                    onOpenChat={select}
-                  />
+                  <RoutinesView mainBotId={mainBot.id} revision={revision} />
                 ) : tab === 'tasks' ? (
                   <TasksView
                     bots={bots}
@@ -440,7 +435,6 @@ export function App() {
                       select(chatId)
                       setFocus(messageId ? { chatId, messageId, at: Date.now() } : null)
                     }}
-                    onAllRoutines={() => setAllRoutines(true)}
                   />
                 ) : (
                   <MadeView bots={bots} revision={revision} onOpenFile={(file) => setDialog({ type: 'file', file })} />

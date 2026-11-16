@@ -348,7 +348,7 @@ textarea { resize: vertical; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; cursor: pointer; }
 .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; margin: 0; cursor: pointer; }
 .switch span { position: absolute; inset: 0; background: var(--surface-2); border-radius: 999px; transition: background .15s; pointer-events: none; }
-.switch span::after { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: var(--ink); border-radius: 50%; transition: transform .15s; }
+.switch span::after { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); border-radius: 50%; transition: transform .15s; }
 .switch input:checked + span { background: var(--ok); }
 .switch input:checked + span::after { transform: translateX(16px); }
 .mode-switch { display: flex; background: var(--surface); border-radius: 999px; padding: 3px; }
@@ -1178,6 +1178,7 @@ html.light .routine-row:hover { background: var(--surface-2); }
 html.light .routine-prompt, html.light .inbound-text, html.light .toast-text span, html.light .market-added { color: var(--muted); }
 html.light .build-log { background: var(--surface); color: var(--muted); }
 html.light .switch span { background: var(--surface-2); }
+html.light .switch input:checked + span { background: var(--ok); }
 html.light .market-search input, html.light .app-bot { background: var(--card); border-color: var(--border); }
 html.light .market-add { background: var(--surface-2); }
 html.light .market-stack .app-icon { box-shadow: 0 0 0 2px #fff; }
@@ -1453,3 +1454,8 @@ html:not(.light) .app.focus .focus-tabs button.active { background: var(--surfac
 
 /* Beim Tippen am Handy: Leiste ausblenden, damit Eingabefeld und Tastatur Platz haben */
 html.keyboard .app.focus.mobile .focus-tabs { display: none; }
+/* Routinen als ruhige Liste (Menü → Routinen), im Stil der Aufgaben-Zeilen */
+.focus-page .routines { gap: 0; }
+.app .focus-page .routine-row, .app .focus-page .routine-row:hover { background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 13px 2px; }
+.focus-page .routine-row:hover .routine-text strong { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--muted); }
+.focus-page .add-routine { margin-top: 16px; }
