@@ -60,6 +60,18 @@ export const ACCENTS: { label: string; color: string }[] = [
   { label: 'Türkis', color: '#14b8a6' },
 ]
 const ACCENT_KEY = 'mybot-accent'
+const TOP_BOT_KEY = 'mybot-top-bot'
+
+/** Größe des Hauptbots oben in der Mitte (gilt für alle Geräte; hier gemerkt, damit sie beim Start nicht springt). */
+export function applyTopBotSize(size?: number): void {
+  let px = size
+  try {
+    if (px === undefined) px = Number(localStorage.getItem(TOP_BOT_KEY)) || undefined
+    else localStorage.setItem(TOP_BOT_KEY, String(px))
+  } catch {}
+  if (px) document.documentElement.style.setProperty('--top-bot', `${px}px`)
+  else document.documentElement.style.removeProperty('--top-bot')
+}
 
 export function savedAccent(): string {
   try {

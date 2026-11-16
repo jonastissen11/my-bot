@@ -393,6 +393,8 @@ export interface Settings {
   systemTimeZone: string
   /** Freigabe-Regeln in eigenen Worten, eine pro Zeile */
   approvalRules: string
+  /** Größe des Hauptbots oben in der Mitte, in Pixeln (44–120) */
+  topBotSize: number
 }
 export type Schedule =
   | { type: 'interval'; minutes: number }

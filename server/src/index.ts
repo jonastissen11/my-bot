@@ -15,7 +15,7 @@ import { startTriggers } from './triggers.js'
 import { notionTasks, setNotionTasksLink } from './notionTasks.js'
 import { primaryBotId, proactiveMinutes, runProactiveRound, setPrimaryBot, setProactiveMinutes, startProactive } from './proactive.js'
 import { bus, changed, trackUi, noteDesktopActivity } from './events.js'
-import { accentColor, addApprovalRule, applyTimeZone, approvalRules, suggestMailRule, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
+import { accentColor, addApprovalRule, TOP_BOT_SIZE, topBotSize, applyTimeZone, approvalRules, suggestMailRule, MAX_APPROVAL_RULES, rememberedModel, setSetting, systemTimeZone, timeZone, userName, validAccentColor, validTimeZone } from './settings.js'
 import { answerQuestion, toggleReaction } from './questions.js'
 import { fillLogin, inspectLogin, parseLogin, setLoginStatus } from './logins.js'
 import { lastUpdate, packageStates, runUpdatesOnce, startUpdates, updateActive } from './updates.js'
@@ -258,18 +258,21 @@ const settingsView = () => ({
   timeZone: timeZone(),
   systemTimeZone,
   approvalRules: approvalRules(),
+  topBotSize: topBotSize(),
 })
 
 app.get('/api/settings', async () => settingsView())
 
-app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string; approvalRules?: string } }>('/api/settings', async (req, reply) => {
+app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinutes?: number; accentColor?: string; timeZone?: string; approvalRules?: string; topBotSize?: number } }>('/api/settings', async (req, reply) => {
   // Erst alles prüfen, dann speichern: bei einem Fehler bleibt nichts halb übernommen
-  const { approvalRules: rules, accentColor: accent, timeZone: tz, primaryBotId: primary, proactiveMinutes } = req.body ?? {}
+  const { approvalRules: rules, accentColor: accent, timeZone: tz, primaryBotId: primary, proactiveMinutes, topBotSize: botSize } = req.body ?? {}
   const name = req.body?.userName?.trim()
   if (rules !== undefined && (typeof rules !== 'string' || rules.length > MAX_APPROVAL_RULES)) return reply.code(400).send({ error: `Die Regeln dürfen höchstens ${MAX_APPROVAL_RULES} Zeichen lang sein` })
   if (accent !== undefined && (typeof accent !== 'string' || !validAccentColor(accent))) return reply.code(400).send({ error: 'Unbekannte Farbe' })
   if (tz !== undefined && (typeof tz !== 'string' || !validTimeZone(tz))) return reply.code(400).send({ error: 'Unbekannte Zeitzone' })
   if (name !== undefined && (!name || name.length > 40)) return reply.code(400).send({ error: 'Der Name darf nicht leer und höchstens 40 Zeichen lang sein' })
+  if (botSize !== undefined && !(Number.isInteger(botSize) && botSize >= TOP_BOT_SIZE.min && botSize <= TOP_BOT_SIZE.max))
+    return reply.code(400).send({ error: `Die Größe muss zwischen ${TOP_BOT_SIZE.min} und ${TOP_BOT_SIZE.max} liegen` })
   if (primary && !one('SELECT id FROM bots WHERE id = ?', primary)) return reply.code(400).send({ error: 'Bot nicht gefunden' })
   if (proactiveMinutes !== undefined) {
     try {
@@ -286,6 +289,7 @@ app.put<{ Body: { userName?: string; primaryBotId?: string | null; proactiveMinu
     rescheduleClockRoutines()
   }
   if (name !== undefined) setSetting('userName', name)
+  if (botSize !== undefined) setSetting('topBotSize', String(botSize))
   if (primary !== undefined) setPrimaryBot(primary || null)
   return settingsView()
 })

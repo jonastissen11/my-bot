@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { setAppBadge } from './badge'
 import { api, isAlreadyDecided, watchEvents, type Bot, type Conversation, type Notice, type ProviderInfo, type ProviderStatus, type Section } from './api'
 import { PALETTE, SHAPES } from './Avatar'
-import { applyAccent } from './theme'
+import { applyAccent, applyTopBotSize } from './theme'
 import type { BotTemplate } from './templates'
 import { Toasts, type Toast } from './Toasts'
 import { Sidebar } from './Sidebar'
@@ -146,6 +146,7 @@ export function App() {
     // Akzentfarbe gilt für alle Geräte: Stand vom Server übernehmen
     api.settings().then((s) => {
       applyAccent(s.accentColor)
+      applyTopBotSize(s.topBotSize)
       setUserName(s.userName)
     }).catch(() => {})
     api.providers().then(setProviders).catch((e) => setError(e.message))

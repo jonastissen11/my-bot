@@ -91,6 +91,14 @@ main { min-width: 0; min-height: 0; position: relative; display: flex; flex-dire
 
 .avatar { flex: none; display: block; }
 .avatar-photo { border-radius: 50%; object-fit: cover; }
+/* Bildausschnitt wählen (Profilbild): Bild im runden Rahmen verschieben und zoomen */
+.crop-view { position: relative; margin: 6px auto 4px; overflow: hidden; border-radius: 16px; background: var(--surface); touch-action: none; cursor: grab; user-select: none; }
+.crop-view:active { cursor: grabbing; }
+.crop-view img { position: absolute; left: 50%; top: 50%; max-width: none; pointer-events: none; }
+.crop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .55); outline: 2px solid rgba(255, 255, 255, .85); outline-offset: -2px; pointer-events: none; }
+.crop-zoom { display: block; width: 280px; margin: 10px auto 4px; }
+/* Regler (Größe, Zoom) in der Akzentfarbe statt im Blau des Browsers */
+input[type=range] { accent-color: var(--accent); padding: 0; }
 .group-avatar { position: relative; flex: none; }
 .group-count { position: absolute; right: 0; bottom: 0; font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 0 4px #000; }
 
@@ -1389,12 +1397,14 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .focus-circle { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--text); display: inline-grid; place-items: center; flex: none; font-weight: 600; font-size: 15px; }
 .focus-circle:hover { background: var(--surface); }
 .focus-circle-space { width: 44px; height: 44px; flex: none; }
-.focus-bot { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); display: grid; place-items: center; padding: 0; transition: box-shadow .3s; }
+.focus-bot { width: var(--top-bot, 64px); height: var(--top-bot, 64px); border-radius: 50%; border: 1px solid var(--border); background: var(--card); display: grid; place-items: center; padding: 0; transition: box-shadow .3s; }
 .focus-bot.working { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); animation: focus-pulse 1.6s ease-in-out infinite; }
 @keyframes focus-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 12%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .focus-bot.working { animation: none; } }
 .focus-title-small { font-size: 16px; font-weight: 600; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app.focus .messages { padding-top: 104px; }
+.focus-bot .avatar { width: calc(var(--top-bot, 64px) * .72); height: calc(var(--top-bot, 64px) * .72); }
+.focus-bot .avatar-photo { width: calc(var(--top-bot, 64px) - 6px); height: calc(var(--top-bot, 64px) - 6px); }
+.app.focus .messages { padding-top: calc(var(--top-bot, 64px) + 40px); }
 
 /* Schwebende Leiste unten */
 .focus-tabs { flex: none; align-self: center; display: flex; gap: 2px; padding: 5px; margin: 6px auto calc(12px + env(safe-area-inset-bottom)); background: var(--card); border: 1px solid var(--border); border-radius: 26px; box-shadow: 0 6px 20px rgba(0, 0, 0, .08); }
