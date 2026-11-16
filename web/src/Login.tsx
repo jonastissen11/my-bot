@@ -82,7 +82,8 @@ export function LoginScreen({ onLogin }: { onLogin: (credentials: Credentials) =
 
   return (
     <div className="empty login">
-      <h2>Anmeldung nötig</h2>
+      <img className="login-logo" src="/icon-192.png" alt="" width={72} height={72} />
+      <h2>Willkommen bei My Bot</h2>
       {google && !useKey && (
         <>
           <button className="pill-btn on" onClick={loginWithGoogle}>Mit Google anmelden</button>

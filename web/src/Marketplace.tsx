@@ -128,7 +128,7 @@ export function Marketplace({ bots, onClose }: { bots: Bot[]; onClose: () => voi
   const installed = apps?.filter((a) => a.connected) ?? []
 
   const action = (app: AppInfo) => {
-    if (app.connected) return <span className="market-added"><b>✓</b> Hinzugefügt</span>
+    if (app.connected) return <span className="market-added"><Icon name="check" size={14} /> Hinzugefügt</span>
     if (waiting === app.id) return <span className="muted market-state">Warte auf Anmeldung …</span>
     if (app.soon) return <span className="muted market-state" title={app.soon}>Bald</span>
     if (app.available === 'no') return <span className="muted market-state" title="Diese App lässt My Bot nicht automatisch anmelden">Nicht möglich</span>

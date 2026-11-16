@@ -80,7 +80,7 @@ function withMentions(text: string, bots: Bot[]): string {
 }
 
 const MicIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="9" y="2" width="6" height="12" rx="3" />
     <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
   </svg>
@@ -1618,7 +1618,7 @@ function QuestionCard({ q, busy, onAnswer }: { q: Question; busy: boolean; onAns
         <div className="q-head"><strong>{q.text}</strong></div>
         <div className="q-options">
           {(q.answers ?? []).map((a) => (
-            <div key={a} className="q-option chosen"><span className="grow">{a}</span><span className="q-check">✓</span></div>
+            <div key={a} className="q-option chosen"><span className="grow">{a}</span><span className="q-check"><Icon name="check" size={14} /></span></div>
           ))}
         </div>
       </div>
@@ -1639,7 +1639,7 @@ function QuestionCard({ q, busy, onAnswer }: { q: Question; busy: boolean; onAns
           <button key={o} className={`q-option ${picked.includes(o) ? 'on' : ''}`} disabled={busy} onClick={() => (q.multiple ? toggle(o) : onAnswer({ answers: [o] }))}>
             <span className="q-key">{LETTERS[i]}</span>
             <span className="grow">{o}</span>
-            {picked.includes(o) && <span className="q-check">✓</span>}
+            {picked.includes(o) && <span className="q-check"><Icon name="check" size={14} /></span>}
           </button>
         ))}
       </div>

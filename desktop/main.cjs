@@ -210,7 +210,7 @@ const symbolColorFor = (hex) => {
 }
 
 /** Hintergrund der Oberfläche (je nach Aussehen schwarz oder dunkelgrau); die Fensterknöpfe bekommen dieselbe Farbe. */
-let titleColor = loadWindowState().titleColor || '#101011'
+let titleColor = loadWindowState().titleColor || '#161614'
 ipcMain.on('title-bar-color', (event, color) => {
   if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color) || !win || win.isDestroyed() || event.sender !== win.webContents) return
   titleColor = color
@@ -598,7 +598,7 @@ function openConnectWindow() {
     minimizable: false,
     maximizable: false,
     title: 'Mit Server verbinden',
-    backgroundColor: '#101011',
+    backgroundColor: '#161614',
     icon: iconPath,
     autoHideMenuBar: true,
     parent: win && !win.isDestroyed() ? win : undefined,
