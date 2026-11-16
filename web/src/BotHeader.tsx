@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Bot } from './api'
 import { Avatar, PALETTE, SHAPES, botColor } from './Avatar'
 import { Icon } from './icons'
+import { PhotoCrop } from './PhotoCrop'
 
 type Look = { id: string; color: string; shape: string; avatar?: string }
 
@@ -28,18 +29,6 @@ export function LookPicker({ look, onShape, onColor, extra }: { look: Look; onSh
       </div>
     </div>
   )
-}
-
-/** Eigenes Bild: mittig quadratisch zuschneiden und auf 256 Pixel verkleinern. */
-async function squarePhoto(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file)
-  const side = Math.min(img.width, img.height)
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 256
-  canvas.getContext('2d')!.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256)
-  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'))
-  if (!blob) throw new Error('Das Bild konnte nicht verarbeitet werden')
-  return blob
 }
 
 /**
@@ -88,15 +77,17 @@ export function BotHeader({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
     lookTimer.current = setTimeout(() => save(next), 350)
   }
 
-  const pickPhoto = async (file: File | undefined) => {
+  // Eigenes Bild: erst den Ausschnitt wählen (PhotoCrop), dann speichern
+  const [cropFile, setCropFile] = useState<File | null>(null)
+  const pickPhoto = (file: File | undefined) => {
     if (!file) return
     setError('')
-    try {
-      await api.uploadAvatar(bot.id, await squarePhoto(file))
-      onSaved()
-    } catch (e) {
-      setError(e instanceof Error && e.name !== 'InvalidStateError' ? e.message : 'Das ist kein Bild, das ich öffnen kann')
-    }
+    setCropFile(file)
+  }
+  const savePhoto = async (image: Blob) => {
+    await api.uploadAvatar(bot.id, image)
+    setCropFile(null)
+    onSaved()
   }
 
   // Enter speichert (verlässt das Feld), Escape verwirft
@@ -167,6 +158,7 @@ export function BotHeader({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
         </div>
       )}
       {error && <div className="banner">{error}</div>}
+      {cropFile && <PhotoCrop file={cropFile} onCancel={() => setCropFile(null)} onDone={savePhoto} />}
     </div>
   )
 }

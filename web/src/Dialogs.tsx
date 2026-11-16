@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Modal } from './Modals'
-import { ACCENTS, applyAccent, currentMode, setMode, type Mode } from './theme'
+import { ACCENTS, applyAccent, applyTopBotSize, currentMode, setMode, type Mode } from './theme'
 import { api, type Bot, type ComputerStatus, type NotionTasks, type ProviderInfo, type ProviderStatus, type Settings, type UpdateStatus } from './api'
 import { LOGIN_COMMANDS } from './ComputerTab'
 import { UsageSection } from './Usage'
@@ -84,8 +84,13 @@ function PrimaryBotRow() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [bots, setBots] = useState<Bot[]>([])
   const [note, setNote] = useState('')
+  const [size, setSize] = useState(64)
+  const sizeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
-    api.settings().then(setSettings).catch(() => {})
+    api.settings().then((s) => {
+      setSettings(s)
+      setSize(s.topBotSize)
+    }).catch(() => {})
     api.bots().then(setBots).catch(() => {})
   }, [])
   if (!settings) return null
@@ -125,6 +130,28 @@ function PrimaryBotRow() {
           <button className="pill-btn" onClick={tryNow}>Jetzt mitdenken</button>
         </div>
       )}
+      <label className="field">
+        <span className="row">
+          <span className="grow">Größe oben in der Mitte</span>
+          <span className="muted">{size} px</span>
+        </span>
+        <input
+          type="range"
+          min={44}
+          max={120}
+          step={2}
+          value={size}
+          aria-label="Größe des Hauptbots oben"
+          onChange={(e) => {
+            // sofort sichtbar, gespeichert wird kurz nach dem Loslassen
+            const px = Number(e.target.value)
+            setSize(px)
+            applyTopBotSize(px)
+            clearTimeout(sizeTimer.current)
+            sizeTimer.current = setTimeout(() => save({ topBotSize: px }), 400)
+          }}
+        />
+      </label>
       {note && <p className="muted">{note}</p>}
     </>
   )

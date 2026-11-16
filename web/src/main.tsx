@@ -3,7 +3,7 @@ import { App } from './App'
 import { QuickInput, SoloChat } from './Quick'
 import './styles.css'
 import { trackVisualViewport } from './mobile'
-import { applyAccent, applyTheme } from './theme'
+import { applyAccent, applyTheme, applyTopBotSize } from './theme'
 
 // In der Desktop-App gibt es eine eigene Titelleiste (Fensterknöpfe oben rechts), dafür braucht die Oberfläche Platz und Ziehbereiche.
 if (window.mybotDesktop) document.documentElement.classList.add('desktop')
@@ -13,6 +13,7 @@ if (window.mybotDesktop?.platform === 'darwin') document.documentElement.classLi
 trackVisualViewport()
 applyTheme()
 applyAccent()
+applyTopBotSize()
 
 // Service Worker: macht die Web-App installierbar (nur über HTTPS oder localhost möglich) und empfängt später Push-Hinweise.
 if ('serviceWorker' in navigator && !window.mybotDesktop) {

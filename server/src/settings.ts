@@ -50,6 +50,13 @@ applyTimeZone()
 
 /** Akzentfarbe der Oberfläche (Einstellungen → Allgemein), leer = Standard. */
 export const accentColor = (): string => getSetting('accentColor') || ''
+
+/** Größe des Hauptbots oben in der Mitte (Pixel), einstellbar unter Einstellungen → Hauptbot */
+export const TOP_BOT_SIZE = { min: 44, max: 120, standard: 64 }
+export const topBotSize = (): number => {
+  const n = Number(getSetting('topBotSize'))
+  return Number.isInteger(n) && n >= TOP_BOT_SIZE.min && n <= TOP_BOT_SIZE.max ? n : TOP_BOT_SIZE.standard
+}
 export const validAccentColor = (c: string) => c === '' || /^#[0-9a-f]{6}$/i.test(c)
 
 /** Freigabe-Regeln in eigenen Worten (Einstellungen → Freigabe-Regeln), z. B. „Mails an mich selbst immer erlauben“. */
