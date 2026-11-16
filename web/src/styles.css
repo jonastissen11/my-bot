@@ -1385,14 +1385,21 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
    Warme, gedeckte Farben, keine Verläufe, Überschriften mit Serifen. */
 .app.focus { grid-template-columns: 1fr; background: var(--bg); }
 .app.focus.with-right { grid-template-columns: 1fr 340px; }
-.app.focus main { display: flex; flex-direction: column; background: var(--bg); }
+.app.focus main { display: flex; flex-direction: column; background: var(--bg); position: relative; }
+/* Hauptbot-Look: Der Verlauf läuft über die ganze Höhe, hinter Kopfzeile, Eingabefeld und Leiste unten durch.
+   Bot, Menü-Knopf, Eingabefeld und Leiste liegen davor; Innenabstände sorgen dafür, dass am Anfang und Ende nichts verdeckt ist. */
+.app.focus .chat { position: relative; }
+.app.focus .chat .messages { -webkit-mask-image: none; mask-image: none; padding-bottom: calc(var(--composer-h, 90px) + var(--tabs-space, 0px) + 16px); }
+.app.focus .chat .composer-wrap { position: absolute; z-index: 5; left: 0; right: 0; bottom: var(--tabs-space, 0px); padding-top: 0; pointer-events: none; }
+.app.focus .chat .composer-wrap > * { pointer-events: auto; }
+.app.focus main > .focus-scroll { padding-bottom: var(--tabs-space, 0px); }
 .app.focus main > .chat, .app.focus main > .focus-scroll { flex: 1; min-height: 0; }
 .app.focus .msg.user .bubble { background: var(--bubble-user); color: var(--text); }
 .app.focus .bubble { font-size: 15px; }
 .focus-scroll { overflow-y: auto; position: relative; }
 
 /* Kopfzeile */
-.focus-topbar { background: linear-gradient(var(--bg) 70%, transparent); padding: 14px 18px 18px; }
+.focus-topbar { background: none; padding: 14px 18px 18px; }
 .focus-top { width: 100%; max-width: 760px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .focus-circle { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--text); display: inline-grid; place-items: center; flex: none; font-weight: 600; font-size: 15px; }
 .focus-circle:hover { background: var(--surface); }
@@ -1407,7 +1414,7 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .app.focus .messages { padding-top: calc(var(--top-bot, 64px) + 40px); }
 
 /* Schwebende Leiste unten */
-.focus-tabs { flex: none; align-self: center; display: flex; gap: 2px; padding: 5px; margin: 6px auto calc(12px + env(safe-area-inset-bottom)); background: var(--card); border: 1px solid var(--border); border-radius: 26px; box-shadow: 0 6px 20px rgba(0, 0, 0, .08); }
+.focus-tabs { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 2px; padding: 5px; margin: 0; background: var(--card); border: 1px solid var(--border); border-radius: 26px; box-shadow: 0 6px 20px rgba(0, 0, 0, .08); }
 .focus-tabs button { width: 96px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; border-radius: 21px; padding: 7px 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
 .focus-tabs button:hover { color: var(--text); }
 .focus-tabs button.active { background: var(--surface); color: var(--text); }
@@ -1415,7 +1422,7 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .focus-tab-dot { position: absolute; top: -1px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card); }
 .app.focus .composer-wrap, .app.focus .composer { margin-bottom: 0; }
 /* Am Handy näher an den unteren Rand: nur knapp über dem Home-Balken des iPhones */
-.app.focus.mobile .focus-tabs { margin-bottom: max(6px, calc(env(safe-area-inset-bottom) - 14px)); margin-top: 4px; }
+.app.focus.mobile .focus-tabs { bottom: max(6px, calc(env(safe-area-inset-bottom) - 14px)); }
 
 /* Aufgaben und Erstellt: ruhige Seiten, Überschrift mit Serifen, Zeilen statt Karten */
 .focus-page { max-width: 680px; margin: 0 auto; padding: 4px 24px 40px; }

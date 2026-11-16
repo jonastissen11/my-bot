@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, fileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type NotionTasks, type PageMeta, type Today } from './api'
 import { Avatar } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
@@ -93,8 +93,29 @@ export function FocusTop(props: {
 
 /** Schwebende Leiste unten: Chat, Aufgaben, Erstellt. */
 export function FocusTabs(props: { tab: FocusTab; onTab: (tab: FocusTab) => void; waiting: number }) {
+  // Die Leiste schwebt über dem Inhalt: ihr Platz (Höhe plus Abstand zum Rand) als --tabs-space für Chat und Seiten.
+  // Ausgeblendet (Tastatur am Handy) oder weg: 0.
+  const nav = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const el = nav.current
+    const host = el?.parentElement
+    if (!el || !host) return
+    const update = () => {
+      const bottom = Number.parseFloat(getComputedStyle(el).bottom) || 0
+      host.style.setProperty('--tabs-space', el.offsetHeight ? `${el.offsetHeight + bottom}px` : '0px')
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    window.addEventListener('resize', update)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+      host.style.setProperty('--tabs-space', '0px')
+    }
+  }, [])
   return (
-    <nav className="focus-tabs" aria-label="Bereiche">
+    <nav ref={nav} className="focus-tabs" aria-label="Bereiche">
       {TABS.map((t) => (
         <button key={t.id} className={props.tab === t.id ? 'active' : ''} onClick={() => props.onTab(t.id)} aria-current={props.tab === t.id ? 'page' : undefined}>
           <span className="focus-tab-icon">
