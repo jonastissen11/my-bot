@@ -1,6 +1,8 @@
 // „Aufgaben“ aus Notion: Die Seite „Aufgaben“ in der App zeigt die offenen Tickets einer Notion-Datenbank
 // (z. B. Jonas' Ticketsystem „Zentrale → Aufgaben“). Gelesen wird über die verbundene Notion-App (MCP, mcp.notion.com),
 // nur lesend. Welche Datenbank, steht unter Einstellungen → Aufgaben aus Notion (Link zur Seite oder Datenbank).
+// Notion begrenzt SQL- und Zeilen-Abfragen pro Arbeitsbereich und Stunde; deshalb über eine Ansicht der Datenbank,
+// selten und mit gemerktem Stand.
 
 import { appToken, CATALOG } from './apps/store.js'
 import { callMcpTool } from './apps/tools.js'
@@ -51,11 +53,14 @@ export function unwrap(text: string): unknown {
 }
 
 /** Findet in einer Notion-Antwort (Seite oder Datenbank) die erste Datenquelle „collection://…“ und ihren Namen. */
-export function findDataSource(fetched: string): { source: string; name: string } | null {
+export function findDataSource(fetched: string): { source: string; name: string; url?: string } | null {
   const parsed = unwrap(fetched)
   const text = typeof parsed === 'object' && parsed && typeof (parsed as { text?: unknown }).text === 'string' ? (parsed as { text: string }).text : fetched
   const db = text.match(/<database[^>]*data-source-url="(collection:\/\/[^"]+)"[^>]*>([^<]*)<\/database>/)
-  if (db) return { source: db[1], name: db[2].trim() }
+  if (db) {
+    const url = db[0].match(/\burl="(https:[^"]+)"/)?.[1]
+    return { source: db[1], name: db[2].trim(), ...(url ? { url } : {}) }
+  }
   const any = text.match(/collection:\/\/[0-9a-f-]{32,36}/i)
   if (!any) return null
   const title = text.match(/"name"\s*:\s*"([^"]+)"/) ?? text.match(/<title>([^<]+)<\/title>/)
@@ -109,31 +114,134 @@ const rowsOf = (text: string): Record<string, unknown>[] => {
   return Array.isArray(parsed) ? parsed : (parsed?.results ?? [])
 }
 
-let cache: { at: number; source: string; tasks: NotionTask[] } | null = null
-const CACHE_MS = 60_000
+/** Letzter gut gelesener Stand; wird bei Störungen gezeigt (auch nach einem Neustart, deshalb in den Einstellungen). */
+interface LastGood {
+  at: number
+  source: string
+  tasks: NotionTask[]
+}
+let cache: LastGood | null = null
+/** So lange gilt der gemerkte Stand, ohne Notion zu fragen. Notion zählt Abfragen pro Arbeitsbereich und Stunde. */
+const CACHE_MS = 5 * 60_000
+/** Auch „Neu laden“ fragt Notion höchstens so oft. */
+const MIN_FRESH_MS = 30_000
+/** Nach „Kontingent aufgebraucht“ nicht vor Ablauf dieser Zeit wieder fragen (Notion setzt es innerhalb einer Stunde zurück). */
+const QUOTA_PAUSE_MS = 60 * 60_000
+const ERROR_PAUSE_MS = 2 * 60_000
+let pausedUntil = 0
+let lastError = ''
+let inflight: Promise<NotionTask[]> | null = null
 
-/** Liest die offenen Aufgaben (eine Minute gemerkt, damit das Hin- und Herwechseln schnell bleibt). */
+const KEY_LAST = 'notionTasksLast'
+const KEY_VIEW = 'notionTasksView'
+const KEY_DB = 'notionTasksDb'
+
+function lastGood(source: string): LastGood | null {
+  if (cache?.source === source) return cache
+  try {
+    const saved = JSON.parse(getSetting(KEY_LAST) ?? 'null') as LastGood | null
+    if (saved?.source === source && Array.isArray(saved.tasks)) return (cache = saved)
+  } catch {}
+  return null
+}
+
+/** Notion meldet, dass das Abfrage-Kontingent des Arbeitsbereichs aufgebraucht ist (oder zu viele Anfragen kamen). */
+export const isQuotaError = (message: string) => /allowance|rate.?limit|too many requests|\b429\b/i.test(message)
+
+const clock = (at: number) => new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: getSetting('timeZone') || undefined })
+
+/** Kurze deutsche Meldung statt der rohen Antwort von Notion. */
+export function errorText(message: string, last: LastGood | null): string {
+  const why = isQuotaError(message) ? 'Notion lässt gerade keine weiteren Abfragen zu (Stundenkontingent), in spätestens einer Stunde geht es wieder.' : 'Notion ist gerade nicht erreichbar.'
+  return last ? `${why} Du siehst den Stand von ${clock(last.at)} Uhr.` : why
+}
+
+/**
+ * Findet in der Antwort von notion-fetch auf eine Datenbank die passende Ansicht („view://…“, im Text in {{ }} eingepackt).
+ * Bevorzugt eine Tabellen-Ansicht, die Erledigtes ausblendet (bei Jonas „Offen“), sonst die erste Tabelle, sonst die erste.
+ */
+export function findView(fetched: string): string {
+  const parsed = unwrap(fetched)
+  const text = typeof parsed === 'object' && parsed && typeof (parsed as { text?: unknown }).text === 'string' ? (parsed as { text: string }).text : fetched
+  const views = [...text.matchAll(/<view url="\{*(view:\/\/[0-9a-f-]+)\}*"[^>]*>([\s\S]*?)<\/view>/gi)].map((m) => ({ url: m[1], body: m[2] }))
+  if (!views.length) return text.match(/view:\/\/[0-9a-f-]{32,36}/i)?.[0] ?? ''
+  const table = (v: { body: string }) => /"type"\s*:\s*"table"/.test(v.body)
+  const hidesDone = (v: { body: string }) => /enum_is_not[\s\S]{0,200}?"(Erledigt|Done)"/i.test(v.body)
+  return (views.find((v) => table(v) && hidesDone(v)) ?? views.find(table) ?? views[0]).url
+}
+
+/** Ansicht der Datenbank: einmal per notion-fetch ermitteln (zählt nicht zum Abfrage-Kontingent) und merken. */
+async function viewUrl(token: string): Promise<string> {
+  const known = getSetting(KEY_VIEW)
+  if (known) return known
+  let db = getSetting(KEY_DB) ?? ''
+  const link = getSetting(KEY_LINK) ?? ''
+  if (!db && link.startsWith('https://')) {
+    // Älter eingestellt (nur Seite und Datenquelle gemerkt): Datenbank-Link einmal von der Seite holen
+    db = findDataSource(await callMcpTool(notionUrl(), token, 'notion-fetch', { id: link }))?.url ?? link
+    setSetting(KEY_DB, db)
+  }
+  db ||= getSetting(KEY_SOURCE) ?? ''
+  if (!db) return ''
+  const view = findView(await callMcpTool(notionUrl(), token, 'notion-fetch', { id: db }))
+  if (view) setSetting(KEY_VIEW, view)
+  return view
+}
+
+/** Fragt Notion: über die Ansicht der Datenbank (gilt nicht fürs SQL-Kontingent), sonst einmal per SQL. Nie doppelt. */
+async function readTasks(token: string, source: string): Promise<NotionTask[]> {
+  let view = ''
+  try {
+    view = await viewUrl(token)
+  } catch {}
+  if (view) {
+    const rows: Record<string, unknown>[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 5; page++) {
+      const answer = await callMcpTool(notionUrl(), token, 'notion-query-data-sources', { data: { mode: 'view', view_url: view, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) } }).catch((e: unknown) => {
+        // Ansicht in Notion gelöscht: beim nächsten Mal neu suchen
+        if (/view.?not.?found/i.test(String(e instanceof Error ? e.message : e))) setSetting(KEY_VIEW, '')
+        throw e
+      })
+      const parsed = unwrap(answer) as {
+        results?: Record<string, unknown>[]
+        has_more?: boolean
+        next_cursor?: string | null
+      }
+      rows.push(...(Array.isArray(parsed) ? parsed : (parsed?.results ?? [])))
+      cursor = parsed?.has_more && parsed.next_cursor ? parsed.next_cursor : undefined
+      if (!cursor) break
+    }
+    return sortTasks(rows.map(toTask))
+  }
+  return sortTasks(rowsOf(await callMcpTool(notionUrl(), token, 'notion-query-data-sources', { data: { data_source_urls: [source], query: `SELECT * FROM "${source}"` } })).map(toTask))
+}
+
+/** Liest die offenen Aufgaben. Notion wird selten gefragt (gemerkter Stand, Pause nach Fehlern); bei Störungen bleibt der letzte Stand sichtbar. */
 export async function notionTasks(fresh = false): Promise<NotionTasksView> {
   const source = getSetting(KEY_SOURCE) ?? ''
   const base = { configured: !!source, name: getSetting(KEY_NAME) ?? '', link: getSetting(KEY_LINK) ?? '', tasks: [] as NotionTask[] }
   const token = await appToken('notion')
   if (!token) return { ...base, connected: false }
   if (!source) return { ...base, connected: true }
-  if (!fresh && cache && cache.source === source && Date.now() - cache.at < CACHE_MS) return { ...base, connected: true, tasks: cache.tasks }
+  const last = lastGood(source)
+  const age = last ? Date.now() - last.at : Number.POSITIVE_INFINITY
+  if (last && age < (fresh ? MIN_FRESH_MS : CACHE_MS)) return { ...base, connected: true, tasks: last.tasks }
+  if (Date.now() < pausedUntil) return { ...base, connected: true, tasks: last?.tasks ?? [], error: errorText(lastError, last) }
   try {
-    let rows: Record<string, unknown>[]
-    try {
-      // SQL-Abfrage: alle Zeilen, auch bei vielen erledigten Tickets
-      rows = rowsOf(await callMcpTool(notionUrl(), token, 'notion-query-data-sources', { data: { data_source_urls: [source], query: `SELECT * FROM "${source}"` } }))
-    } catch {
-      // Ersatz: die neuesten 100 Zeilen
-      rows = rowsOf(await callMcpTool(notionUrl(), token, 'notion-query-data-sources', { data: { mode: 'rows', data_source_url: source, limit: 100 } }))
-    }
-    const tasks = sortTasks(rows.map(toTask))
+    inflight ??= readTasks(token, source).finally(() => {
+      inflight = null
+    })
+    const tasks = await inflight
     cache = { at: Date.now(), source, tasks }
+    setSetting(KEY_LAST, JSON.stringify(cache))
+    lastError = ''
     return { ...base, connected: true, tasks }
   } catch (e) {
-    return { ...base, connected: true, error: `Notion antwortet nicht: ${e instanceof Error ? e.message : e}` }
+    lastError = e instanceof Error ? e.message : String(e)
+    pausedUntil = Date.now() + (isQuotaError(lastError) ? QUOTA_PAUSE_MS : ERROR_PAUSE_MS)
+    console.warn(`Notion-Aufgaben: ${lastError.slice(0, 200)}`)
+    return { ...base, connected: true, tasks: last?.tasks ?? [], error: errorText(lastError, last) }
   }
 }
 
@@ -141,17 +249,20 @@ export async function notionTasks(fresh = false): Promise<NotionTasksView> {
 export async function setNotionTasksLink(link: string): Promise<NotionTasksView> {
   link = link.trim()
   cache = null
+  pausedUntil = 0
   if (!link) {
-    for (const k of [KEY_SOURCE, KEY_LINK, KEY_NAME]) setSetting(k, '')
+    for (const k of [KEY_SOURCE, KEY_LINK, KEY_NAME, KEY_VIEW, KEY_DB, KEY_LAST]) setSetting(k, '')
     return notionTasks()
   }
   if (!/^(https:\/\/(app\.|www\.)?notion\.(so|com)\/|collection:\/\/)/.test(link)) throw new Error('Bitte einen Link zu einer Notion-Seite oder -Datenbank einfügen')
   const token = await appToken('notion')
   if (!token) throw new Error('Notion ist noch nicht verbunden (Menü → Apps verbinden → Notion)')
-  const found = link.startsWith('collection://') ? { source: link, name: '' } : findDataSource(await callMcpTool(notionUrl(), token, 'notion-fetch', { id: link }))
+  const found: { source: string; name: string; url?: string } | null = link.startsWith('collection://') ? { source: link, name: '' } : findDataSource(await callMcpTool(notionUrl(), token, 'notion-fetch', { id: link }))
   if (!found) throw new Error('Auf dieser Seite habe ich keine Notion-Datenbank gefunden')
   setSetting(KEY_SOURCE, found.source)
   setSetting(KEY_LINK, link)
   setSetting(KEY_NAME, found.name)
+  setSetting(KEY_DB, found.url ?? '')
+  setSetting(KEY_VIEW, '')
   return notionTasks(true)
 }
