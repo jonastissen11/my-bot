@@ -619,7 +619,7 @@ body, #root { height: 100%; }
 body { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, a, .conv, .tile { touch-action: manipulation; }
 .top-banner { position: fixed; z-index: 80; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); }
-.app.mobile { display: block; height: 100%; position: relative; overflow: hidden; }
+.app.mobile { display: block; height: 100%; position: relative; overflow: hidden; overflow: clip; }
 .app.mobile .sidebar, .app.mobile main { width: 100%; height: 100%; }
 .app.mobile.show-chat .sidebar { display: none; }
 .app.mobile.show-list main { display: none; }
@@ -1507,6 +1507,6 @@ html:not(.light) .app.focus .focus-tabs button.active { background: var(--surfac
 /* Hauptbot-Look im Apple-Stil (iPhone): Eingabefeld nicht schwebend, sonst liegt es über der Leiste unten */
 html.theme-apple .app.focus .composer-wrap { position: relative; padding-bottom: 6px; }
 html.theme-apple .app.focus .composer-wrap::before { content: none; }
-html.theme-apple .app.focus .messages, html.theme-apple .app.focus.mobile .messages { padding-bottom: 20px; }
+html.theme-apple .app.focus .messages, html.theme-apple .app.focus.mobile .messages, html.theme-apple.keyboard .app.focus.mobile .messages { padding-bottom: 20px; }
 /* Beim Tippen am Handy: Leiste ausblenden, damit Eingabefeld und Tastatur Platz haben */
-.app.focus.mobile:has(.composer textarea:focus) .focus-tabs { display: none; }
+html.keyboard .app.focus.mobile .focus-tabs { display: none; }

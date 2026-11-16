@@ -79,10 +79,59 @@ export function trackVisualViewport(): void {
     if (keyboard) root.style.setProperty('--vvh', `${vv.height}px`)
     else root.style.removeProperty('--vvh')
     if (vv.offsetTop > 0) window.scrollTo(0, 0)
+    unshift()
+  }
+  // iOS schiebt beim Öffnen der Tastatur auch Bereiche, die gar nicht scrollen sollen (overflow: hidden), nach oben,
+  // damit das Eingabefeld über der Tastatur liegt. Wird die App danach auf die sichtbare Höhe verkleinert, bleibt
+  // diese Verschiebung stehen: Das Eingabefeld klebt oben und darunter ist alles schwarz. Darum hier zurücksetzen.
+  const unshift = () => {
+    for (const el of document.querySelectorAll<HTMLElement>('html, body, #root, .app, .app main, .chat')) {
+      if (el.scrollTop) el.scrollTop = 0
+    }
   }
   vv.addEventListener('resize', apply)
   vv.addEventListener('scroll', apply)
+  // Auch kurz nach dem Antippen eines Eingabefelds, während die Tastatur noch hochfährt
+  document.addEventListener('focusin', () => {
+    for (const ms of [0, 100, 300, 600]) setTimeout(unshift, ms)
+    for (const ms of [50, 400, 1000, 2000]) setTimeout(debug, ms)
+  })
+  vv.addEventListener('resize', () => setTimeout(debug, 50))
+  vv.addEventListener('scroll', () => setTimeout(debug, 50))
   apply()
+}
+
+/** VORÜBERGEHEND: Messwerte zur Tastatur oben einblenden, um das Verrutschen am iPhone zu finden. */
+function debug(): void {
+  const vv = window.visualViewport
+  if (!vv) return
+  let box = document.getElementById('kb-debug')
+  if (!box) {
+    box = document.createElement('div')
+    box.id = 'kb-debug'
+    box.style.cssText =
+      'position:fixed;z-index:9999;left:4px;right:4px;top:calc(env(safe-area-inset-top) + 70px);background:#ff0;color:#000;font:11px/1.3 monospace;padding:4px;pointer-events:none;white-space:pre-wrap'
+    document.body.appendChild(box)
+  }
+  const r = (sel: string) => {
+    const el = document.querySelector<HTMLElement>(sel)
+    if (!el) return `${sel}:-`
+    const b = el.getBoundingClientRect()
+    return `${sel}: t${Math.round(b.top)} h${Math.round(b.height)} s${el.scrollTop} ${getComputedStyle(el).position}`
+  }
+  box.textContent = [
+    `vv h${Math.round(vv.height)} top${Math.round(vv.offsetTop)} pt${Math.round(vv.pageTop)} sc${Math.round(vv.scale * 100)}`,
+    `win ih${innerHeight} sy${Math.round(scrollY)} scr${screen.height} kb${document.documentElement.classList.contains('keyboard') ? 1 : 0} vvh=${document.documentElement.style.getPropertyValue('--vvh')} sa${document.documentElement.classList.contains('standalone') ? 1 : 0}`,
+    r('html'),
+    r('body'),
+    r('#root'),
+    r('.app'),
+    r('.app main'),
+    r('.chat'),
+    r('.messages'),
+    r('.composer-wrap'),
+    r('.focus-tabs'),
+  ].join('\n')
 }
 
 /**
