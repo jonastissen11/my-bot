@@ -37,8 +37,13 @@ export function formatWhen(ts: number | null): string {
   return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}. ${time}`
 }
 
-/** Routinen eines Bots: Aufgaben, die er nach Zeitplan selbstständig im Hintergrund erledigt. */
-export function RoutinesTab({ botId, revision }: { botId: string; revision: number }) {
+/**
+ * Routinen: Aufgaben, die Bots nach Zeitplan selbstständig im Hintergrund erledigen.
+ * Mit `botId` nur die eines Bots (Details des Bots), ohne alle Routinen (Seite „Aufgaben“); neue legt dann `newBotId` an.
+ */
+export function RoutinesTab({ botId, newBotId, revision }: { botId?: string; newBotId?: string; revision: number }) {
+  const load = () => (botId ? api.routines(botId) : api.allRoutines())
+  const owner = botId ?? newBotId
   const [routines, setRoutines] = useState<Routine[] | null>(null)
   const [editing, setEditing] = useState<Routine | 'new' | null>(null)
   /** Routine, deren Details gerade offen sind */
@@ -46,14 +51,14 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api.routines(botId).then(setRoutines).catch((e) => setError(e.message))
+    load().then(setRoutines).catch((e) => setError(e.message))
   }, [botId, revision])
 
   const act = async (fn: () => Promise<unknown>) => {
     setError('')
     try {
       await fn()
-      setRoutines(await api.routines(botId))
+      setRoutines(await load())
     } catch (e) {
       setError((e as Error).message)
     }
@@ -66,7 +71,7 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
     <div className="routines">
       {routines.length === 0 && (
         <p className="muted">
-          Noch keine Routinen. Du kannst dem Teammate auch einfach schreiben, z. B. „Schick mir jeden Morgen um 8 eine Zusammenfassung“.
+          Noch keine Routinen. Du kannst deinem Bot auch einfach schreiben, z. B. „Schick mir jeden Morgen um 8 eine Zusammenfassung“.
         </p>
       )}
 
@@ -93,7 +98,7 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
       ))}
 
       {error && <div className="banner">{error}</div>}
-      <button className="pill-btn on add-routine" onClick={() => setEditing('new')}><Icon name="plus" size={15} /> Neue Routine</button>
+      {owner && <button className="pill-btn add-routine" onClick={() => setEditing('new')}><Icon name="plus" size={15} /> Neue Routine</button>}
 
       {shown && !editing && (
         <RoutineDetails
@@ -114,7 +119,7 @@ export function RoutinesTab({ botId, revision }: { botId: string; revision: numb
           onClose={() => setEditing(null)}
           onSave={(data) =>
             act(async () => {
-              if (editing === 'new') await api.createRoutine(botId, data)
+              if (editing === 'new') { if (owner) await api.createRoutine(owner, data) }
               else await api.updateRoutine(editing.id, data)
               setEditing(null)
             })

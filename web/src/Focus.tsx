@@ -5,7 +5,7 @@ import { ContextMenu, type MenuItem } from './ContextMenu'
 import { FileIcon, type FileRef, groupByDate } from './Files'
 import { Icon } from './icons'
 import { PageView } from './PageView'
-import { RoutineIcon } from './RoutinesTab'
+import { RoutineIcon, RoutinesTab } from './RoutinesTab'
 import { dayRange } from './Today'
 
 // Ein Hauptbot für alles, nach dem Vorbild von Claude Duet (claude.com/duet) und ChatGPT Dots:
@@ -154,7 +154,6 @@ export function TasksView(props: {
   mainBotId: string
   revision: number
   onOpenChat: (chatId: string, messageId?: string) => void
-  onAllRoutines: () => void
 }) {
   const [data, setData] = useState<Today | null>(null)
   const [error, setError] = useState('')
@@ -168,9 +167,7 @@ export function TasksView(props: {
   if (!data) return <div className="focus-page"><p className="focus-empty">{error || 'Lade …'}</p></div>
 
   const running = props.conversations.filter((c) => c.running)
-  const planned = data.routines.filter((r) => !r.last || r.status === 'läuft')
-  const doneRoutines = data.routines.filter((r) => r.last && r.status !== 'läuft')
-  const nothing = !data.waiting.length && !running.length && !data.routines.length
+  const nothing = !data.waiting.length && !running.length
 
   const row = (key: string, kind: Parameters<typeof Status>[0]['kind'], title: React.ReactNode, meta: string, onClick?: () => void) => (
     <button key={key} className="task-row" onClick={onClick} disabled={!onClick}>
@@ -181,7 +178,6 @@ export function TasksView(props: {
       </span>
     </button>
   )
-  const chatOf = (botId: string) => props.conversations.find((c) => c.kind === 'dm' && c.botIds[0] === botId)?.id
 
   return (
     <div className="focus-page">
@@ -210,28 +206,16 @@ export function TasksView(props: {
         </section>
       )}
 
-      <section className="task-group">
-        <h2 className="task-group-head">
-          <span>Geplant</span>
-          <button className="focus-link" onClick={props.onAllRoutines}>Alle Routinen</button>
-        </h2>
-        {planned.length === 0 && <p className="focus-empty small">Heute steht nichts mehr an.</p>}
-        {planned.map((r) => {
-          const chat = chatOf(r.botId)
-          return row(r.id, r.status === 'läuft' ? 'running' : 'planned', r.name, [r.status === 'läuft' ? 'läuft' : `heute ${time(r.next ?? 0)}`, who(r.botId)].filter(Boolean).join(' · '), chat ? () => props.onOpenChat(chat) : undefined)
-        })}
-      </section>
+    </div>
+  )
+}
 
-      {doneRoutines.length > 0 && (
-        <section className="task-group">
-          <h2>Erledigt</h2>
-          {doneRoutines.map((r) => {
-            const failed = r.status.startsWith('Fehler')
-            const chat = chatOf(r.botId)
-            return row(r.id, failed ? 'failed' : 'done', r.name, [failed ? 'Fehler' : `heute ${time(r.last ?? 0)}`, who(r.botId)].filter(Boolean).join(' · '), chat ? () => props.onOpenChat(chat) : undefined)
-          })}
-        </section>
-      )}
+/** Alle Routinen als schlichte Liste (Menü → Routinen); antippen zeigt Details, der Schalter pausiert. */
+export function RoutinesView(props: { mainBotId: string; revision: number }) {
+  return (
+    <div className="focus-page">
+      <h1 className="focus-title">Routinen</h1>
+      <RoutinesTab newBotId={props.mainBotId} revision={props.revision} />
     </div>
   )
 }
