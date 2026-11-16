@@ -9,7 +9,7 @@ import { RoutineIcon, RoutinesTab } from './RoutinesTab'
 import { dayRange } from './Today'
 
 // Ein Hauptbot für alles, nach dem Vorbild von Claude Duet (claude.com/duet) und ChatGPT Dots:
-// keine Seitenleiste, eine ruhige Spalte. Oben Menü, der Bot in der Mitte und dein Konto; unten über allem
+// keine Seitenleiste, eine ruhige Spalte. Oben links ein Menü-Knopf, der Bot in der Mitte; unten über allem
 // eine schwebende Leiste mit Chat, Aufgaben und Erstellt. Am Computer und am Handy gleich.
 
 export type FocusTab = 'chat' | 'tasks' | 'made' | 'computer'
@@ -37,7 +37,7 @@ const MenuIcon = () => (
   </svg>
 )
 
-/** Kopfzeile: links das Menü, in der Mitte der Hauptbot (antippen = Details), rechts dein Anfangsbuchstabe. */
+/** Kopfzeile: links ein Knopf mit deinem Anfangsbuchstaben für alles (Menü und Konto), in der Mitte der Hauptbot (antippen = Details). */
 export function FocusTop(props: {
   bot: Bot
   running: boolean
@@ -63,7 +63,7 @@ export function FocusTop(props: {
         <button className="focus-circle" aria-label="Zurück" title="Zurück" onClick={props.onBack}><Icon name="back" size={20} /></button>
       ) : (
         <button
-          className="focus-circle"
+          className="focus-circle focus-me"
           aria-label="Menü"
           title="Menü"
           onClick={(e) =>
@@ -72,10 +72,11 @@ export function FocusTop(props: {
               { label: 'Routinen', icon: <RoutineIcon size={16} />, onClick: props.onRoutines },
               { label: 'Apps verbinden', icon: <Icon name="link" />, onClick: props.onOpenConnections },
               { label: 'Einstellungen', icon: <Icon name="gear" />, divider: true, onClick: props.onSettings },
+              { label: 'Abmelden', icon: <Icon name="logout" />, onClick: props.onLogout },
             ])
           }
         >
-          <MenuIcon />
+          {props.userName.trim().charAt(0).toUpperCase() || <MenuIcon />}
         </button>
       )}
       {props.title ?? (
@@ -83,19 +84,8 @@ export function FocusTop(props: {
           <Avatar bot={props.bot} size={46} />
         </button>
       )}
-      <button
-        className="focus-circle focus-me"
-        aria-label="Konto"
-        title="Konto"
-        onClick={(e) =>
-          open(e, [
-            { label: 'Einstellungen', icon: <Icon name="gear" />, onClick: props.onSettings },
-            { label: 'Abmelden', icon: <Icon name="logout" />, divider: true, onClick: props.onLogout },
-          ], true)
-        }
-      >
-        {props.userName.trim().charAt(0).toUpperCase() || <Icon name="user" size={18} />}
-      </button>
+      {/* Platzhalter, damit der Bot genau in der Mitte steht (rechts liegen am Computer die Fensterknöpfe) */}
+      <span className="focus-circle-space" aria-hidden />
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   )
