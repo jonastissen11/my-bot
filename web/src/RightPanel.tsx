@@ -23,15 +23,17 @@ interface Props {
   onDeleted: () => void
   /** Zählt hoch, sobald der Server Änderungen meldet. */
   revision: number
+  /** Ohne Reiter „Computer“ (im Hauptbot-Bereich ist er unten in der Leiste) */
+  noComputer?: boolean
 }
 
 /** Rechtes Panel: bei Bots Details · Bibliothek · Computer, bei Gruppen Details · Bibliothek · Mitglieder. */
-export function RightPanel({ conversation, bots, providers, onClose, onChanged, onDeleted, revision }: Props) {
+export function RightPanel({ conversation, bots, providers, onClose, onChanged, onDeleted, revision, noComputer }: Props) {
   const [tab, setTab] = useState<Tab>('details')
   const members = conversation.botIds.map((id) => bots.find((b) => b.id === id)).filter((b): b is Bot => !!b)
   const bot = conversation.kind === 'dm' ? members[0] : undefined
   const tabs: [Tab, string][] = bot
-    ? [['details', 'Details'], ['library', 'Bibliothek'], ['computer', 'Computer']]
+    ? [['details', 'Details'], ['library', 'Bibliothek'], ...(noComputer ? [] : [['computer', 'Computer'] as [Tab, string]])]
     : [['details', 'Details'], ['library', 'Bibliothek'], ['members', 'Mitglieder']]
 
   return (

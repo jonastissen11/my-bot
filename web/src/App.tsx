@@ -19,6 +19,7 @@ import { FilePreview, type FileRef } from './Files'
 import { SkillEditor } from './Skills'
 import { TodayView, dayRange } from './Today'
 import { RoutinePlan } from './RoutinePlan'
+import { ComputerTab } from './ComputerTab'
 import { FocusTabs, FocusTop, MadeView, RoutinesView, TasksView, type FocusTab } from './Focus'
 import { flushOutbox } from './outbox'
 
@@ -436,6 +437,11 @@ export function App() {
                       setFocus(messageId ? { chatId, messageId, at: Date.now() } : null)
                     }}
                   />
+                ) : tab === 'computer' ? (
+                  <div className="focus-page focus-computer">
+                    <h1 className="focus-title">Computer</h1>
+                    <ComputerTab bot={mainBot} />
+                  </div>
                 ) : (
                   <MadeView bots={bots} revision={revision} onOpenFile={(file) => setDialog({ type: 'file', file })} />
                 )}
@@ -482,6 +488,7 @@ export function App() {
           conversation={focusActive}
           bots={bots}
           providers={providers}
+          noComputer={!!mainChat}
           onClose={toggleRight}
           onChanged={reload}
           revision={revision}
