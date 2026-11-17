@@ -49,7 +49,7 @@ window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change'
 
 /** Akzentfarben wie bei Grok Bot (Einstellungen → Allgemein); leer = Standard der jeweiligen Optik. */
 export const ACCENTS: { label: string; color: string }[] = [
-  { label: 'Standard', color: '' },
+  { label: 'Claude-Orange (Standard)', color: '' },
   { label: 'Blau', color: '#3b82f6' },
   { label: 'Lila', color: '#8b5cf6' },
   { label: 'Rosa', color: '#ec4899' },
