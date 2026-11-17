@@ -260,7 +260,9 @@ export function startRound(opts: {
       if (botId) wakeBot(botId)
     }
     if (!runs.has(chat.id)) for (const hook of idleHooks) hook(chat.id)
-    if (watched) return
+    // Auch bei offenem Chat benachrichtigen: Der Chat des Hauptbots ist in jeder offenen App (auch minimiert oder im
+    // Infobereich) ständig verbunden, sonst kam nie ein Hinweis. Ob er gerade sichtbar ist, entscheiden die Geräte selbst
+    // (Oberfläche: aktiver Chat und Fenster sichtbar, Desktop-App: Fenster im Vordergrund, Handy-App offen: kein Push).
     // Titel beginnt mit dem Bot-Namen (wird auf dem Handy sonst abgeschnitten); Routinenname steht vorne im Text
     const prefix = opts.label ? `${opts.label} · ` : ''
     const asked = lastMessageId
