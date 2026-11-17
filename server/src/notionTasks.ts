@@ -145,6 +145,19 @@ function lastGood(source: string): LastGood | null {
   return null
 }
 
+/**
+ * Die offenen Tickets für den Prompt des Hauptbots, nur aus dem gemerkten Stand (fragt Notion nie), damit er beim
+ * Mitdenken weiß, welches Ticket zu einem Thema gehört. Leer, wenn keine Datenbank eingestellt oder nie gelesen.
+ */
+export function ticketsForPrompt(max = 15): string {
+  const source = getSetting(KEY_SOURCE) ?? ''
+  const last = source ? lastGood(source) : null
+  if (!last?.tasks.length) return ''
+  const lines = last.tasks.slice(0, max).map((t) => `- ${[t.number, t.title].filter(Boolean).join(' ')} · ${t.status || 'ohne Status'}${t.next ? ` · nächster Schritt: ${t.next.slice(0, 80)}` : ''}${t.url ? ` (${t.url})` : ''}`)
+  const name = getSetting(KEY_NAME) || 'Aufgaben'
+  return `Offene Tickets in Notion („${name}“, Stand ${clock(last.at)} Uhr; Status ändern mit den Notion-Werkzeugen an der Ticket-Seite, z. B. auf „Wartet“ oder „Erledigt“):\n${lines.join('\n')}`
+}
+
 /** Notion meldet, dass das Abfrage-Kontingent des Arbeitsbereichs aufgebraucht ist (oder zu viele Anfragen kamen). */
 export const isQuotaError = (message: string) => /allowance|rate.?limit|too many requests|\b429\b/i.test(message)
 

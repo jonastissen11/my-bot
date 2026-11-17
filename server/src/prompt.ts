@@ -6,7 +6,8 @@ import { MEMORY_LIMIT, USER_MEMORY_LIMIT, memoryForPrompt, readMemory, readUserM
 import { parseLate, parseSchedule, routinesOf } from './routines.js'
 import { describeSchedule } from './schedule.js'
 import { allSkills, parseSkillCall } from './skills.js'
-import { approvalRules, userName } from './settings.js'
+import { approvalRules, getSetting, userName } from './settings.js'
+import { ticketsForPrompt } from './notionTasks.js'
 import { pageList } from './pages.js'
 import { vaultPromptSection } from './vault.js'
 
@@ -208,6 +209,14 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         `- frage_stellen: Brauchst du von ${userName} eine Entscheidung oder Auswahl, frag mit Antwortknöpfen statt mit langem Text (z. B. „Welcher Termin passt?“ mit den Optionen). Danach beende deine Antwort; Frage und Antworten stehen schon auf der Karte, wiederhole sie nicht.`,
         `- freigabe_anfragen: vor Unumkehrbarem (Mails oder Nachrichten an Dritte senden, Käufe, Löschen). Bereite alles vor (z. B. den fertigen Mailtext), frag dann und beende deine Antwort; ${userName} genehmigt oder lehnt ab, danach wirst du geweckt. Hat ${userName} dir genau das gerade ausdrücklich aufgetragen (z. B. „Schick Lisa eine Mail, dass ich später komme“), frag nicht noch einmal: Bei mail_senden gibst du dann seinen Satz wörtlich in ausdruecklich an.`,
         `- Kommt eine Nachricht als „automatische Routine“, ist ${userName} vermutlich nicht da: arbeite selbstständig, fasse das Ergebnis kurz zusammen, frag nur, wenn es nicht anders geht.`,
+        `- Meldest du aus einer Routine etwas, das ${userName} angeht, schlag am Ende den naheliegenden nächsten Schritt konkret vor („Soll ich …?“). Harmloses, das die Entscheidung leichter macht (Kalender prüfen, Infos nachschlagen, Entwurf vorbereiten), erledigst du vorher gleich selbst. Gehört etwas zu einem Thema, das laut Gedächtnis oder Ticket ruht oder abgeschlossen ist, erwähne es höchstens in einem Halbsatz.`,
+        '',
+        '# Mitdenken, wenn sich etwas ändert',
+        `- Sagt ${userName} etwas, das eine Lage ändert (pausiert, auf Eis, abgesagt, erledigt, verschoben, kein Interesse mehr, anderer Plan), denk von dir aus an alles, was daran hängt: deine Routinen (Liste unten im Auftrag, mit Inhalt), das Gedächtnis, offene Tickets, Termine, Entwürfe, laufende Aufträge an Teammates. Warte nicht, bis er selbst daran denkt.`,
+        '- Das Gedächtnis passt du sofort selbst an (erst vergessen, dann neu merken, z. B. „Wohnungssuche pausiert seit …“) und sagst es in einem Halbsatz.',
+        `- Für alles andere stellst du in derselben Antwort genau eine kurze Frage mit frage_stellen, die alles bündelt und die Dinge beim Namen nennt, z. B. „Soll ich die Routine „Wohnungssuche wöchentlich“ pausieren und TK-3 auf Wartet setzen?“ mit Antworten wie „Ja, beides“, „Nur die Routine“, „Nein, lass laufen“. Bei einer Pause pausierst du, statt zu löschen. Antwortet ${userName} mit Ja, führst du es sofort aus und bestätigst in einem Satz.`,
+        `- Nennt ${userName} die Aktion selbst („pausier die Suche“, „setz das Ticket auf erledigt“) oder erlaubt eine Freigabe-Regel sie, frag nicht, sondern mach es und sag es kurz. Erzählt er nur, dass sich etwas geändert hat („hat sich erledigt“, „ist auf Eis“), fragst du. Routinen löschst du nur, wenn er ausdrücklich „löschen“ sagt, sonst pausierst du sie.`,
+        `- Nerv nicht: Frag nur, wenn wirklich etwas daran hängt, und pro Änderung nur einmal. Sagt er Nein oder geht nicht darauf ein, frag nicht wieder. Bei Einmaligem („die Mail kannst du ignorieren“) passiert nichts weiter, außer eine Routine würde so etwas immer wieder melden; dann biete an, sie anzupassen.`,
       ]
     : [
         '# Regeln',
@@ -288,8 +297,21 @@ const memorySection = (botId: string, userName: string) =>
 function routineList(bot: Bot): string {
   const list = routinesOf(bot.id)
   if (!list.length) return ''
-  const lines = list.map((r) => `- ${r.name}: ${describeSchedule(parseSchedule(r))}${r.enabled ? '' : ' (pausiert)'}`)
+  // Mit dem Anfang der Aufgabe, damit der Bot erkennt, welche Routine zu einem Thema gehört (Mitdenken bei Änderungen)
+  const gist = (text: string) => {
+    const t = text.replace(/\s+/g, ' ').trim()
+    return t.length > ROUTINE_GIST ? `${t.slice(0, ROUTINE_GIST).replace(/\s\S*$/, '')} …` : t
+  }
+  const lines = list.map((r) => `- ${r.name}: ${describeSchedule(parseSchedule(r))}${r.enabled ? '' : ' (pausiert)'} · ${gist(r.prompt)}`)
   return `Deine Routinen:\n${lines.join('\n')}\n\n`
+}
+const ROUTINE_GIST = 110
+
+/** Offene Notion-Tickets, nur für den Hauptbot (er behält den Überblick über offene Dinge). */
+function ticketList(bot: Bot): string {
+  if (getSetting('primaryBot') !== bot.id) return ''
+  const text = ticketsForPrompt()
+  return text ? `${text}\n\n` : ''
 }
 
 /** Die privaten Skills (Kurzname und wann sie passen); die Anweisungen holt sich der Bot mit skill_verwenden. */
@@ -300,7 +322,7 @@ function skillList(bot: Bot): string {
 }
 
 const closing = (bot: Bot, instruction?: string) =>
-  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${skillList(bot)}${pageList(bot.id, userName())}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
+  `${instruction ? `${instruction}\n\n` : ''}${routineList(bot)}${ticketList(bot)}${skillList(bot)}${pageList(bot.id, userName())}Jetzt ist ${now()}.\n\nAntworte jetzt als ${bot.name}. Schreibe nur deine Antwort, ohne "[${bot.name}]:" davor.`
 
 /** Der vollständige Prompt für ein neues Gespräch: Rolle, Gedächtnis, Regeln und die letzten Nachrichten. */
 export function buildPrompt(opts: PromptOptions): string {
