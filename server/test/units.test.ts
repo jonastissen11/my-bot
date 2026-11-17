@@ -701,6 +701,7 @@ describe('Durchgehende Gespräche', async () => {
 describe('Ereignis-Routinen und Hauptbot', async () => {
   const { validateSchedule, nextRun, describeSchedule, scheduleFromAttrs, isEventSchedule } = await import('../src/schedule.js')
   const { NOTHING } = await import('../src/runs.js')
+  const { isNothing } = await import('../src/nothing.js')
 
   it('einmalige Routinen laufen genau einmal zur angegebenen Ortszeit', () => {
     const s = validateSchedule({ type: 'once', at: '2026-10-09 09:00' })
@@ -731,7 +732,9 @@ describe('Ereignis-Routinen und Hauptbot', async () => {
 
   it('„nichts“ beim Rundgang wird erkannt, echte Antworten nicht', () => {
     for (const t of ['[nichts]', 'nichts', ' [Nichts]. ', '[ nichts ]']) assert.match(t, NOTHING)
-    for (const t of ['Nichts Neues, aber: dein Vermieter hat geschrieben', 'Es gibt nichts zu tun außer …']) assert.doesNotMatch(t, NOTHING)
+    for (const t of ['Nichts Neues, aber: dein Vermieter hat geschrieben', 'Es gibt nichts zu tun außer …', 'nichts!?']) assert.doesNotMatch(t, NOTHING)
+    for (const t of ['[nichts]', 'Nichts!', '[NICHTS] – keine neuen Mails', 'Keine neuen Mails. [nichts]']) assert.ok(isNothing(t), t)
+    for (const t of ['Nichts Neues, aber: dein Vermieter hat geschrieben', 'Die Liste [nichts] ist leer, aber hier ist Post', '']) assert.ok(!isNothing(t), t)
   })
 })
 

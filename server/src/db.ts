@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { isNothing } from './nothing.js'
 
 /** Datenordner; für Tests per MYBOT_DATA_DIR umleitbar. */
 export const DATA_DIR = process.env.MYBOT_DATA_DIR || join(import.meta.dirname, '..', '..', 'data')
@@ -120,7 +121,33 @@ export const MIGRATIONS: Migration[] = [
     name: 'Index für Nachrichten mit Herkunft (Suche, Heute, Verlauf)',
     run: (d) => d.exec('CREATE INDEX IF NOT EXISTS messages_source ON messages(source) WHERE source IS NOT NULL'),
   },
+  {
+    version: 2,
+    name: 'Alte „[nichts]“-Antworten und ihre Zeile „Routine …“ entfernen',
+    run: removeNothingReplies,
+  },
 ]
+
+/** Löscht „[nichts]“-Antworten (ohne Karte oder Datei) und Routinen-Zeilen, nach denen keine Antwort mehr übrig ist. */
+export function removeNothingReplies(d: DatabaseSync): void {
+  const candidates = d
+    .prepare(
+      "SELECT id, content FROM messages WHERE author = 'bot' AND content LIKE '%nichts%' AND attachments IS NULL AND approval IS NULL AND question IS NULL AND login IS NULL AND page IS NULL AND skill IS NULL",
+    )
+    .all() as { id: string; content: string }[]
+  const del = d.prepare('DELETE FROM messages WHERE id = ?')
+  for (const m of candidates) if (isNothing(m.content)) del.run(m.id)
+  // Routinen-Zeile ohne Antwort bis zur nächsten eigenen Nachricht (Zwischenschritte wie Nachschlagen zählen nicht)
+  const routines = d.prepare("SELECT id, chat_id, rowid AS r FROM messages WHERE author = 'user' AND source LIKE 'routine:%'").all() as { id: string; chat_id: string; r: number }[]
+  const nextStart = d.prepare(
+    "SELECT MIN(rowid) AS n FROM messages WHERE chat_id = ? AND rowid > ? AND author = 'user' AND (source IS NULL OR source NOT GLOB '[a-z]*:*' OR source LIKE 'routine:%')",
+  )
+  const replies = d.prepare("SELECT COUNT(*) AS c FROM messages WHERE chat_id = ? AND author = 'bot' AND rowid > ? AND rowid < ?")
+  for (const r of routines) {
+    const end = (nextStart.get(r.chat_id, r.r) as { n: number | null }).n ?? Number.MAX_SAFE_INTEGER
+    if ((replies.get(r.chat_id, r.r, end) as { c: number }).c === 0) del.run(r.id)
+  }
+}
 
 export const schemaVersion = (database: DatabaseSync = db): number => (database.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
 

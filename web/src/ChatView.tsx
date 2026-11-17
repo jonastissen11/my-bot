@@ -3,7 +3,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './CodeBlock'
 import { formatWhen, lateText } from './RoutinesTab'
-import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, parsePageLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type LinkPreview, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
+import { REACTIONS, api, fileUrl, isAlreadyDecided, formatBytes, isImageMime, isNothingReply, parseApproval, parseAttachments, parseLateInfo, parseLogin, parseQuestion, parseSkillLink, parsePageLink, type Skill, parseReactions, parseSteps, watchChat, type Attachment, type Bot, type LinkPreview, type ChatDetail, type Message, type Question, type Routine, type Step } from './api'
 import { Avatar, GroupAvatar, botColor, textOn } from './Avatar'
 import { ContextMenu } from './ContextMenu'
 import { FileCard, FilePreview } from './Files'
@@ -988,7 +988,18 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
   }
   const addTalk = (item: TalkItem) => talk.push(item)
   // Antworten auf Rückfragen und Anmeldungen stehen in ihrer Karte, nicht als eigene Blase
-  const messages = chat.messages.filter((m) => !/^(answer|login|auto|lookup):/.test(m.source ?? ''))
+  // „[nichts]“-Antworten (Routine ohne Neuigkeiten) und die Zeile „Routine …“ davor bleiben unsichtbar
+  const hidden = new Set<string>()
+  chat.messages.forEach((m, i) => {
+    if (m.author !== 'user' || !m.source?.startsWith('routine:')) return
+    const after: Message[] = []
+    for (const n of chat.messages.slice(i + 1)) {
+      if (n.author === 'user' && !/^(answer|login|auto|lookup):/.test(n.source ?? '')) break
+      if (n.author === 'bot') after.push(n)
+    }
+    if (after.length && after.some(isNothingReply) && after.every((n) => isNothingReply(n) || (!n.content.trim() && !n.attachments))) hidden.add(m.id)
+  })
+  const messages = chat.messages.filter((m) => !/^(answer|login|auto|lookup):/.test(m.source ?? '') && !isNothingReply(m) && !hidden.has(m.id))
   const byId = new Map([...(chat.quoted ?? []), ...chat.messages].map((m) => [m.id, m]))
   // „Noch einmal“ gibt es an der letzten Antwort, „Bearbeiten“ an deiner letzten eigenen Nachricht
   const isOwn = (m: Message) => m.author === 'user' && !/^(answer|login|auto|lookup|decision):/.test(m.source ?? '')
@@ -1352,7 +1363,7 @@ export function ChatView({ chatId, allBots, onOpenPair, onBack, rightOpen, onTog
                 )}
                 <div className="bubble-row">
                   <div className="bubble">
-                    {speaker?.text ? <Rich text={speaker.text} bots={bots} /> : <span className="typing"><i /><i /><i /></span>}
+                    {speaker?.text && !'[nichts]'.startsWith(speaker.text.trim().toLowerCase()) ? <Rich text={speaker.text} bots={bots} /> : <span className="typing"><i /><i /><i /></span>}
                   </div>
                 </div>
                 {speaker?.activity && (

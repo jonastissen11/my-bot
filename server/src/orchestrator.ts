@@ -37,6 +37,7 @@ export interface SkillLink {
 import { TOOL_SERVER, applyToolCalls, toolServer, type ToolCall } from './tools.js'
 import { delegate } from './delegations.js'
 import type { McpServers } from './providers/mcp.js'
+import { isNothing } from './nothing.js'
 
 /** Stand von eigenem und gemeinsamem Gedächtnis; ändert sich eins, bekommt eine fortgesetzte Sitzung beide neu. */
 const memoryHash = (botId: string) => hash(`${readMemory(botId)}\n---\n${readUserMemory()}`)
@@ -443,6 +444,7 @@ export async function runRound(opts: {
       // Private Nachrichten an andere Teammates (leise, oder mit priority: weckt den Empfänger sofort).
       const toWake: string[] = []
       for (const [i, s] of markers.sends.entries()) {
+        if (isNothing(s.text)) continue // „[nichts]“ an einen Teammate: nichts zuzustellen
         const recipient = findBotByName(s.to, bot.id)
         const dm = recipient && dmChatOf(recipient.id)
         if (!recipient || !dm) {

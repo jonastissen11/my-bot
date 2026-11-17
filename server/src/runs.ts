@@ -7,6 +7,7 @@ import { botsOfChat, dmChatOf } from './chats.js'
 import { getSetting, setSetting, userName } from './settings.js'
 import type { Attachment } from './uploads.js'
 import { parseLogin } from './logins.js'
+import { isNothing } from './nothing.js'
 
 /** Was der gerade antwortende Bot bisher geschrieben hat, damit sich ein neu geöffneter Chat live einklinken kann. */
 export interface Speaker {
@@ -86,8 +87,7 @@ export function stopRun(chatId: string): boolean {
   return !!run
 }
 
-/** So meldet ein Bot beim Rundgang, dass es nichts zu tun gibt. */
-export const NOTHING = /^\s*\[?\s*nichts\s*\]?\s*\.?\s*$/i
+export { NOTHING } from './nothing.js'
 
 const snippet = (text: string, n = 140) => (text.length > n ? `${text.slice(0, n)}…` : text)
 
@@ -149,7 +149,7 @@ export function startRound(opts: {
   label?: string
   /** Anweisung nur für diesen Lauf, nicht im Chat (siehe orchestrator.ts). */
   instruction?: string
-  /** Antwortet der Bot nur mit „[nichts]“, verschwindet die Antwort spurlos: kein Chat-Eintrag, keine Benachrichtigung. */
+  /** Antwortet der Bot nur mit „[nichts]“, verschwindet die Antwort spurlos: kein Chat-Eintrag, keine Benachrichtigung. Bei Routinen immer. */
   quietIfNothing?: boolean
   /** Nachricht, auf die der Nutzer antwortet. */
   replyTo?: string
@@ -209,7 +209,7 @@ export function startRound(opts: {
         if (e.messageId) {
           lastMessageId = e.messageId
           const row = db.prepare('SELECT content FROM messages WHERE id = ?').get(e.messageId) as { content: string } | undefined
-          if (row?.content.trim()) visibleMessages++
+          if (row?.content.trim() && !isNothing(row.content)) visibleMessages++
         }
         if (e.approval) {
           approval = e.approval
@@ -232,10 +232,16 @@ export function startRound(opts: {
   const finish = () => {
     // Auch nach einem Fehler braucht der Client ein Abschluss-Signal, sonst wartet er ewig.
     if (!doneSent) emit({ type: 'done', truncated: false, pending: [] })
-    if (opts.quietIfNothing && !failure && !approval) {
-      const fresh = db.prepare("SELECT id, content FROM messages WHERE chat_id = ? AND author = 'bot' AND rowid > ?").all(chat.id, startRow) as { id: string; content: string }[]
-      if (fresh.length && fresh.every((m) => NOTHING.test(m.content))) {
+    // Routine oder Rundgang ohne Neuigkeiten: Antwort und die graue Zeile „Routine …“ verschwinden ganz
+    const quiet = opts.quietIfNothing || opts.source?.startsWith('routine:')
+    if (quiet && !failure && !approval) {
+      const fresh = db
+        .prepare("SELECT id, content, attachments, question, login, page, skill FROM messages WHERE chat_id = ? AND author = 'bot' AND rowid > ?")
+        .all(chat.id, startRow) as { id: string; content: string; attachments: string | null; question: string | null; login: string | null; page: string | null; skill: string | null }[]
+      const plain = fresh.every((m) => !m.attachments && !m.question && !m.login && !m.page && !m.skill && (isNothing(m.content) || !m.content.trim()))
+      if (fresh.length && plain && fresh.some((m) => isNothing(m.content))) {
         for (const m of fresh) db.prepare('DELETE FROM messages WHERE id = ?').run(m.id)
+        db.prepare("DELETE FROM messages WHERE chat_id = ? AND author = 'user' AND source LIKE 'routine:%' AND rowid > ?").run(chat.id, startRow)
         visibleMessages = 0
       }
     }

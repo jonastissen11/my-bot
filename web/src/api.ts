@@ -121,6 +121,15 @@ export interface Question {
   status: 'open' | 'answered' | 'dismissed'
   answers?: string[]
 }
+/**
+ * „[nichts]“: Der Bot hatte nichts zu melden (z. B. Routine ohne Neuigkeiten). Solche Antworten zeigt die App nicht an
+ * (gleiche Regel wie server/src/nothing.ts).
+ */
+export const isNothingReply = (m: Message): boolean =>
+  m.author === 'bot' &&
+  !m.attachments && !m.approval && !m.question && !m.login && !m.page && !m.skill &&
+  (/^\s*\[?\s*nichts\s*\]?\s*[.!]?\s*$/i.test(m.content) || /^\s*\[\s*nichts\s*\]|\[\s*nichts\s*\][\s.!]*$/i.test(m.content))
+
 export const parseQuestion = (m: Message): Question | null => {
   try {
     return m.question ? (JSON.parse(m.question) as Question) : null
