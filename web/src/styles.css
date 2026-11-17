@@ -17,9 +17,11 @@
   --accent: #d97757; --accent-on: #fff;
   --danger: #e5484d; --ok: #3dd68c; --warn: #e8a33d;
   /* Schriften und Größen */
-  --font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, ui-serif, serif;
-  --font-mono: var(--font-mono);
+  /* Wie bei Claude: Fließtext ohne Serifen, Überschriften mit Serifen. Beide Schriften liegen in der App selbst
+     (Inter und Source Serif 4, frei, siehe main.tsx), damit Windows, Mac und Handy gleich aussehen. */
+  --font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: 'Source Serif 4 Variable', Georgia, ui-serif, serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, monospace;
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 15px; --fs-lg: 17px;
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, .45);
   color-scheme: dark;
@@ -27,7 +29,10 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button, input, textarea, select { font-family: inherit; }
 button { font: inherit; color: inherit; cursor: pointer; }
+/* Große Überschriften überall in der Serifenschrift, auch in Antworten der Bots */
+h1, h2, .bubble h3, .page-content h3, .preview-markdown h3 { font-family: var(--font-serif); font-weight: 500; letter-spacing: -0.01em; }
 .grow { flex: 1; }
 .muted { color: var(--muted); }
 code { background: var(--pill); padding: 1px 6px; border-radius: 6px; font-family: var(--font-mono); font-size: 12px; }
@@ -371,7 +376,7 @@ textarea { resize: vertical; }
 /* ---------- Marketplace (Apps verbinden) ---------- */
 .dialog.market { width: min(820px, 100%); height: min(760px, 100%); padding: 22px 24px 8px; gap: 14px; overflow: hidden; }
 .market-head { display: flex; align-items: center; gap: 8px; }
-.market-head h2 { font-size: 20px; font-weight: 700; }
+.market-head h2 { font-size: 22px; }
 .market-back { background: none; border: 0; width: 30px; height: 30px; margin-left: -8px; border-radius: 50%; font-size: 26px; line-height: 1; padding-bottom: 3px; }
 .market-back:hover, .market-close:hover { background: var(--surface); }
 .market-installed { display: flex; align-items: center; gap: 8px; background: none; border: 0; border-radius: 999px; padding: 4px 8px; font-size: 14px; color: var(--text); }
@@ -847,7 +852,7 @@ html.keyboard .app.mobile .composer-wrap { padding-bottom: 8px; }
 .skill-layer { z-index: 85; }
 .dialog.skill-dialog { width: min(800px, 100%); height: min(720px, 100%); padding: 18px 0 0; gap: 0; overflow: hidden; }
 .skill-top { padding: 0 18px 12px; }
-.skill-top h2 { flex: 1; text-align: center; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skill-top h2 { font-family: var(--font); flex: 1; text-align: center; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-top-spacer { width: 34px; }
 .skill-body { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 32px 18px; display: flex; flex-direction: column; gap: 16px; }
 .skill-head { display: flex; align-items: center; gap: 14px; }
@@ -1086,7 +1091,7 @@ html.has-accent .segmented button.on { background: var(--accent); color: var(--a
 .rail-btn.active { background: var(--surface-2); }
 .today { width: 100%; max-width: 720px; margin: 0 auto; padding: 48px 24px 40px; overflow-y: auto; height: 100%; box-sizing: border-box; }
 .today-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 28px; }
-.today-head h1 { margin: 0; font-size: 28px; font-weight: 700; }
+.today-head h1 { margin: 0; font-size: 28px; }
 .today-head p { margin: 4px 0 0; }
 .today section { margin-bottom: 28px; }
 .today h3 { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 8px 4px; }
@@ -1433,7 +1438,7 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .focus-link { background: none; border: 0; color: var(--muted); font-size: 13px; font-weight: 500; padding: 0; }
 .focus-link:hover { color: var(--text); }
 .task-group { margin-bottom: 30px; }
-.task-group h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+.task-group h2 { font-family: var(--font); font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
 .task-group-head { display: flex; justify-content: space-between; align-items: baseline; }
 .task-row { width: 100%; display: flex; align-items: flex-start; gap: 12px; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 13px 2px; text-align: left; color: var(--text); }
 .task-row:last-child { border-bottom: 0; }
