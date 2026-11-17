@@ -14,7 +14,11 @@
   --text: #ecebe6; --muted: #9a9890; --faint: #6f6d66;
   --ink: #ecebe6; --ink-on: #161614;   /* Hauptknöpfe: Tinte auf Papier */
   /* Signalfarben */
+  /* Claude-Orange: --accent für Linien, Links und Markierungen, --accent-fill für gefüllte Flächen
+     (eigene Nachrichten, Senden, Schalter); etwas dunkler, damit weiße Schrift darauf gut lesbar ist */
   --accent: #d97757; --accent-on: #fff;
+  --accent-fill: #c15f3c; --accent-fill-on: #fff;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --danger: #e5484d; --ok: #3dd68c; --warn: #e8a33d;
   /* Schriften und Größen */
   /* Wie bei Claude: Fließtext ohne Serifen, Überschriften mit Serifen. Beide Schriften liegen in der App selbst
@@ -984,16 +988,8 @@ input.switch:checked::after { transform: translateX(16px); }
 /* Akzentfarbe (Einstellungen → Allgemein) */
 .accent-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .accent-swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; padding: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .15); }
-.accent-swatch.standard { background: linear-gradient(135deg, var(--ink) 0 50%, var(--accent) 50% 100%); }
+.accent-swatch.standard { background: #d97757; }
 .accent-swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }
-html.has-accent .pill-btn.on,
-html.has-accent .actions button:not(.secondary),
-html.has-accent .dialog > button,
-html.has-accent .send:not(:disabled):not(.stop) { background: var(--accent); color: var(--accent-on); }
-html.has-accent input.switch:checked { background: var(--accent); }
-html.has-accent .unread { background: var(--accent); }
-html.has-accent .msg.bot .bubble a { color: var(--accent); }
-html.has-accent .segmented button.on { background: var(--accent); color: var(--accent-on); }
 .menu-title { padding: 6px 10px 4px; font-size: 12px; color: var(--muted); }
 
 /* Unter jeder Antwort: Kopieren, Vorlesen, Noch einmal, Uhrzeit (dezent, wie bei Grok Bot und ChatGPT) */
@@ -1147,7 +1143,8 @@ html.light {
   --scroll: #d3cfc4;
   --text: #1f1e1b; --muted: #75736b; --faint: #a3a097;
   --ink: #1f1e1b; --ink-on: #ffffff;
-  --accent: #c6613f;
+  --accent: #c6613f; --accent-fill: #c6613f;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --ok: #1f9d55; --danger: #c62828; --warn: #b7791f;
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, .12);
   color-scheme: light;
@@ -1399,7 +1396,6 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .app.focus .chat .composer-wrap > * { pointer-events: auto; }
 .app.focus main > .focus-scroll { padding-bottom: var(--tabs-space, 0px); }
 .app.focus main > .chat, .app.focus main > .focus-scroll { flex: 1; min-height: 0; }
-.app.focus .msg.user .bubble { background: var(--bubble-user); color: var(--text); }
 .app.focus .bubble { font-size: 15px; }
 .focus-scroll { overflow-y: auto; position: relative; }
 
@@ -1494,7 +1490,6 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 html.desktop:has(.menu, .overlay) .focus-topbar > .focus-top { -webkit-app-region: no-drag; }
 /* Mac: Platz für die drei Fensterpunkte oben links */
 .desktop.mac .focus-topbar { padding-left: 88px; padding-right: 88px; }
-html:not(.light) .app.focus .focus-tabs button.active { background: var(--surface-2); }
 /* Hauptbot-Look im Apple-Stil (iPhone): Eingabefeld nicht schwebend, sonst liegt es über der Leiste unten */
 
 /* Beim Tippen am Handy: Leiste ausblenden, damit Eingabefeld und Tastatur Platz haben */
@@ -1504,3 +1499,40 @@ html.keyboard .app.focus.mobile .focus-tabs { display: none; }
 .app .focus-page .routine-row, .app .focus-page .routine-row:hover { background: none; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding: 13px 2px; }
 .focus-page .routine-row:hover .routine-text strong { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--muted); }
 .focus-page .add-routine { margin-top: 16px; }
+
+/* ---------- Claude-Orange ----------
+   Standard-Akzent der App. Wer in den Einstellungen eine andere Akzentfarbe wählt (html.has-accent), bekommt sie hier überall.
+   Dezent: gefüllt nur eigene Nachrichten und Hauptknöpfe, sonst Linien, Schrift und zarte Flächen. Bot-Blasen bleiben grau. */
+html.has-accent { --accent-fill: var(--accent); --accent-fill-on: var(--accent-on); }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+input[type=checkbox], input[type=radio], progress { accent-color: var(--accent); }
+
+/* Eigene Nachrichten im Hauptbot */
+.app.focus .msg.user .bubble { background: var(--accent-fill); color: var(--accent-fill-on); }
+.app.focus .msg.user .bubble ::selection { background: rgba(255, 255, 255, .32); }
+.app.focus .msg.user .bubble code, html.light .app.focus .msg.user .bubble code { background: rgba(0, 0, 0, .16); color: inherit; }
+.app.focus .msg.user .bubble pre, html.light .app.focus .msg.user .bubble pre,
+.app.focus .msg.user .code-block, .app.focus .msg.user .table-wrap { background: rgba(0, 0, 0, .14); border-color: rgba(255, 255, 255, .22); }
+
+/* Hauptknöpfe, Schalter, Auswahl */
+html .send:not(:disabled):not(.stop),
+html .actions button:not(.secondary),
+html .dialog > button,
+html .pill-btn.on,
+html .day-chips .chip.on,
+html .app.focus .send:not(:disabled):not(.stop) { background: var(--accent-fill); color: var(--accent-fill-on); }
+html .send:not(:disabled):not(.stop):hover, html .actions button:not(.secondary):hover, html .dialog > button:hover { filter: brightness(1.06); }
+input.switch:checked { background: var(--accent-fill); }
+input.switch:checked::after { background: #fff; }
+.segmented button.on { color: var(--accent); }
+
+/* Leiste unten: aktiver Tab in Orange auf zarter Fläche */
+html .app.focus .focus-tabs button.active { background: var(--accent-soft); color: var(--accent); }
+
+/* Eingabefeld: orangener Rand, solange man tippt */
+.app.focus .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); box-shadow: 0 0 0 3px var(--accent-soft); }
+.app.focus .composer { transition: border-color .15s, box-shadow .15s; }
+
+/* Ladeanzeigen: Bot tippt, Kreisel */
+.typing i { background: var(--accent); }
+.spinner, html.light .spinner { border-top-color: var(--accent); }
