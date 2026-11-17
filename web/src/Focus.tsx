@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, fileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type NotionTasks, type PageMeta, type Today } from './api'
+import { api, fileUrl, formatBytes, type Bot, type Conversation, type LibraryFile, type NotionTasks, type PageMeta, type Today, type TodayWaiting } from './api'
 import { Avatar } from './Avatar'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { FileIcon, type FileRef, groupByDate } from './Files'
@@ -7,6 +7,7 @@ import { Icon } from './icons'
 import { PageView } from './PageView'
 import { RoutineIcon, RoutinesTab } from './RoutinesTab'
 import { dayRange } from './Today'
+import { WAITING_KIND, WaitingSheet } from './WaitingSheet'
 
 // Ein Hauptbot für alles, nach dem Vorbild von Claude Duet (claude.com/duet) und ChatGPT Dots:
 // keine Seitenleiste, eine ruhige Spalte. Oben links ein Menü-Knopf, der Bot in der Mitte; unten über allem
@@ -120,7 +121,7 @@ export function FocusTabs(props: { tab: FocusTab; onTab: (tab: FocusTab) => void
         <button key={t.id} className={props.tab === t.id ? 'active' : ''} onClick={() => props.onTab(t.id)} aria-current={props.tab === t.id ? 'page' : undefined}>
           <span className="focus-tab-icon">
             <TabIcon tab={t.id} />
-            {t.id === 'tasks' && props.waiting > 0 && <span className="focus-tab-dot" title={`${props.waiting} wartet auf dich`} />}
+            {t.id === 'tasks' && props.waiting > 0 && <span className="focus-tab-count" title={`${props.waiting} wartet auf dich`}>{props.waiting > 9 ? '9+' : props.waiting}</span>}
           </span>
           <span>{t.label}</span>
         </button>
@@ -138,8 +139,6 @@ const when = (ms: number) => {
   if (d.toDateString() === yesterday.toDateString()) return `Gestern, ${time(ms)}`
   return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })
 }
-
-const KIND = { approval: 'Freigabe', question: 'Frage', login: 'Anmeldung' } as const
 
 /** Status-Zeichen vor einer Aufgabe: wartet auf dich (Hand), läuft (Kreis), geplant (Uhr), erledigt (Haken). */
 function Status({ kind }: { kind: 'you' | 'running' | 'planned' | 'done' | 'failed' }) {
@@ -189,6 +188,8 @@ export function TasksView(props: {
   const [data, setData] = useState<Today | null>(null)
   const [notion, setNotion] = useState<NotionTasks | null>(null)
   const [error, setError] = useState('')
+  /** Geöffnete Sache aus „Wartet auf dich“; bleibt stehen, bis du sie schließt, auch wenn sie erledigt ist */
+  const [openItem, setOpenItem] = useState<TodayWaiting | null>(null)
   useEffect(() => {
     const { start, end } = dayRange()
     api.today(start, end).then(setData).catch((e: Error) => setError(e.message))
@@ -221,13 +222,28 @@ export function TasksView(props: {
       ))}
       {nothing && <p className="focus-empty">{notion?.configured ? 'In Notion ist gerade nichts offen.' : 'Gerade ist nichts offen.'} Gib deinem Bot im Chat einfach eine Aufgabe, sie erscheint dann hier.</p>}
 
+      {/* Alles, wo ein Bot auf dich wartet; antippen öffnet es hier zum Erledigen */}
       {data.waiting.length > 0 && (
         <section className="task-group">
-          <h2>Braucht dich</h2>
+          <h2>Wartet auf dich</h2>
           {data.waiting.map((w) =>
-            row(w.messageId, 'you', w.kind === 'login' ? `Bei ${w.text} anmelden` : w.text, [KIND[w.kind], who(w.botId), when(w.at)].filter(Boolean).join(' · '), () => props.onOpenChat(w.chatId, w.messageId)),
+            row(w.messageId, 'you', w.kind === 'login' ? `Bei ${w.text} anmelden` : w.text.split('\n')[0], [WAITING_KIND[w.kind], w.routine ?? who(w.botId), when(w.at)].filter(Boolean).join(' · '), () => setOpenItem(w)),
           )}
         </section>
+      )}
+      {openItem && (
+        <WaitingSheet
+          key={openItem.messageId}
+          item={openItem}
+          open={data.waiting.some((w) => w.messageId === openItem.messageId)}
+          bot={bot(openItem.botId)}
+          bots={props.bots}
+          onClose={() => setOpenItem(null)}
+          onOpenChat={() => {
+            setOpenItem(null)
+            props.onOpenChat(openItem.chatId, openItem.messageId)
+          }}
+        />
       )}
 
       {running.length > 0 && (

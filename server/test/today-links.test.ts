@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
 const { db } = await import('../src/db.js')
-const { today } = await import('../src/today.js')
+const { markDone, today, trailingQuestion } = await import('../src/today.js')
 const { isPrivateAddress, linkPreview, parsePreview } = await import('../src/linkPreview.js')
 
 describe('Heute', () => {
@@ -30,6 +30,31 @@ describe('Heute', () => {
     assert.deepEqual(t.waiting.map((w) => [w.kind, w.text]), [['approval', 'Mail an Lisa'], ['question', 'Welcher Tag?']])
     assert.deepEqual(t.routines.map((x) => [x.name, !!x.last, !!x.next]), [['Morgens', true, false], ['Abends', false, true]])
     assert.deepEqual(t.files.map((f) => f.file.name), ['bericht.pdf'])
+  })
+})
+
+describe('Wartet auf dich: Rückfragen im Text', () => {
+  it('erkennt eine Frage am Schluss, nicht mitten im Text', () => {
+    assert.equal(trailingQuestion('Drei neue Mails.\n\nSoll ich dir eine Antwort als Entwurf schreiben? Gesendet wird nichts ohne dein OK.'), 'Soll ich dir eine Antwort als Entwurf schreiben?')
+    assert.equal(trailingQuestion('- **Termin:** Soll ich zusagen?'), 'Soll ich zusagen?')
+    assert.equal(trailingQuestion(`Warum? Darum.${'x'.repeat(500)} Fertig.`), null)
+    assert.equal(trailingQuestion('Siehe https://example.com/?a=1'), null)
+  })
+
+  it('zeigt offene Rückfragen, bis du antwortest oder sie erledigt sind', () => {
+    const now = Date.now()
+    db.prepare("INSERT INTO chats (id, title, kind, created_at) VALUES ('c2', 'Bea', 'dm', 0)").run()
+    const add = db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, source, created_at) VALUES (?,?,?,?,?,?,?)')
+    add.run('u1', 'c2', 'user', null, 'Prüfe Mails', 'routine:Mail-Check', now - 9000)
+    add.run('r1', 'c2', 'bot', 'b1', 'Eine Mail von Lisa. Soll ich antworten?', null, now - 8000)
+    add.run('u2', 'c2', 'user', null, 'Prüfe Mails', 'routine:Mail-Check', now - 5000)
+    add.run('r2', 'c2', 'bot', 'b1', 'Nichts Neues. Soll ich morgen wieder schauen?', null, now - 4000)
+    const replies = () => today(0, 1, now).waiting.filter((w) => w.kind === 'reply')
+    assert.deepEqual(replies().map((w) => [w.messageId, w.routine, w.text]), [['r2', 'Mail-Check', 'Soll ich morgen wieder schauen?'], ['r1', 'Mail-Check', 'Soll ich antworten?']])
+    markDone('r1')
+    assert.deepEqual(replies().map((w) => w.messageId), ['r2'])
+    add.run('u3', 'c2', 'user', null, 'Ja', null, now - 1000)
+    assert.deepEqual(replies(), [])
   })
 })
 

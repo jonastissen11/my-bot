@@ -35,6 +35,21 @@ export interface LinkPreview {
   site: string
 }
 
+/** Was auf deine Antwort wartet; reply = Rückfrage im normalen Text (z. B. aus einer Routine) */
+export interface TodayWaiting {
+  kind: 'approval' | 'question' | 'login' | 'reply'
+  messageId: string
+  chatId: string
+  botId: string | null
+  text: string
+  at: number
+  /** Ganze Nachricht des Bots (gekürzt) */
+  content: string
+  routine?: string
+  /** Karte als JSON wie in der Nachricht (approval, question oder login) */
+  card?: string
+}
+
 /** Startseite „Heute“ (GET /api/today) */
 /** Offenes Ticket aus Notion (Seite „Aufgaben“) */
 export interface NotionTask {
@@ -63,7 +78,7 @@ export interface NotionTasks {
 export interface Today {
   /** Hinweise von My Bot selbst (Backup, Platte, Gedächtnis) */
   notices?: { id: string; text: string; action?: { kind: 'cleanup'; label: string; botId: string } | { kind: 'settings'; label: string } }[]
-  waiting: { kind: 'approval' | 'question' | 'login'; messageId: string; chatId: string; botId: string | null; text: string; at: number }[]
+  waiting: TodayWaiting[]
   routines: { id: string; botId: string; name: string; next: number | null; last: number | null; status: string }[]
   pages: { id: string; title: string; botId: string | null; updatedAt: number; updatedBy: string }[]
   files: { messageId: string; chatId: string; botId: string | null; file: Attachment; at: number }[]
@@ -546,6 +561,8 @@ export const api = {
   replaceGroupBot: (chatId: string, botId: string, newBotId: string) => request<unknown>(`/chats/${chatId}/bots/${botId}`, json('PUT', { botId: newBotId })),
   linkPreview: (url: string) => request<LinkPreview>(`/link-preview?url=${encodeURIComponent(url)}`),
   today: (start: number, end: number) => request<Today>(`/today?start=${start}&end=${end}`),
+  /** Rückfrage unter Aufgaben als erledigt weglegen */
+  taskDone: (messageId: string) => request<unknown>('/today/done', json('POST', { messageId })),
   notionTasks: (fresh = false) => request<NotionTasks>(`/notion/tasks${fresh ? '?fresh=1' : ''}`),
   setNotionTasks: (link: string) => request<NotionTasks>('/notion/tasks', json('PUT', { link })),
   /** Die letzten `limit` Nachrichten; mit `from` reicht der Ausschnitt bis zu dieser Nachricht zurück. */

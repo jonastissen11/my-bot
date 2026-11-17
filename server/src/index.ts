@@ -27,7 +27,7 @@ import { deleteMessage, prepareEdit, prepareRetry } from './messageEdits.js'
 import { chatMessages } from './chatMessages.js'
 import { findMentions, saveFollowUp } from './orchestrator.js'
 import { recentTimings } from './timing.js'
-import { today, type TodayNotice } from './today.js'
+import { markDone, today, type TodayNotice } from './today.js'
 import { backupNotice, backupStatus } from './backup.js'
 import { diskNotice, storageInfo } from './storage.js'
 import { linkPreview } from './linkPreview.js'
@@ -879,6 +879,15 @@ app.get<{ Querystring: { start?: string; end?: string } }>('/api/today', async (
   const start = Number(req.query.start) || new Date().setHours(0, 0, 0, 0)
   const end = Number(req.query.end) || start + 24 * 60 * 60 * 1000
   return { ...today(start, end), notices: notices() }
+})
+
+/** „Erledigt“ unter Aufgaben: eine Rückfrage im Text wartet nicht mehr auf dich. */
+app.post<{ Body: { messageId?: string } }>('/api/today/done', async (req, reply) => {
+  const id = req.body?.messageId
+  if (!id || !db.prepare("SELECT 1 FROM messages WHERE id = ? AND author = 'bot'").get(id)) return reply.code(404).send({ error: 'Nachricht nicht gefunden' })
+  markDone(id)
+  changed()
+  return { ok: true }
 })
 
 /** Hinweise unter „Heute“: Backup, volle Platte, volles Gedächtnis. */
