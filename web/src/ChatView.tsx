@@ -305,7 +305,7 @@ function AttachmentList({ items, onOpen, side }: { items: Attachment[]; onOpen: 
 const REMARK = [remarkGfm]
 
 /** Markdown mit @-Erwähnungen als farbige Chips mit Avatar, Tabellen, Häkchen-Listen und farbigem Code. */
-function Rich({ text, bots, fileBot }: { text: string; bots: Bot[]; fileBot?: string | null }) {
+export function Rich({ text, bots, fileBot }: { text: string; bots: Bot[]; fileBot?: string | null }) {
   const prepared = useMemo(() => (bots.length > 1 ? withMentions(text, bots) : text), [text, bots])
   return (
     <Markdown
@@ -1627,7 +1627,7 @@ const LETTERS = 'ABCDEFGH'
  * Rückfrage eines Bots mit Antwortknöpfen (wie bei Grok Bot): Einzelauswahl schickt sofort, Mehrfachauswahl mit „Senden“,
  * eigene Antwort per Enter; ✕ schließt die Frage ohne Antwort. Danach zeigt die Karte nur noch die Antwort mit Häkchen.
  */
-function QuestionCard({ q, busy, onAnswer }: { q: Question; busy: boolean; onAnswer: (b: { answers?: string[]; custom?: string; dismiss?: boolean }) => void }) {
+export function QuestionCard({ q, busy, onAnswer }: { q: Question; busy: boolean; onAnswer: (b: { answers?: string[]; custom?: string; dismiss?: boolean }) => void }) {
   const [picked, setPicked] = useState<string[]>([])
   const [custom, setCustom] = useState('')
   if (q.status === 'dismissed') {

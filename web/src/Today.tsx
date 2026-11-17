@@ -8,7 +8,7 @@ import { PageView } from './PageView'
 // Startseite „Heute“: was auf dich wartet, was gerade läuft, welche Routinen heute dran sind und was fertig wurde.
 // Am Computer steht sie, solange kein Chat offen ist; am Handy über „Heute“ oben in der Liste.
 
-const KIND_LABEL = { approval: 'Freigabe', question: 'Frage', login: 'Anmeldung' } as const
+const KIND_LABEL = { approval: 'Freigabe', question: 'Frage', login: 'Anmeldung', reply: 'Rückfrage' } as const
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
 const when = (ms: number) => {

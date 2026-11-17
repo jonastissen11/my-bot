@@ -1,17 +1,26 @@
 import { db } from './db.js'
 import { listPages } from './pages.js'
+import { getSetting, setSetting } from './settings.js'
 import type { Attachment } from './uploads.js'
 
-// Startseite „Heute“: was auf dich wartet (Freigaben, Fragen, Anmeldungen), welche Routinen heute laufen
-// und was fertig geworden ist (Seiten, Dateien der Bots). Nur Daten; die App ordnet und zeigt sie.
+// Startseite „Heute“ und „Wartet auf dich“ unter Aufgaben: was auf dich wartet (Freigaben, Fragen, Anmeldungen und
+// Rückfragen im Text, z. B. aus Routinen), welche Routinen heute laufen und was fertig geworden ist (Seiten, Dateien der Bots).
+// Nur Daten; die App ordnet und zeigt sie.
 
 export interface TodayWaiting {
-  kind: 'approval' | 'question' | 'login'
+  /** reply: Rückfrage im normalen Text („Soll ich …?“), auf die du noch nicht geantwortet hast */
+  kind: 'approval' | 'question' | 'login' | 'reply'
   messageId: string
   chatId: string
   botId: string | null
   text: string
   at: number
+  /** Ganze Nachricht des Bots (gekürzt), damit du sie unter Aufgaben lesen und beantworten kannst */
+  content: string
+  /** Name der Routine, aus der die Nachricht kam */
+  routine?: string
+  /** Karte als JSON wie in der Nachricht (approval, question oder login) */
+  card?: string
 }
 
 export interface TodayRoutine {
@@ -50,6 +59,41 @@ export interface Today {
 }
 
 const RECENT_MS = 14 * 24 * 60 * 60 * 1000
+/** Rückfragen im Text gelten nur ein paar Tage; danach hat sich die Sache meist erledigt. */
+const REPLY_MS = 3 * 24 * 60 * 60 * 1000
+const CONTENT_MAX = 6000
+
+/** Nachrichten, die du unter Aufgaben mit „Erledigt“ weggelegt hast (nur Rückfragen im Text). */
+const DONE_KEY = 'tasksDone'
+const doneIds = (): string[] => parse<string[]>(getSetting(DONE_KEY) ?? null) ?? []
+export function markDone(messageId: string): void {
+  const list = doneIds().filter((id) => id !== messageId)
+  setSetting(DONE_KEY, JSON.stringify([...list, messageId].slice(-200)))
+}
+
+/**
+ * Die Rückfrage am Ende einer Bot-Antwort („Soll ich dir einen Entwurf schreiben?“), sonst null.
+ * Nur der Schluss zählt (letzte 400 Zeichen ohne Links und Code), damit Fragen mitten im Text nicht als offen gelten.
+ */
+export function trailingQuestion(content: string): string | null {
+  const clean = content
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .trim()
+  const tail = clean.slice(-400)
+  if (!tail.includes('?')) return null
+  // Letzter Satz mit Fragezeichen, ohne Aufzählungszeichen und Fettdruck
+  const sentences = tail
+    .replace(/\*\*/g, '')
+    .split(/(?<=[.!?:])\s+|\n+/)
+    .map((x) => x.replace(/^[-*•>\d.)\s]+/, '').trim())
+  const q = [...sentences].reverse().find((x) => x.endsWith('?') && x.length > 3)
+  return q ? (q.length > 160 ? `${q.slice(0, 157)}…` : q) : null
+}
+
+/** Absender von Nachrichten mit author 'user', die nicht von dir stammen (Routinen, andere Bots, Automatik) */
+const NOT_YOU = ['routine:%', 'from-bot:%', 'task:%', 'auto:%', 'demo:%', 'lookup:%']
 
 const parse = <T>(json: string | null): T | null => {
   try {
@@ -65,20 +109,45 @@ export function today(start: number, end: number, now = Date.now()): Today {
   const waiting: TodayWaiting[] = []
   const rows = db
     .prepare(
-      `SELECT id, chat_id, bot_id, approval, question, login, created_at FROM messages
+      `SELECT id, chat_id, bot_id, content, approval, question, login, created_at FROM messages
        WHERE created_at > ? AND (approval LIKE '%"status":"pending"%' OR question LIKE '%"status":"open"%' OR login LIKE '%"status":"open"%')
        ORDER BY created_at DESC LIMIT 50`,
     )
-    .all(since) as { id: string; chat_id: string; bot_id: string | null; approval: string | null; question: string | null; login: string | null; created_at: number }[]
+    .all(since) as { id: string; chat_id: string; bot_id: string | null; content: string; approval: string | null; question: string | null; login: string | null; created_at: number }[]
+  const routineOf = db.prepare(
+    "SELECT source FROM messages WHERE chat_id = ? AND author = 'user' AND created_at <= ? ORDER BY created_at DESC LIMIT 1",
+  )
+  const routine = (chatId: string, at: number) => {
+    const source = (routineOf.get(chatId, at) as { source: string | null } | undefined)?.source
+    return source?.startsWith('routine:') ? source.slice(8) : undefined
+  }
   for (const r of rows) {
-    const base = { messageId: r.id, chatId: r.chat_id, botId: r.bot_id, at: r.created_at }
+    const base = { messageId: r.id, chatId: r.chat_id, botId: r.bot_id, at: r.created_at, content: r.content.slice(0, CONTENT_MAX), routine: routine(r.chat_id, r.created_at) }
     const approval = parse<{ text: string; status: string }>(r.approval)
     const question = parse<{ text: string; status: string }>(r.question)
     const login = parse<{ service: string; status: string }>(r.login)
-    if (approval?.status === 'pending') waiting.push({ ...base, kind: 'approval', text: approval.text })
-    else if (question?.status === 'open') waiting.push({ ...base, kind: 'question', text: question.text })
-    else if (login?.status === 'open') waiting.push({ ...base, kind: 'login', text: login.service })
+    if (approval?.status === 'pending') waiting.push({ ...base, kind: 'approval', text: approval.text, card: r.approval! })
+    else if (question?.status === 'open') waiting.push({ ...base, kind: 'question', text: question.text, card: r.question! })
+    else if (login?.status === 'open') waiting.push({ ...base, kind: 'login', text: login.service, card: r.login! })
   }
+
+  // Rückfragen im Text: Bot-Antworten mit einer Frage am Schluss, nach denen du in dem Chat nichts mehr geschrieben hast
+  const done = new Set(doneIds())
+  const notYou = NOT_YOU.map(() => 'u.source NOT LIKE ?').join(' AND ')
+  const replies = db
+    .prepare(
+      `SELECT m.id, m.chat_id, m.bot_id, m.content, m.created_at FROM messages m
+       WHERE m.author = 'bot' AND m.source IS NULL AND m.created_at > ? AND m.approval IS NULL AND m.question IS NULL AND m.login IS NULL
+         AND NOT EXISTS (SELECT 1 FROM messages u WHERE u.chat_id = m.chat_id AND u.author = 'user' AND u.created_at > m.created_at
+                         AND (u.source IS NULL OR (${notYou})))
+       ORDER BY m.created_at DESC LIMIT 20`,
+    )
+    .all(now - REPLY_MS, ...NOT_YOU) as { id: string; chat_id: string; bot_id: string | null; content: string; created_at: number }[]
+  for (const r of replies) {
+    const text = !done.has(r.id) && trailingQuestion(r.content)
+    if (text) waiting.push({ messageId: r.id, chatId: r.chat_id, botId: r.bot_id, at: r.created_at, kind: 'reply', text, content: r.content.slice(0, CONTENT_MAX), routine: routine(r.chat_id, r.created_at) })
+  }
+  waiting.sort((a, b) => b.at - a.at)
 
   const routines = (db
     .prepare(
