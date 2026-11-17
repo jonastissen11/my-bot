@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { QuickInput, SoloChat } from './Quick'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/source-serif-4'
 import './styles.css'
 import { trackVisualViewport } from './mobile'
 import { applyAccent, applyTheme, applyTopBotSize } from './theme'
