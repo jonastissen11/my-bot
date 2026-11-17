@@ -1536,3 +1536,15 @@ html .app.focus .focus-tabs button.active { background: var(--accent-soft); colo
 /* Ladeanzeigen: Bot tippt, Kreisel */
 .typing i { background: var(--accent); }
 .spinner, html.light .spinner { border-top-color: var(--accent); }
+/* Desktop: Der Chat wächst mit dem Fenster mit, statt auf eine feste Spaltenbreite begrenzt zu sein.
+   Ränder links und rechts bleiben über das Polster von .messages und .composer-wrap; Handy bleibt wie bisher. */
+.app.focus:not(.mobile) .messages-inner, .app.focus:not(.mobile) .composer, .app.focus:not(.mobile) .focus-top,
+.app.focus:not(.mobile) .reply-chip, .app.focus:not(.mobile) .pending-files, .app.focus:not(.mobile) .slash-menu,
+.app.focus:not(.mobile) .slash-hint, .app.focus:not(.mobile) .model-picker { max-width: none; }
+.app.focus:not(.mobile) .messages { padding-left: 32px; padding-right: 32px; }
+.app.focus:not(.mobile) .composer-wrap { padding-left: 32px; padding-right: 32px; }
+.app.focus:not(.mobile) .focus-topbar { padding-left: 32px; padding-right: 32px; }
+.app.focus:not(.mobile) .msg, .app.focus:not(.mobile) .msg.user { max-width: 85%; }
+.app.focus:not(.mobile) .msg.bot.grouped { max-width: 88%; }
+.app.focus:not(.mobile) .msg.bot:has(.table-wrap, .code-block) { max-width: 94%; }
+.app.focus:not(.mobile) .msg.user.routine-run { max-width: 100%; }
