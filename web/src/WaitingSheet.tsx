@@ -32,12 +32,17 @@ export function WaitingSheet(props: {
   const [error, setError] = useState('')
   const [text, setText] = useState('')
   const [sent, setSent] = useState('')
+  /** Ganze Nachricht aufgeklappt; sonst steht nur die eigentliche Frage da (die Karte bzw. der letzte Fragesatz) */
+  const [full, setFull] = useState(false)
   // Die Karte als Nachricht, damit dieselben Auswerter wie im Chat greifen
   const m = { id: item.messageId, author: 'bot', bot_id: item.botId, content: item.content, created_at: item.at, [item.kind]: item.card } as Message
   const approval = item.kind === 'approval' ? parseApproval(m) : null
   const question = item.kind === 'question' ? parseQuestion(m) : null
   const login = item.kind === 'login' ? parseLogin(m) : null
   const name = bot?.name ?? 'Der Bot'
+  // Lohnt das Aufklappen? Nur wenn die Nachricht mehr enthält als die Frage selbst
+  const shown = approval?.text ?? question?.text ?? (item.kind === 'reply' ? item.text : '')
+  const hasMore = !!item.content.trim() && item.content.replace(/\*\*/g, '').trim() !== shown.trim()
 
   const run = async (done: string, fn: () => Promise<unknown>) => {
     setBusy(true)
@@ -69,8 +74,10 @@ export function WaitingSheet(props: {
           <button className="icon" aria-label="Schließen" title="Schließen" onClick={props.onClose}><Icon name="close" size={16} /></button>
         </div>
 
-        {item.content.trim() && item.kind !== 'approval' && (
+        {full ? (
           <div className="wait-message"><Rich text={item.content} bots={props.bots} fileBot={item.botId} /></div>
+        ) : (
+          item.kind === 'reply' && <div className="wait-message wait-summary">{item.text}</div>
         )}
 
         {finished ? (
@@ -83,7 +90,6 @@ export function WaitingSheet(props: {
             {approval && (
               <div className="approval pending">
                 <div className="approval-title">Freigabe nötig</div>
-                {item.content.trim() && item.content.trim() !== approval.text.trim() && <div className="wait-note"><Rich text={item.content} bots={props.bots} fileBot={item.botId} /></div>}
                 <div className="approval-text">{approval.text}</div>
                 <div className="approval-actions">
                   <button className="pill-btn on" disabled={busy} onClick={() => run('Freigegeben.', () => api.decide(item.chatId, item.messageId, 'approve'))}>Genehmigen</button>
@@ -123,7 +129,10 @@ export function WaitingSheet(props: {
           </>
         )}
         {error && <p className="wait-error">{error}</p>}
-        <button className="wait-chat" onClick={props.onOpenChat}>Im Chat ansehen ›</button>
+        <div className="wait-links">
+          {hasMore && <button className="wait-chat" onClick={() => setFull(!full)}>{full ? 'Nur die Frage zeigen' : 'Ganze Nachricht zeigen'}</button>}
+          <button className="wait-chat" onClick={props.onOpenChat}>Im Chat ansehen ›</button>
+        </div>
       </div>
     </Modal>
   )

@@ -1429,10 +1429,9 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .wait-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .wait-who strong { font-size: 15px; }
 .wait-message { background: var(--surface); border-radius: 16px; padding: 12px 15px; max-height: min(42vh, 380px); overflow-y: auto; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
-.wait-message > :first-child, .wait-note > :first-child { margin-top: 0; }
-.wait-message > :last-child, .wait-note > :last-child { margin-bottom: 0; }
+.wait-message > :first-child { margin-top: 0; }
+.wait-message > :last-child { margin-bottom: 0; }
 .wait-sheet .approval, .wait-sheet .question, .wait-sheet .login-card { max-width: none; margin-top: 0; }
-.wait-note { font-size: 14px; color: var(--muted); max-height: 160px; overflow-y: auto; }
 .wait-reply { display: flex; flex-direction: column; gap: 10px; }
 .wait-reply textarea { width: 100%; resize: vertical; min-height: 64px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 10px 13px; font: inherit; font-size: 15px; }
 .wait-reply textarea:focus { outline: none; border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
@@ -1440,6 +1439,8 @@ html.light .running-open, html.light .plan-item { color: var(--text); }
 .wait-actions .pill-btn, .wait-sheet .approval-actions .pill-btn { padding: 8px 18px; }
 .wait-done { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 4px 2px; }
 .wait-error { color: var(--danger); font-size: 14px; margin: 0; }
+.wait-summary { font-size: 16px; }
+.wait-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
 .wait-chat { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--muted); font-size: 14px; }
 .wait-chat:hover { color: var(--text); }
 .app.focus .composer-wrap, .app.focus .composer { margin-bottom: 0; }
