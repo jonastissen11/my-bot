@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert'
 import { describe, it } from 'node:test'
 
 const { db } = await import('../src/db.js')
-const { markDone, today, trailingQuestion } = await import('../src/today.js')
+const { isTask, markDone, today, trailingQuestion } = await import('../src/today.js')
 const { isPrivateAddress, linkPreview, parsePreview } = await import('../src/linkPreview.js')
 
 describe('Heute', () => {
@@ -55,6 +55,27 @@ describe('Wartet auf dich: Rückfragen im Text', () => {
     assert.deepEqual(replies().map((w) => w.messageId), ['r2'])
     add.run('u3', 'c2', 'user', null, 'Ja', null, now - 1000)
     assert.deepEqual(replies(), [])
+  })
+
+  it('macht aus Smalltalk und kurzen Rückfragen im Gespräch keine Aufgabe', () => {
+    const long = `${'Ich habe die Mails durchgesehen und alles Wichtige zusammengefasst. '.repeat(8)}Soll ich der Geschäftsstelle einen Entwurf schreiben?`
+    assert.equal(isTask('Was kann ich für dich tun?', 'Hey Jonas! Was kann ich für dich tun?', true), false)
+    assert.equal(isTask('Was kann ich für dich tun?', 'Hey! Was kann ich für dich tun?', false), false)
+    assert.equal(isTask('Hast du die Zahlung schon korrigiert?', 'Die Netflix-Zahlung ist noch offen. Hast du die Zahlung schon korrigiert?', true), false)
+    assert.equal(isTask('Kann ich sonst noch etwas für dich tun?', `${long} Kann ich sonst noch etwas für dich tun?`, true), false)
+    assert.equal(isTask('Soll ich der Geschäftsstelle einen Entwurf schreiben?', long, true), true)
+    assert.equal(isTask('Soll ich antworten?', 'Eine Mail von Lisa. Soll ich antworten?', false), true)
+
+    const now = Date.now()
+    db.prepare("INSERT INTO chats (id, title, kind, created_at) VALUES ('c3', 'Bea', 'dm', 0)").run()
+    const add = db.prepare('INSERT INTO messages (id, chat_id, author, bot_id, content, source, created_at) VALUES (?,?,?,?,?,?,?)')
+    add.run('u4', 'c3', 'user', null, 'hey', null, now - 3000)
+    add.run('r4', 'c3', 'bot', 'b1', 'Hey Jonas! Was kann ich für dich tun?', null, now - 2000)
+    const ids = () => today(0, 1, now).waiting.map((w) => w.messageId)
+    assert.ok(!ids().includes('r4'))
+    add.run('u5', 'c3', 'user', null, 'Schau die Mails durch', null, now - 1500)
+    add.run('r5', 'c3', 'bot', 'b1', long, null, now - 1000)
+    assert.ok(ids().includes('r5'))
   })
 })
 
