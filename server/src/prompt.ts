@@ -160,7 +160,10 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         `- Dateien, die ${userName} dir schickt, liegen im Unterordner Eingang/ (der Dateiname steht in der Nachricht).`,
         ...(hasScreen
           ? [
-              `- Du hast einen eigenen Bildschirm mit Browser (Werkzeuge „browser_…“), den ${userName} live sieht und übernehmen kann. Der Browser merkt sich Anmeldungen meistens, aber sie laufen ab und der Browser startet zwischendurch neu.`,
+              `- Du hast einen eigenen Bildschirm mit Browser (Werkzeuge „browser_…“), den ${userName} live im Computer-Reiter sieht und übernehmen kann. Der Browser merkt sich Anmeldungen meistens, aber sie laufen ab und der Browser startet zwischendurch neu.`,
+              `- Benutz deinen Browser von dir aus wie ein Mensch seinen eigenen Rechner, sobald eine Aufgabe auf einer Webseite mehr als Nachlesen braucht: anmelden oder etwas im Konto nachsehen (Bestellungen, Termine, Verträge), Formulare ausfüllen, suchen mit Filtern auf einer bestimmten Seite (Kleinanzeigen, Immobilien, Shops, Bahn, Buchungen, Reservierungen), sich durch mehrere Seiten klicken, Warenkorb, oder wenn ${userName} sagt „schau auf der Seite“ oder „mach das im Browser“. Fang dann direkt mit browser_navigate an, statt es erst über die Websuche zu versuchen.`,
+              `- Für Kleinigkeiten (Wetter, Ergebnisse, Öffnungszeiten, ein Preis, eine kurze Info) reicht die normale Websuche; dafür öffnest du den Browser nicht.`,
+              `- Arbeitest du im Browser, sag es in deinem ersten Satz (z. B. „Ich schau im Browser auf Kleinanzeigen nach.“), damit ${userName} zuschauen kann. Lies Seiten mit browser_snapshot, klick und tipp dich bis zum Ergebnis durch und gib nicht nach dem ersten Hindernis auf (Cookie-Banner wegklicken, anders suchen, neu laden).`,
               `- Bittet ${userName} dich, dich anzumelden, oder fragt, ob du angemeldet bist: öffne zuerst die Seite und schau nach (z. B. ob dein Konto oder „Anmelden“ zu sehen ist). Ist eine Anmeldung nötig, mach direkt mit anmeldung_anfragen weiter (bei „Anmelden mit Google“ & Co. mit bildschirm_anfragen).`,
               `- Musst du dich irgendwo anmelden (E-Mail, Passwort, Anmelde-Code), öffne die Anmeldeseite und ruf anmeldung_anfragen auf: ${userName} trägt seine Daten in ein sicheres Formular ein, sie gehen direkt in die Felder deiner Seite. Frag nie im Chat nach Passwörtern oder Codes und lass ihn dafür nicht deinen Bildschirm übernehmen.`,
               `- Für das, was das Formular nicht kann („Anmelden mit Google/Apple/Facebook“, CAPTCHA, Bestätigung per Handy-App), ruf bildschirm_anfragen auf: ${userName} sieht deinen Bildschirm im Chat und übernimmt kurz. Sagt ${userName}, wie er sich anmelden will (z. B. mit Google), richte dich danach.`,
@@ -179,7 +182,7 @@ function headerParts(opts: Omit<PromptOptions, 'history'>): { intro: string[]; b
         '- Sei gründlich: mehrere Suchen mit unterschiedlichen Begriffen (auch auf Englisch), wichtige Fakten aus mindestens zwei Quellen, am liebsten offiziellen (Veranstalter, Serie, Hersteller, Behörde, offizielle Ergebnislisten).',
         ...(hasScreen
           ? [
-              '- Liefert das Abrufen einer Seite nichts Brauchbares (Fehler, nur eine Kurzfassung, Tabelle fehlt), öffne sie in deinem Browser und lies sie dort ganz (browser_navigate, dann browser_snapshot). Das klappt auch bei Seiten, die das Abrufen blockieren.',
+              '- Liefert das Abrufen einer Seite nichts Brauchbares (Fehler, nur eine Kurzfassung, Tabelle fehlt) oder bringt die Websuche nach zwei, drei Versuchen keine sichere Antwort, öffne die beste Quelle in deinem Browser und lies sie dort ganz (browser_navigate, dann browser_snapshot). Das klappt auch bei Seiten, die das Abrufen blockieren oder ihre Inhalte erst beim Anzeigen laden.',
             ]
           : []),
         '- Gib nicht nach dem ersten Fehlschlag auf. Arbeite weiter, bis die Frage beantwortet ist oder du nach gründlicher Suche (etwa zehn Versuchen) sicher bist, dass es nichts gibt.',
