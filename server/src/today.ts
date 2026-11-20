@@ -92,6 +92,21 @@ export function trailingQuestion(content: string): string | null {
   return q ? (q.length > 160 ? `${q.slice(0, 157)}…` : q) : null
 }
 
+/** Unter dieser Länge (Zeichen) ist eine Antwort im direkten Gespräch Smalltalk oder eine kurze Rückfrage: bleibt im Chat. */
+const CHAT_MIN = 400
+/** Floskeln, die nie eine Aufgabe sind („Was kann ich für dich tun?“, „Kann ich sonst noch helfen?“, „Und bei dir?“). */
+const SMALLTALK = /was kann ich (denn )?(für dich|dir) |was (darf|soll) ich (für dich )?tun|kann ich (dir )?(sonst |noch |sonst noch )+(etwas|was|irgendwie|bei)|sonst noch (etwas|was|fragen|wünsche)|noch (weitere )?fragen\?|wie kann ich (dir )?helfen|helfen kann|wie geht'?s|wie geht es dir|und bei dir|alles klar bei dir/i
+
+/**
+ * Wird aus einer Rückfrage im Text eine Aufgabe? Floskeln nie. Im direkten Gespräch (du hast geschrieben) nur am Ende
+ * einer längeren Antwort (echter Auftrag), sonst bleibt sie im Chat. Aus Routinen und von anderen Bots immer, weil du dort
+ * nicht mitliest.
+ */
+export function isTask(question: string, content: string, fromYou: boolean): boolean {
+  if (SMALLTALK.test(question)) return false
+  return !fromYou || content.trim().length >= CHAT_MIN
+}
+
 /** Absender von Nachrichten mit author 'user', die nicht von dir stammen (Routinen, andere Bots, Automatik) */
 const NOT_YOU = ['routine:%', 'from-bot:%', 'task:%', 'auto:%', 'demo:%', 'lookup:%']
 
@@ -117,9 +132,15 @@ export function today(start: number, end: number, now = Date.now()): Today {
   const routineOf = db.prepare(
     "SELECT source FROM messages WHERE chat_id = ? AND author = 'user' AND created_at <= ? ORDER BY created_at DESC LIMIT 1",
   )
+  const sourceOf = (chatId: string, at: number) => (routineOf.get(chatId, at) as { source: string | null } | undefined)?.source ?? null
   const routine = (chatId: string, at: number) => {
-    const source = (routineOf.get(chatId, at) as { source: string | null } | undefined)?.source
+    const source = sourceOf(chatId, at)
     return source?.startsWith('routine:') ? source.slice(8) : undefined
+  }
+  /** Kam der Auftrag zu dieser Antwort von dir (direkt, als Antwort auf eine Karte, nach einer Anmeldung)? */
+  const fromYou = (chatId: string, at: number) => {
+    const source = sourceOf(chatId, at)
+    return !source || !NOT_YOU.some((p) => source.startsWith(p.slice(0, -1)))
   }
   for (const r of rows) {
     const base = { messageId: r.id, chatId: r.chat_id, botId: r.bot_id, at: r.created_at, content: r.content.slice(0, CONTENT_MAX), routine: routine(r.chat_id, r.created_at) }
@@ -145,7 +166,7 @@ export function today(start: number, end: number, now = Date.now()): Today {
     .all(now - REPLY_MS, ...NOT_YOU) as { id: string; chat_id: string; bot_id: string | null; content: string; created_at: number }[]
   for (const r of replies) {
     const text = !done.has(r.id) && trailingQuestion(r.content)
-    if (text) waiting.push({ messageId: r.id, chatId: r.chat_id, botId: r.bot_id, at: r.created_at, kind: 'reply', text, content: r.content.slice(0, CONTENT_MAX), routine: routine(r.chat_id, r.created_at) })
+    if (text && isTask(text, r.content, fromYou(r.chat_id, r.created_at))) waiting.push({ messageId: r.id, chatId: r.chat_id, botId: r.bot_id, at: r.created_at, kind: 'reply', text, content: r.content.slice(0, CONTENT_MAX), routine: routine(r.chat_id, r.created_at) })
   }
   waiting.sort((a, b) => b.at - a.at)
 
